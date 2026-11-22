@@ -47,7 +47,8 @@ export function Input({ label, placeholder, error, kind = 'text', disabled = fal
         {label}
       </Text>
       <AnimatedTextInput
-        accessibilityLabel={label}
+        aria-label={label}
+        aria-invalid={!!error}
         placeholder={placeholder}
         placeholderTextColor={s['ink-muted']}
         editable={!disabled}

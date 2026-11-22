@@ -4,7 +4,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 import { useDirection, useLocale } from '../i18n';
-import { fontFor } from './fonts';
+import { fontFor } from './typography';
 import { limits, resolveTheme, themes, type as typeTokens, type TextRole, type Theme, type ThemeName, type Tint } from './tokens';
 
 interface DesignContextValue {

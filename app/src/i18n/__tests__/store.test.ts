@@ -83,4 +83,59 @@ describe('i18n store (design_i18n §5)', () => {
     await store.initI18n();
     expect(store.getState().formatContext).toEqual({ formatLocale: 'en-GB', timeZone: 'Europe/London', hourCycle: 'h23' });
   });
+
+  it('lets the latest request win when an earlier one finishes later', async () => {
+    await store.initI18n();
+    const zh = LOCALES.find((l) => l.tag === 'zh-Hans')!;
+    const original = zh.messages;
+    let release!: () => void;
+    zh.messages = () => new Promise((resolve) => (release = () => resolve(original())));
+    try {
+      const first = store.setLanguagePreference('zh-Hans');
+      await store.setLanguagePreference('en');
+      release();
+      await first;
+    } finally {
+      zh.messages = original;
+    }
+    expect(store.getState().locale.tag).toBe('en');
+    expect(store.getLanguagePreference()).toBe('en');
+    expect(await AsyncStorage.getItem(store.PREFERENCE_KEY)).toBe('en');
+  });
+
+  it('does not report the failure of a superseded request', async () => {
+    await store.initI18n();
+    const zh = LOCALES.find((l) => l.tag === 'zh-Hans')!;
+    const original = zh.messages;
+    let fail!: () => void;
+    zh.messages = () => new Promise((_, reject) => (fail = () => reject(new Error('offline'))));
+    try {
+      const first = store.setLanguagePreference('zh-Hans');
+      await store.setLanguagePreference('en');
+      fail();
+      await expect(first).resolves.toBeUndefined();
+    } finally {
+      zh.messages = original;
+    }
+    expect(store.getState().locale.tag).toBe('en');
+  });
+
+  it('never lets a foreground refresh preempt a choice that is still loading', async () => {
+    await store.initI18n();
+    const zh = LOCALES.find((l) => l.tag === 'zh-Hans')!;
+    const original = zh.messages;
+    let release!: () => void;
+    zh.messages = () => new Promise((resolve) => (release = () => resolve(original())));
+    try {
+      const choice = store.setLanguagePreference('zh-Hans');
+      device('en-US');
+      await store.refreshFromDevice();
+      release();
+      await choice;
+    } finally {
+      zh.messages = original;
+    }
+    expect(store.getState().locale.tag).toBe('zh-Hans');
+    expect(await AsyncStorage.getItem(store.PREFERENCE_KEY)).toBe('zh-Hans');
+  });
 });

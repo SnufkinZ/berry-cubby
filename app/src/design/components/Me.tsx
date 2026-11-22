@@ -16,7 +16,7 @@ export function Me({ size = 'm' }: MeProps) {
   const t = useTheme();
   const px = SIZES[size];
   return (
-    <View accessibilityRole="image" style={{ width: px, height: px }}>
+    <View role="img" style={{ width: px, height: px }}>
       <Svg width={px} height={px} viewBox="0 0 64 64">
         <Path d="M32 12c3-6 10-7 13-4-4 1-7 4-8 8z" fill={t.tint.leaf.ink} />
         <Circle cx={32} cy={37} r={24} fill={t.semantic['accent-her']} />

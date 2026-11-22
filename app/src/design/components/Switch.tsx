@@ -29,8 +29,9 @@ export function Switch({ label, on, disabled = false, onChange }: SwitchProps) {
     <Pressable
       onPress={() => onChange?.(!on)}
       disabled={disabled}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: on, disabled }}
+      role="switch"
+      aria-checked={on}
+      aria-disabled={disabled}
       style={{ minHeight: limits.minTouch, flexDirection: 'row', alignItems: 'center', gap: space.m, opacity: disabled ? 0.5 : 1 }}
     >
       <View style={{ flex: 1 }}>

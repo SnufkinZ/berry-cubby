@@ -86,14 +86,34 @@ async function load(entry: LocaleEntry): Promise<void> {
   instance.addResourceBundle(entry.tag, 'translation', messages, true, true);
 }
 
+/** Sequence number of the latest switch request; older requests never commit. */
+let latestRequest = 0;
+/** The request still loading, if any. A foreground refresh never preempts it. */
+let inFlight: number | null = null;
+
 /**
  * Atomic switch: load first, then change language, script, direction and
- * formatting context in one update. On failure nothing changes.
+ * formatting context in one update. On failure nothing changes. Returns false
+ * when a newer request superseded this one (it then changes nothing and does
+ * not report its own failure).
  */
-async function switchTo(entry: LocaleEntry, preference: LanguagePreference): Promise<void> {
-  await load(entry);
-  await instance.changeLanguage(entry.tag);
+async function switchTo(entry: LocaleEntry, preference: LanguagePreference): Promise<boolean> {
+  const request = ++latestRequest;
+  const stale = () => request !== latestRequest;
+  inFlight = request;
+  try {
+    await load(entry);
+    if (stale()) return false;
+    await instance.changeLanguage(entry.tag);
+  } catch (e) {
+    if (stale()) return false;
+    throw e;
+  } finally {
+    if (inFlight === request) inFlight = null;
+  }
+  if (stale()) return false;
   setState({ locale: entry, preference, ...contextFor(entry), revision: state.revision + 1, ready: true });
+  return true;
 }
 
 let initPromise: Promise<void> | null = null;
@@ -132,13 +152,14 @@ export function getLanguagePreference(): LanguagePreference {
 /** Persisted on the device. Resolves once the switch is complete; rejects (and changes nothing) on load failure. */
 export async function setLanguagePreference(p: LanguagePreference): Promise<void> {
   if (p !== 'system' && !getEntry(p)) throw new Error(`Unknown language: ${p}`);
-  await switchTo(resolvePreference(p), p);
-  await AsyncStorage.setItem(PREFERENCE_KEY, p);
+  // Only the request that actually committed is persisted.
+  if (await switchTo(resolvePreference(p), p)) await AsyncStorage.setItem(PREFERENCE_KEY, p);
 }
 
 /** Called when the app returns to the foreground (§5). */
 export async function refreshFromDevice(): Promise<void> {
-  if (!state.ready) return;
+  // A user's choice that is still loading wins over the device language.
+  if (!state.ready || inFlight !== null) return;
   const next = state.preference === 'system' ? resolvePreference('system') : state.locale;
   if (next.tag !== state.locale.tag) {
     try {
@@ -159,6 +180,8 @@ export function setDevOverrides(patch: Partial<DevOverrides>): void {
 /** Test hook: reset module state. */
 export function __resetForTests(): void {
   initPromise = null;
+  latestRequest = 0;
+  inFlight = null;
   listeners.clear();
   for (const l of Object.keys(instance.store?.data ?? {})) instance.removeResourceBundle(l, 'translation');
   state = { ...state, ready: false, locale: initialLocale, preference: 'system', revision: 0, dev: { pseudo: false, forceRtl: false } };

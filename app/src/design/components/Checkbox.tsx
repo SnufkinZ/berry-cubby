@@ -23,8 +23,9 @@ export function Checkbox({ label, checked, disabled = false, onChange }: Checkbo
     <Pressable
       onPress={() => onChange?.(!checked)}
       disabled={disabled}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled }}
+      role="checkbox"
+      aria-checked={checked}
+      aria-disabled={disabled}
       style={{ minHeight: limits.minTouch, flexDirection: 'row', alignItems: 'center', gap: space.s, opacity: disabled ? 0.5 : 1 }}
     >
       <View

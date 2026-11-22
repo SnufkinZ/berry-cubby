@@ -36,11 +36,12 @@ export function Button({ tone = 'soft', size = 'default', disabled = false, onPr
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={{ minHeight, minWidth: limits.minTouch, alignSelf: 'flex-start' }}
+      role="button"
+      aria-disabled={disabled}
+      // Never wider than its container: long labels wrap instead of overflowing.
+      style={{ minHeight, minWidth: limits.minTouch, maxWidth: '100%', flexShrink: 1, alignSelf: 'flex-start' }}
     >
-      <Animated.View style={{ transform: [{ scale: scale.interpolate({ inputRange: [0, 1], outputRange: [1, 0.97] }) }] }}>
+      <Animated.View style={{ maxWidth: '100%', transform: [{ scale: scale.interpolate({ inputRange: [0, 1], outputRange: [1, 0.97] }) }] }}>
         <Animated.View
           style={{
             minHeight,

@@ -3,7 +3,7 @@ import { Pressable, Text as RNText, type TextStyle } from 'react-native';
 
 import { useT } from '../../i18n';
 import { maxFontSizeMultiplier, useInheritedTint, useTheme, useTypography } from '../theme';
-import type { TextRole, Theme, Tint } from '../tokens';
+import { limits, type TextRole, type Theme, type Tint } from '../tokens';
 
 export type InkColor = 'ink' | 'muted' | 'highlight' | 'success' | 'warning' | 'danger' | Tint;
 
@@ -50,14 +50,21 @@ export function Text({ role = 'body', color, maxLines, align = 'start', children
       maxFontSizeMultiplier={maxFontSizeMultiplier}
       numberOfLines={maxLines && !expanded ? maxLines : undefined}
       ellipsizeMode="tail"
-      accessibilityRole={role === 'display' || role === 'title' || role === 'headline' ? 'header' : 'text'}
+      role={role === 'display' || role === 'title' || role === 'headline' ? 'heading' : undefined}
     >
       {children}
     </RNText>
   );
   if (!maxLines) return node;
   return (
-    <Pressable onPress={() => setExpanded((e) => !e)} accessibilityHint={t('common.full_text')}>
+    <Pressable
+      onPress={() => setExpanded((e) => !e)}
+      role="button"
+      aria-expanded={expanded}
+      accessibilityHint={t('common.full_text')}
+      // The whole text is the tap target; it is at least 44 tall (§6.1.6).
+      style={{ minHeight: limits.minTouch, justifyContent: 'center' }}
+    >
       {node}
     </Pressable>
   );

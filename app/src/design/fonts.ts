@@ -11,9 +11,8 @@ import {
   Nunito_800ExtraBold,
 } from '@expo-google-fonts/nunito';
 import { useFonts } from 'expo-font';
-import type { TextStyle } from 'react-native';
 
-import { fonts, systemDisplayWeight, type Script, type TextRoleSpec } from './tokens';
+import { fonts } from './tokens';
 
 const FONT_FILES = {
   [fonts.display.weights[500]]: Fredoka_500Medium,
@@ -29,15 +28,4 @@ const FONT_FILES = {
 export function useAppFonts(): boolean {
   const [loaded, error] = useFonts(FONT_FILES);
   return loaded || error != null;
-}
-
-/** fontFamily / fontWeight for a text role in a script. */
-export function fontFor(spec: TextRoleSpec, script: Script): TextStyle {
-  if (script === 'latin') {
-    const family = (fonts[spec.font].weights as Record<number, string>)[spec.weight];
-    // Each bundled weight is its own family, so the weight is not set again.
-    if (family) return { fontFamily: family };
-  }
-  const weight = spec.font === 'display' ? systemDisplayWeight : spec.weight;
-  return { fontWeight: String(weight) as TextStyle['fontWeight'] };
 }

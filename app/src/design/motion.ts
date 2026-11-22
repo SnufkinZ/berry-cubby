@@ -3,7 +3,7 @@
  * Every transition uses a token duration and easing; with the system's
  * reduce-motion setting on, transitions jump to their end state.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform } from 'react-native';
 
 import { motion } from './tokens';
@@ -14,18 +14,34 @@ export type Curve = 'easeOut' | 'spring';
 /** Native driver for transform/opacity where available (not on web). */
 export const NATIVE = Platform.OS !== 'web';
 
+/** Last known system setting, shared so later mounts know it at once. null = not read yet. */
+let knownReduced: boolean | null = null;
+
+/**
+ * Whether animations must be skipped. Until the system setting has been read
+ * this is true, so nothing starts animating before the answer arrives.
+ */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState<boolean | null>(knownReduced);
   useEffect(() => {
     let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => alive && setReduced(v)).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
+    const update = (v: boolean) => {
+      knownReduced = v;
+      if (alive) setReduced(v);
+    };
+    AccessibilityInfo.isReduceMotionEnabled().then(update).catch(() => update(false));
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', update);
     return () => {
       alive = false;
       sub.remove();
     };
   }, []);
-  return reduced;
+  return reduced ?? true;
+}
+
+/** Test hook: forget the cached system setting. */
+export function __resetReducedMotionForTests(): void {
+  knownReduced = null;
 }
 
 const easing = (curve: Curve) => {
@@ -57,12 +73,21 @@ export function useTransition(target: number, duration: Duration, curve: Curve =
   return value;
 }
 
-/** `pop` preset: scale from 0.6 to 1 with the spring curve when mounted (or when `key` changes). */
+/**
+ * `pop` preset: scale from 0 to 1 with the spring curve when mounted (or when
+ * `key` changes). Whether to animate is decided at that moment; if the
+ * reduce-motion setting is not known yet, the final state shows at once.
+ */
 export function usePop(key: unknown = 0): Animated.Value {
   const reduced = useReducedMotion();
   const [value] = useState(() => new Animated.Value(0));
+  const reducedRef = useRef(reduced);
   useEffect(() => {
-    if (reduced) {
+    reducedRef.current = reduced;
+    if (reduced) value.setValue(1);
+  }, [reduced, value]);
+  useEffect(() => {
+    if (reducedRef.current) {
       value.setValue(1);
       return;
     }
@@ -70,7 +95,7 @@ export function usePop(key: unknown = 0): Animated.Value {
     const anim = Animated.timing(value, { toValue: 1, duration: motion.base, easing: easing('spring'), useNativeDriver: NATIVE });
     anim.start();
     return () => anim.stop();
-  }, [key, reduced, value]);
+  }, [key, value]);
   return value;
 }
 

@@ -20,7 +20,7 @@ export function Progress({ kind = 'bar', value, max, size = 56 }: ProgressProps)
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   // Progress glides to its new value.
   const shown = useTransition(ratio, 'gentle');
-  const a11y = { accessibilityRole: 'progressbar' as const, accessibilityValue: { min: 0, max, now: value } };
+  const a11y = { accessible: true, role: 'progressbar' as const, 'aria-valuemin': 0, 'aria-valuemax': max, 'aria-valuenow': value };
   if (kind === 'ring') {
     const stroke = 7;
     const r = (size - stroke) / 2;
