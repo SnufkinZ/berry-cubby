@@ -2,7 +2,7 @@
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
 > **Version:** 0.6.0
-> **Status:** In Review
+> **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
 

@@ -2,7 +2,7 @@
 
 > **Scope:** The app's design tokens (color, type, spacing, radius, shadow, motion) and themes, the readability and quota rules every room is checked against, how much each room type exposes, and the defaults and token mapping of the first base components.
 > **Version:** 0.1.0
-> **Status:** In Review
+> **Status:** Approved for implementation
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §5, §6, §13; [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_visual_system.md`
 > **Code:** `design/showcase.html`
