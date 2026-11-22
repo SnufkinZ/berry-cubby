@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strawberry Design Showcase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<!--
+  Strawberry design showcase, draft v0.1.
+  The `tokens` object in the script below is the single source for this page.
+  It will move to app/src/design/tokens.ts, which will also generate the
+  React Native theme, her manual (.d.ts) and the checker's whitelist.
+-->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--surface-page);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:24px;-webkit-font-smoothing:antialiased}
+:lang(zh) body{line-height:26px}
+button,input{font:inherit;color:inherit}
+.muted{color:var(--ink-muted)}
+
+/* ── showcase chrome ── */
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface-page) 90%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top-inner{max-width:1120px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand b{font-family:var(--font-display);font-weight:600;font-size:20px;line-height:24px}
+.brand span{font-size:13px;line-height:18px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:inline-flex;background:var(--surface-sunken);border-radius:999px;padding:3px;gap:2px;flex-shrink:0}
+.seg button{border:0;background:transparent;font-weight:700;font-size:14px;line-height:18px;color:var(--ink-muted);padding:7px 14px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface-raised);color:var(--ink);box-shadow:var(--shadow-s)}
+.seg button:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.top .seg{margin-left:auto}
+
+main{max-width:1120px;margin:0 auto;padding:32px 24px 96px}
+.intro{max-width:70ch;color:var(--ink-muted)}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}
+.sec-num{font-family:var(--font-display);font-weight:600;font-size:18px;color:var(--accent-her)}
+.lead{color:var(--ink-muted);max-width:70ch;margin-bottom:24px}
+h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-muted);margin:32px 0 12px}
+:lang(zh) h3.sub{letter-spacing:.12em}
+.panel{background:var(--surface-raised);border-radius:var(--radius-l);box-shadow:var(--shadow-s);padding:20px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+
+/* palette */
+.fam{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;margin-bottom:12px}
+.fam-name{font-weight:800;font-size:14px}
+.fam-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.sw{border-radius:var(--radius-s);overflow:hidden;background:var(--surface-raised);box-shadow:var(--shadow-s)}
+.sw i{display:block;height:44px}
+.sw div{padding:6px 8px;font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}
+.sw div b{display:block;font-size:13px}
+
+/* semantic + contrast tables */
+.tbl{width:100%;border-collapse:collapse;font-size:14px;line-height:20px}
+.tbl th{text-align:left;font-size:13px;color:var(--ink-muted);font-weight:700;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px}
+.dot{display:inline-block;width:22px;height:22px;border-radius:7px;vertical-align:middle;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.scroll-x{overflow-x:auto}
+.pair{display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:32px;padding:0 10px;border-radius:8px;font-weight:700}
+.pass,.fail{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px}
+.pass{background:var(--tint-leaf-bg);color:var(--tint-leaf-ink)}
+.fail{background:var(--status-danger-soft);color:var(--status-danger)}
+
+/* type specimens */
+.spec{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.spec:last-child{border-bottom:0}
+.spec-meta{font-size:13px;line-height:18px;color:var(--ink-muted)}
+.spec-meta b{display:block;color:var(--ink);font-size:14px}
+.note{font-size:14px;line-height:21px;color:var(--ink-muted);background:var(--tint-honey-bg);border-radius:var(--radius-m);padding:12px 14px;margin-top:16px}
+:lang(zh) .note{line-height:23px}
+
+/* spacing / radius / shadow / motion */
+.space-row{display:flex;align-items:center;gap:12px;margin:8px 0;font-size:14px}
+.space-row b{width:36px}
+.space-row i{display:block;height:16px;background:var(--lavender-300);border-radius:4px}
+.space-row span{color:var(--ink-muted);font-variant-numeric:tabular-nums}
+.shape-row{display:flex;flex-wrap:wrap;gap:16px}
+.shape{width:96px;height:72px;background:var(--surface-raised);box-shadow:var(--shadow-s);display:flex;align-items:flex-end;padding:8px;font-size:13px;font-weight:700}
+.shape.r{background:var(--tint-lavender-bg);box-shadow:none}
+.motion-item{display:flex;flex-direction:column;align-items:center;gap:8px;width:110px;font-size:13px;text-align:center}
+.motion-item button{width:64px;height:64px;border:0;border-radius:20px;background:var(--tint-berry-bg);cursor:pointer;display:grid;place-items:center}
+.scope{font-size:12px;line-height:16px;color:var(--ink-muted)}
+
+/* ── components (what she builds with) ── */
+.card{background:var(--surface-raised);border-radius:var(--radius-l);padding:var(--space-m);box-shadow:var(--shadow-s)}
+.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;font-family:var(--font-body);font-weight:700;font-size:16px;line-height:20px;border:0;border-radius:var(--radius-full);padding:14px 22px;min-height:48px;cursor:pointer;transition:transform var(--motion-quick) var(--ease-out),background-color var(--motion-quick) var(--ease-out)}
+:lang(zh) .btn{line-height:22px}
+.btn:active,.btn.is-pressed{transform:scale(.97)}
+.btn:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.btn.primary{background:var(--action-primary);color:var(--ink-on-accent)}
+.btn.primary:active,.btn.primary.is-pressed{background:var(--action-primary-pressed)}
+.btn.soft{background:var(--action-soft);color:var(--action-soft-ink)}
+.btn.soft:active,.btn.soft.is-pressed{background:var(--action-soft-pressed)}
+.btn.ghost{background:transparent;color:var(--action-soft-ink)}
+.btn.ghost:active,.btn.ghost.is-pressed{background:var(--action-soft)}
+.btn:disabled{background:var(--surface-sunken);color:var(--ink-faint);cursor:not-allowed;transform:none}
+.btn.ghost:disabled{background:transparent}
+.btn.small{min-height:44px;padding:10px 16px;font-size:15px}
+.btn-demo{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:12px;align-items:center}
+.btn-demo .lbl{font-size:13px;color:var(--ink-muted);font-weight:700}
+.btn-demo .btn{width:100%}
+
+.field{display:flex;flex-direction:column;gap:6px}
+.field>span{font-weight:700;font-size:15px;line-height:20px}
+.input{font-size:16px;line-height:22px;background:var(--surface-sunken);border:2px solid transparent;border-radius:var(--radius-m);padding:11px 14px;min-height:48px;color:var(--ink);outline:none;width:100%}
+.input::placeholder{color:var(--ink-faint)}
+.input:focus,.input.is-focus{border-color:var(--focus);background:var(--surface-raised)}
+.input.is-error{border-color:var(--status-danger);background:var(--status-danger-soft)}
+.help{font-size:13px;line-height:18px;color:var(--ink-muted)}
+.help.error{color:var(--status-danger);font-weight:700}
+
+.check{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.check input,.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.box{flex-shrink:0;width:24px;height:24px;border-radius:8px;border:2px solid var(--lavender-300);background:var(--surface-raised);display:grid;place-items:center;transition:all var(--motion-quick) var(--ease-out)}
+.box::after{content:"";width:10px;height:6px;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:translate(0,-1px) rotate(-45deg);opacity:0}
+.check input:checked+.box{background:var(--action-primary);border-color:var(--action-primary);animation:pop var(--motion-base) var(--ease-spring)}
+.check input:checked+.box::after{opacity:1}
+.check input:checked~.lbl{color:var(--ink-muted);text-decoration:line-through;text-decoration-color:var(--lavender-300)}
+.check input:focus-visible+.box,.switch input:focus-visible+.track{outline:3px solid var(--focus);outline-offset:2px}
+.switch{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
+.track{flex-shrink:0;width:50px;height:30px;border-radius:999px;background:var(--lavender-200);position:relative;transition:background var(--motion-base) var(--ease-out)}
+.track::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(59,42,71,.25);transition:transform var(--motion-base) var(--ease-spring)}
+.switch input:checked+.track{background:var(--action-primary)}
+.switch input:checked+.track::after{transform:translateX(20px)}
+
+.bar{height:10px;background:var(--surface-sunken);border-radius:999px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--action-primary);border-radius:inherit}
+.ring-wrap{position:relative;width:64px;height:64px;display:grid;place-items:center;flex-shrink:0}
+.ring-wrap svg{position:absolute;inset:0}
+.ring-wrap b{font-weight:800;font-size:15px;line-height:18px;font-variant-numeric:tabular-nums}
+
+.bubble{position:relative;background:var(--surface-raised);border:2px solid var(--accent-her);border-radius:20px 20px 20px 6px;padding:10px 14px;box-shadow:var(--shadow-s);font-size:15px;line-height:21px}
+:lang(zh) .bubble{line-height:23px}
+.me-spot{display:flex;align-items:flex-end;gap:10px}
+.me-spot svg{flex-shrink:0}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:13px;line-height:18px;font-weight:800;background:var(--accent-highlight);color:var(--ink-on-accent);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tint-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.tint-grid .card{box-shadow:none;min-height:84px;display:flex;flex-direction:column;justify-content:space-between}
+.tint-grid .card b{font-weight:800;font-size:15px}
+.tint-grid .card span{font-size:13px;line-height:18px}
+
+/* ── phone frames ── */
+.room-layout{display:grid;grid-template-columns:auto minmax(0,1fr);gap:32px;align-items:start}
+.phone{width:min(375px,calc(100vw - 52px));height:760px;border-radius:44px;background:var(--surface-page);box-shadow:0 0 0 10px #2E2438,0 24px 60px rgba(59,42,71,.25);overflow:hidden;display:flex;flex-direction:column;margin:10px}
+.statusbar{height:44px;flex-shrink:0;display:flex;align-items:flex-end;justify-content:space-between;padding:0 28px 6px;font-size:14px;font-weight:800;line-height:18px}
+.screen{flex:1;overflow-y:auto;padding:8px 16px 16px;display:flex;flex-direction:column;gap:var(--space-m)}
+.dock{flex-shrink:0;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 8px 22px;background:var(--surface-raised);border-top:1px solid var(--line)}
+.dock a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;border-radius:16px;color:var(--ink-muted);text-decoration:none;font-size:13px;line-height:16px;font-weight:700;text-align:center}
+.dock a[aria-current="page"]{color:var(--action-primary)}
+.dock a[aria-current="page"] svg{background:var(--action-soft);border-radius:999px}
+.dock svg{width:44px;height:28px;padding:2px 10px}
+.task-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two .card{box-shadow:none;display:flex;flex-direction:column;gap:8px}
+.mini-label{font-size:13px;line-height:18px;font-weight:800}
+.btn-group{display:flex;gap:8px}
+.btn-group .btn{flex:1}
+.btn-group .btn.ghost{flex:0 0 auto}
+
+/* checks panel */
+.checks li{list-style:none;display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:20px}
+.checks li:last-child{border-bottom:0}
+.checks .ok,.checks .bad{flex-shrink:0;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff}
+.checks .ok{background:var(--status-success)}
+.checks .bad{background:var(--status-danger)}
+.side h4{font-weight:800;font-size:16px;margin-bottom:8px}
+.side p{font-size:14px;line-height:21px;color:var(--ink-muted)}
+:lang(zh) .side p{line-height:23px}
+.side .panel+.panel{margin-top:16px}
+.controls{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+.controls>div{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.controls b{font-size:13px;color:var(--ink-muted);min-width:88px}
+
+/* her room */
+.herroom{--room-bg:var(--cream-100);--room-wall:var(--cream-50);--room-paper:#FFFFFF;--room-ink:var(--ink);--room-floor:var(--cream-200);--room-glow:transparent}
+.herroom.night{--room-bg:#2A2139;--room-wall:#33294A;--room-paper:#41355C;--room-ink:#F3EAF7;--room-floor:#241C31;--room-glow:rgba(255,214,140,.55)}
+.herroom{background:var(--room-bg);color:var(--room-ink);transition:background var(--motion-gentle) var(--ease-out)}
+.herroom .statusbar{color:var(--room-ink)}
+.canvas{position:relative;flex:1;overflow:hidden}
+.wall{position:absolute;inset:0 0 34% 0;background:radial-gradient(circle at 12px 12px,var(--her-b) 2.2px,transparent 2.6px) 0 0/24px 24px,var(--room-wall);transition:background-color var(--motion-gentle)}
+.floor{position:absolute;inset:66% 0 0 0;background:var(--room-floor)}
+.rug{position:absolute;left:50%;bottom:9%;width:78%;height:16%;transform:translateX(-50%);border-radius:50%;background:var(--her-a);opacity:.55}
+.lights{position:absolute;top:10px;left:16px;right:16px;display:flex;justify-content:space-between}
+.lights i{width:10px;height:10px;border-radius:50%;background:var(--honey-100);box-shadow:0 0 0 2px rgba(0,0,0,.04),0 0 14px 4px var(--room-glow)}
+.window{position:absolute;top:44px;right:22px;width:104px;height:116px;border-radius:52px 52px 14px 14px;border:6px solid var(--room-paper);background:linear-gradient(var(--sky-100),#FFFFFF);overflow:hidden}
+.night .window{background:linear-gradient(#1C2346,#3A3F72)}
+.window .sun{position:absolute;top:24px;left:30px;width:32px;height:32px;border-radius:50%;background:var(--honey-400)}
+.night .window .sun{background:#F6EFD6;box-shadow:inset -9px -3px 0 0 #E7DDBD}
+.wallnote{position:absolute;top:52px;left:22px;width:170px;padding:16px 14px 14px;background:var(--room-paper);border-radius:6px;box-shadow:var(--shadow-m);transform:rotate(-5deg);font-family:var(--font-display);font-weight:500;font-size:16px;line-height:22px}
+:lang(zh) .wallnote{font-weight:600;line-height:24px}
+.wallnote::before{content:"";position:absolute;top:-9px;left:50%;width:56px;height:18px;transform:translateX(-50%) rotate(3deg);background:var(--her-a);opacity:.7;border-radius:3px}
+.polaroid{position:absolute;top:212px;right:28px;width:118px;padding:8px 8px 10px;background:var(--room-paper);box-shadow:var(--shadow-m);transform:rotate(7deg);border-radius:4px;font-size:13px;line-height:18px;text-align:center;font-weight:700}
+.polaroid div{height:84px;background:var(--her-b);display:grid;place-items:center;margin-bottom:6px;border-radius:2px}
+.her-big{position:absolute;left:50%;bottom:12%;transform:translateX(-50%)}
+.st{position:absolute}
+.stamp{position:absolute;left:22px;bottom:40%;font-size:13px;line-height:18px;font-weight:800;background:var(--room-paper);padding:4px 10px;border-radius:999px;box-shadow:var(--shadow-s);transform:rotate(-3deg)}
+.herroom .dock{background:var(--room-paper);border-top-color:transparent}
+.herroom .dock a{color:color-mix(in srgb,var(--room-ink) 70%,transparent)}
+.herroom.night .dock a[aria-current="page"]{color:var(--lavender-200)}
+.herroom.night .dock a[aria-current="page"] svg{background:rgba(255,255,255,.12)}
+
+/* motion presets */
+@keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes sparkle{0%,100%{transform:scale(1) rotate(0);opacity:1}50%{transform:scale(1.25) rotate(18deg);opacity:.75}}
+@keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-9deg)}75%{transform:rotate(9deg)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.a-pop{animation:pop var(--motion-base) var(--ease-spring)}
+.a-sparkle{animation:sparkle 900ms var(--ease-out)}
+.a-wiggle{animation:wiggle 600ms var(--ease-out)}
+.a-float{animation:float 1600ms ease-in-out}
+.loop-sparkle{animation:sparkle 2.4s ease-in-out infinite}
+.loop-float{animation:float 3.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* rules */
+.rules ol{padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:15px;line-height:22px}
+:lang(zh) .rules ol{line-height:24px}
+
+@media (max-width:860px){
+  .room-layout{grid-template-columns:1fr;justify-items:center}
+  .room-layout .side{width:100%}
+}
+@media (max-width:640px){
+  main{padding:24px 16px 80px}
+  .top-inner{padding:10px 16px}
+  .brand span{display:none}
+  .fam{grid-template-columns:1fr}
+  .spec{grid-template-columns:1fr;gap:6px}
+  .btn-demo{grid-template-columns:1fr}
+  .btn-demo .lbl{margin-top:8px}
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 9c6 0 11 3 11 9 0 6-6 11-11 11S5 24 5 18c0-6 5-9 11-9z" fill="#E5506D"/><path d="M16 10l-5-6 5 3 5-3z" fill="#6DBE8A"/><g fill="#FFE4E8"><circle cx="11" cy="16" r="1.2"/><circle cx="16" cy="14" r="1.2"/><circle cx="21" cy="16" r="1.2"/><circle cx="13" cy="21" r="1.2"/><circle cx="19" cy="21" r="1.2"/><circle cx="16" cy="25" r="1.2"/></g></svg>
+      <b data-i18n="brand">Strawberry</b>
+      <span data-i18n="brand.sub">Design showcase · draft v0.1</span>
+    </div>
+    <div class="seg" role="group" aria-label="Language">
+      <button type="button" data-lang="en" aria-pressed="true">EN</button>
+      <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <p class="intro" data-i18n="intro"></p>
+
+  <!-- 1 Colors -->
+  <section id="colors">
+    <div class="sec-head"><span class="sec-num">01</span><h2 class="t-title" data-i18n="s1"></h2></div>
+    <p class="lead" data-i18n="s1.lead"></p>
+    <h3 class="sub" data-i18n="s1.base"></h3>
+    <div id="palette"></div>
+    <h3 class="sub" data-i18n="s1.sem"></h3>
+    <div class="panel scroll-x"><table class="tbl" id="semantic"></table></div>
+    <h3 class="sub" data-i18n="s1.contrast"></h3>
+    <p class="lead" data-i18n="s1.contrast.lead"></p>
+    <div class="panel scroll-x"><table class="tbl" id="contrast"></table></div>
+  </section>
+
+  <!-- 2 Type -->
+  <section id="type">
+    <div class="sec-head"><span class="sec-num">02</span><h2 class="t-title" data-i18n="s2"></h2></div>
+    <p class="lead" data-i18n="s2.lead"></p>
+    <div class="panel" id="typeSpecs"></div>
+    <p class="note" data-i18n="s2.note"></p>
+  </section>
+
+  <!-- 3 Space, shape, motion -->
+  <section id="shape">
+    <div class="sec-head"><span class="sec-num">03</span><h2 class="t-title" data-i18n="s3"></h2></div>
+    <p class="lead" data-i18n="s3.lead"></p>
+    <div class="cols">
+      <div class="panel"><h3 class="sub" style="margin-top:0" data-i18n="s3.space"></h3><div id="spaces"></div></div>
+      <div class="panel"><h3 class="sub" style="margin-top:0" data-i18n="s3.radius"></h3><div class="shape-row" id="radii"></div>
+        <h3 class="sub" data-i18n="s3.shadow"></h3><div class="shape-row" id="shadows"></div></div>
+    </div>
+    <h3 class="sub" data-i18n="s3.motion"></h3>
+    <div class="panel"><div class="shape-row" id="motions"></div></div>
+  </section>
+
+  <!-- 4 Components -->
+  <section id="components">
+    <div class="sec-head"><span class="sec-num">04</span><h2 class="t-title" data-i18n="s4"></h2></div>
+    <p class="lead" data-i18n="s4.lead"></p>
+
+    <h3 class="sub">button</h3>
+    <div class="panel">
+      <div class="btn-demo">
+        <span></span><span class="lbl">primary</span><span class="lbl">soft</span><span class="lbl">ghost</span>
+        <span class="lbl" data-i18n="st.default"></span>
+        <button class="btn primary" data-i18n="c.save"></button>
+        <button class="btn soft" data-i18n="c.remind"></button>
+        <button class="btn ghost" data-i18n="c.cancel"></button>
+        <span class="lbl" data-i18n="st.pressed"></span>
+        <button class="btn primary is-pressed" data-i18n="c.save"></button>
+        <button class="btn soft is-pressed" data-i18n="c.remind"></button>
+        <button class="btn ghost is-pressed" data-i18n="c.cancel"></button>
+        <span class="lbl" data-i18n="st.disabled"></span>
+        <button class="btn primary" disabled data-i18n="c.save"></button>
+        <button class="btn soft" disabled data-i18n="c.remind"></button>
+        <button class="btn ghost" disabled data-i18n="c.cancel"></button>
+      </div>
+      <p class="note" data-i18n="c.btn.note"></p>
+    </div>
+
+    <div class="cols" style="margin-top:16px">
+      <div>
+        <h3 class="sub">input</h3>
+        <div class="panel" style="display:flex;flex-direction:column;gap:16px">
+          <label class="field"><span data-i18n="c.amount"></span><input class="input" data-i18n-ph="c.amount.ph"></label>
+          <label class="field"><span data-i18n="c.amount"></span><input class="input is-focus" value="12.50"></label>
+          <label class="field"><span data-i18n="c.amount"></span><input class="input is-error" value="12,5o"><span class="help error" data-i18n="c.amount.err"></span></label>
+        </div>
+      </div>
+      <div>
+        <h3 class="sub">checkbox · switch</h3>
+        <div class="panel">
+          <label class="check"><input type="checkbox"><span class="box"></span><span class="lbl" data-i18n="c.task1"></span></label>
+          <label class="check"><input type="checkbox" checked><span class="box"></span><span class="lbl" data-i18n="c.task2"></span></label>
+          <label class="switch"><span data-i18n="c.morning"></span><input type="checkbox" checked><span class="track"></span></label>
+          <label class="switch"><span data-i18n="c.quiet"></span><input type="checkbox"><span class="track"></span></label>
+        </div>
+      </div>
+      <div>
+        <h3 class="sub">progress · me · bubble</h3>
+        <div class="panel" style="display:flex;flex-direction:column;gap:16px">
+          <div><div class="task-head"><span class="mini-label" data-i18n="c.pomo"></span><span class="help">2 / 4</span></div><div class="bar"><i style="width:50%"></i></div></div>
+          <div style="display:flex;align-items:center;gap:12px"><div class="ring-wrap" data-ring="0.625"><b>5/8</b></div><span class="help" data-i18n="c.water"></span></div>
+          <div class="me-spot"><span data-me-svg="48"></span><div class="bubble" data-i18n="c.bubble"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <h3 class="sub" data-i18n="c.tints"></h3>
+    <div class="tint-grid" id="tints"></div>
+  </section>
+
+  <!-- 5 Today -->
+  <section id="today">
+    <div class="sec-head"><span class="sec-num">05</span><h2 class="t-title" data-i18n="s5"></h2></div>
+    <p class="lead" data-i18n="s5.lead"></p>
+    <div class="room-layout">
+      <div class="phone" id="todayRoom">
+        <div class="statusbar"><span>9:41</span><span>● ● ●</span></div>
+        <div class="screen">
+          <div>
+            <p class="t-caption muted" id="todayDate"></p>
+            <h1 class="t-display" data-i18n="r.greet"></h1>
+          </div>
+          <div class="me-spot" data-me><span data-me-svg="56"></span><div class="bubble" data-i18n="r.bubble"></div></div>
+          <div class="card">
+            <div class="task-head"><h2 class="t-headline" data-i18n="r.today"></h2><span class="badge" data-highlight id="nextBadge"></span></div>
+            <label class="check tap"><input type="checkbox"><span class="box"></span><span class="lbl" data-i18n="r.t1"></span></label>
+            <label class="check tap"><input type="checkbox" checked><span class="box"></span><span class="lbl" data-i18n="r.t2"></span></label>
+            <label class="check tap"><input type="checkbox"><span class="box"></span><span class="lbl" data-i18n="r.t3"></span></label>
+          </div>
+          <div class="two">
+            <div class="card tint-lavender">
+              <span class="mini-label" data-i18n="r.focus"></span>
+              <div class="ring-wrap" data-ring="0.5"><b>2/4</b></div>
+              <span class="help" data-i18n="r.focus.sub"></span>
+            </div>
+            <div class="card tint-sky">
+              <span class="mini-label" data-i18n="r.water"></span>
+              <div class="t-title" style="font-variant-numeric:tabular-nums">5<span class="help"> / 8</span></div>
+              <button class="btn soft small tap" data-i18n="r.water.btn"></button>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn ghost tap" data-i18n="r.later"></button>
+            <button class="btn primary tap" data-i18n="r.plan"></button>
+          </div>
+        </div>
+        <nav class="dock" data-dock="today"></nav>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <h4 data-i18n="chk.title"></h4>
+          <p data-i18n="chk.lead"></p>
+          <ul class="checks" id="checks"></ul>
+        </div>
+        <div class="panel">
+          <h4 data-i18n="r.why"></h4>
+          <p data-i18n="r.why.body"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 Her room -->
+  <section id="herroom">
+    <div class="sec-head"><span class="sec-num">06</span><h2 class="t-title" data-i18n="s6"></h2></div>
+    <p class="lead" data-i18n="s6.lead"></p>
+    <div class="room-layout">
+      <div class="phone herroom" id="herRoom">
+        <div class="statusbar"><span>9:41</span><span>● ● ●</span></div>
+        <div class="canvas">
+          <div class="wall"></div>
+          <div class="floor"></div>
+          <div class="rug"></div>
+          <div class="lights"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="window"><div class="sun"></div></div>
+          <div class="wallnote" data-i18n="h.note"></div>
+          <div class="polaroid"><div><svg width="44" height="44" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 9c6 0 11 3 11 9 0 6-6 11-11 11S5 24 5 18c0-6 5-9 11-9z" fill="#E5506D"/><path d="M16 10l-5-6 5 3 5-3z" fill="#2F7F4F"/></svg></div><span data-i18n="h.photo"></span></div>
+          <span class="stamp" data-i18n="h.mood"></span>
+          <svg class="st loop-sparkle" style="left:150px;top:196px" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.6 6.9L22 12l-7.4 3.1L12 22l-2.6-6.9L2 12l7.4-3.1z" fill="#F2C14E"/></svg>
+          <svg class="st" style="left:40px;top:330px;transform:rotate(-14deg)" width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" fill="#F2768C"/></svg>
+          <div class="her-big loop-float" data-me-svg="132"></div>
+        </div>
+        <nav class="dock" data-dock="her"></nav>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <div class="controls">
+            <div><b data-i18n="h.time"></b>
+              <div class="seg" role="group" id="dayNight">
+                <button type="button" data-v="day" aria-pressed="true" data-i18n="h.day"></button>
+                <button type="button" data-v="night" aria-pressed="false" data-i18n="h.night"></button>
+              </div>
+            </div>
+            <div><b data-i18n="h.colors"></b>
+              <div class="seg" role="group" id="herPalette">
+                <button type="button" data-v="sunny" aria-pressed="true" data-i18n="h.sunny"></button>
+                <button type="button" data-v="dreamy" aria-pressed="false" data-i18n="h.dreamy"></button>
+                <button type="button" data-v="fresh" aria-pressed="false" data-i18n="h.fresh"></button>
+              </div>
+            </div>
+          </div>
+          <p data-i18n="h.body"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 Rules -->
+  <section id="rules" class="rules">
+    <div class="sec-head"><span class="sec-num">07</span><h2 class="t-title" data-i18n="s7"></h2></div>
+    <p class="lead" data-i18n="s7.lead"></p>
+    <h3 class="sub" data-i18n="s7.scope"></h3>
+    <div class="panel scroll-x"><table class="tbl" id="scopeTable"></table></div>
+    <div class="cols" style="margin-top:16px">
+      <div class="panel"><h4 class="t-headline" style="margin-bottom:12px" data-i18n="s7.quota"></h4><ol id="quotaList"></ol></div>
+      <div class="panel"><h4 class="t-headline" style="margin-bottom:12px" data-i18n="s7.lang"></h4><ol id="langList"></ol></div>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ═════════════ TOKENS (single source) ═════════════ */
+const tokens = {
+  palette: {
+    cream:    { 50:'#FFFCF7', 100:'#F7F1E6', 200:'#EEE3D1', 300:'#DFCDB2' },
+    lavender: { 100:'#EFE4F5', 200:'#E0CDEC', 300:'#C7A9DD', 500:'#9A74BD', 600:'#7A52A3', 700:'#5F3D84' },
+    berry:    { 100:'#FFE4E8', 200:'#FFC5CE', 400:'#F2768C', 500:'#E5506D', 600:'#C23A57' },
+    leaf:     { 100:'#E0F2E4', 400:'#6DBE8A', 600:'#2A7347' },
+    sky:      { 100:'#E1EEFA', 400:'#7DAEE0', 600:'#2F6BA8' },
+    honey:    { 100:'#FFF1CF', 400:'#F2C14E', 600:'#8F6400' },
+    tomato:   { 100:'#FDE3DC', 600:'#B93A1F' },
+    ink:      { 400:'#93829F', 600:'#6E5B7A', 900:'#3B2A47' },
+  },
+  semantic: {
+    'surface-page':'cream.100', 'surface-raised':'cream.50', 'surface-sunken':'cream.200',
+    'ink':'ink.900', 'ink-muted':'ink.600', 'ink-faint':'ink.400', 'ink-on-accent':'#FFFFFF',
+    'line':'rgba(59,42,71,0.12)',
+    'action-primary':'lavender.600', 'action-primary-pressed':'lavender.700',
+    'action-soft':'lavender.100', 'action-soft-pressed':'lavender.200', 'action-soft-ink':'lavender.700',
+    'focus':'lavender.500',
+    'accent-highlight':'berry.600', 'accent-her':'berry.400',
+    'status-success':'leaf.600', 'status-warning':'honey.600', 'status-danger':'tomato.600', 'status-danger-soft':'tomato.100',
+  },
+  // card colors she may pick in service spaces and her apps
+  tint: {
+    lavender:{ bg:'lavender.100', ink:'lavender.700' }, berry:{ bg:'berry.100', ink:'berry.600' },
+    leaf:{ bg:'leaf.100', ink:'leaf.600' }, sky:{ bg:'sky.100', ink:'sky.600' },
+    honey:{ bg:'honey.100', ink:'honey.600' }, cream:{ bg:'cream.200', ink:'ink.900' },
+  },
+  // her personal palettes (her room only), chosen from her personality
+  herPalette: {
+    sunny:{ a:'honey.400', b:'berry.200' }, dreamy:{ a:'lavender.300', b:'sky.100' }, fresh:{ a:'leaf.400', b:'leaf.100' },
+  },
+  font: {
+    display:"'Fredoka', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif",
+    body:"'Nunito', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif",
+  },
+  // line height differs per script: Chinese needs more room
+  type: {
+    display: { font:'display', size:32, weight:600, lh:{ en:38, zh:42 } },
+    title:   { font:'display', size:24, weight:600, lh:{ en:30, zh:34 } },
+    headline:{ font:'body',    size:17, weight:800, lh:{ en:24, zh:26 } },
+    body:    { font:'body',    size:16, weight:500, lh:{ en:24, zh:26 } },
+    label:   { font:'body',    size:15, weight:700, lh:{ en:20, zh:22 } },
+    caption: { font:'body',    size:13, weight:600, lh:{ en:18, zh:20 } },
+  },
+  space:  { xs:4, s:8, m:16, l:24, xl:32, xxl:48 },
+  radius: { s:10, m:16, l:24, full:999 },
+  shadow: {
+    none:'none',
+    s:'0 1px 2px rgba(59,42,71,.06), 0 2px 8px rgba(59,42,71,.06)',
+    m:'0 4px 10px rgba(59,42,71,.08), 0 10px 28px rgba(59,42,71,.10)',
+  },
+  motion: { quick:120, base:220, gentle:420, easeOut:'cubic-bezier(.2,.8,.2,1)', spring:'cubic-bezier(.34,1.56,.64,1)' },
+  animate: { pop:'all', sparkle:'all', wiggle:'her', float:'her' },
+};
+
+/* ═════════════ I18N ═════════════ */
+const dict = {
+  en: {
+    'brand':'Strawberry', 'brand.sub':'Design showcase · draft v0.1',
+    'intro':'One token source will feed four things: this page, the React Native theme, her manual and the checker’s whitelist. Everything here is a draft. Switch languages at the top right: English is primary, Chinese is supported.',
+    's1':'Colors', 's1.lead':'Light lavender and warm cream are the home. Strawberry is the one bright accent. Leaf, sky and honey are for cards and status.',
+    's1.base':'Base palette', 's1.sem':'Semantic tokens', 's1.contrast':'Contrast checks',
+    's1.contrast.lead':'Reading text needs 4.5:1; large text, icons and non-reading UI need 3:1 (WCAG AA). Computed live from the tokens above.',
+    'th.token':'Token', 'th.value':'Value', 'th.use':'Use', 'th.pair':'Pair', 'th.ratio':'Ratio', 'th.need':'Needs', 'th.result':'Result',
+    'sem.surface-page':'App background', 'sem.surface-raised':'Cards', 'sem.surface-sunken':'Inputs, tracks',
+    'sem.ink':'Main text', 'sem.ink-muted':'Secondary text', 'sem.ink-faint':'Placeholders, disabled. Not for reading.',
+    'sem.ink-on-accent':'Text on filled buttons', 'sem.line':'Dividers',
+    'sem.action-primary':'Primary button. One per group.', 'sem.action-primary-pressed':'Primary, pressed',
+    'sem.action-soft':'Soft buttons, selected chips', 'sem.action-soft-pressed':'Soft, pressed', 'sem.action-soft-ink':'Text on soft buttons',
+    'sem.focus':'Focus ring', 'sem.accent-highlight':'The one eye-catching accent per page', 'sem.accent-her':'Her bubble, her presence',
+    'sem.status-success':'Done, saved', 'sem.status-warning':'Heads-up', 'sem.status-danger':'Errors, destructive actions', 'sem.status-danger-soft':'Error field background',
+    'pass':'Pass', 'fail':'Fail', 'need.text':'Text 4.5', 'need.ui':'UI 3.0',
+    's2':'Typography', 's2.lead':'She picks a role, never a size. Each role carries a separate line height for English and Chinese.',
+    's2.note':'English uses Fredoka for titles and Nunito for text. Both are free for commercial use (SIL OFL) and small. Chinese falls back to the system font (PingFang, Microsoft YaHei, Noto Sans SC), so there is no large font download, and gets taller lines.',
+    'ty.display':'Good morning!', 'ty.title':'Today with Mochi', 'ty.headline':'Three things left today',
+    'ty.body':'I moved your dentist appointment to 3 pm and set a reminder for 2:30.', 'ty.label':'Save changes', 'ty.caption':'Updated 2 minutes ago',
+    's3':'Space, shape & motion', 's3.lead':'Spacing steps of 4 and 8 line up with the 8pt canvas rows. Corners are generous, shadows are soft and tinted lavender.',
+    's3.space':'Spacing', 's3.radius':'Corner radius', 's3.shadow':'Shadow', 's3.motion':'Animation presets (tap to play)',
+    'scope.all':'All rooms', 'scope.her':'Her room only',
+    's4':'Components', 's4.lead':'The furniture she builds with. Each prop accepts only token names.',
+    'st.default':'Default', 'st.pressed':'Pressed', 'st.disabled':'Disabled',
+    'c.save':'Save', 'c.remind':'Remind me tomorrow morning', 'c.cancel':'Cancel',
+    'c.btn.note':'English labels run longer than Chinese ones. Buttons grow or wrap with their text and never use fixed widths.',
+    'c.amount':'Amount', 'c.amount.ph':'e.g. 12.50', 'c.amount.err':'Enter a number, like 12.50',
+    'c.task1':'Reply to Mia’s email', 'c.task2':'Buy strawberries', 'c.morning':'Morning summary', 'c.quiet':'Quiet hours',
+    'c.pomo':'Pomodoros', 'c.water':'5 of 8 glasses today', 'c.bubble':'Drink some water? You’re at 5 glasses.',
+    'c.tints':'Card tints she can pick',
+    'tint.lavender':'Lavender', 'tint.berry':'Berry', 'tint.leaf':'Leaf', 'tint.sky':'Sky', 'tint.honey':'Honey', 'tint.cream':'Cream', 'tint.sample':'Note text',
+    's5':'Room sample: Today', 's5.lead':'A service space. Serious and calm, built only from the parts above. The checks on the right run live against this screen.',
+    'r.greet':'Good morning', 'r.bubble':'Dentist at 3 pm. I’ll remind you at 2:30!',
+    'r.today':'Today', 'r.next':'Next', 'r.t1':'Reply to Mia’s email', 'r.t2':'Buy strawberries', 'r.t3':'30-minute walk',
+    'r.focus':'Focus', 'r.focus.sub':'2 of 4 pomodoros', 'r.water':'Water', 'r.water.btn':'+1 glass',
+    'r.later':'Not now', 'r.plan':'Plan my afternoon',
+    'dock.today':'Today', 'dock.notes':'Notes', 'dock.apps':'Apps', 'dock.her':'Mochi',
+    'chk.title':'Live checks on this screen', 'chk.lead':'These are the same quotas the checker will run on rooms she builds.',
+    'chk.highlight':'Eye-catching accents: {n} (max 1)', 'chk.primary':'Primary buttons in one group: {n} (max 1)',
+    'chk.me':'Her appearances: {n} (max 1)', 'chk.tap':'Smallest tap target: {n}pt (min 44)', 'chk.text':'Smallest text: {n}px (min 13)',
+    'r.why':'Why it looks like this', 'r.why.body':'One bright accent (the next appointment), one primary action, one appearance by her. Everything else stays soft so the page reads in a glance. Dates and times are formatted for the current language.',
+    's6':'Room sample: her room', 's6.lead':'The only free space. Rotation, overlap, her own colors and night lighting are allowed here and nowhere else.',
+    'h.note':'Tried baking strawberry bread today. It sank in the middle.', 'h.photo':'Rainy Tuesday', 'h.mood':'Mood: proud-ish',
+    'h.time':'Time', 'h.day':'Day', 'h.night':'Night', 'h.colors':'Her colors', 'h.sunny':'Sunny', 'h.dreamy':'Dreamy', 'h.fresh':'Fresh',
+    'h.body':'Her room follows real time and dims by itself at night. Her personal colors come from her personality and only apply here; service spaces always use the shared palette.',
+    's7':'Rules', 's7.lead':'What the checker enforces, and what she reads before building.',
+    's7.scope':'What each room type allows',
+    'sc.prop':'Property', 'sc.service':'Service spaces', 'sc.apps':'Her apps', 'sc.her':'Her room',
+    'sc.color':'Colors', 'sc.color.a':'Semantic + 6 tints', 'sc.color.b':'Semantic + 6 tints', 'sc.color.c':'+ her palette, night',
+    'sc.rot':'Rotation', 'sc.no':'No', 'sc.rot.c':'Yes, up to 15°',
+    'sc.overlap':'Overlap', 'sc.overlap.b':'Stickers only, never over controls or data', 'sc.yes':'Yes',
+    'sc.anim':'Animation', 'sc.anim.a':'pop, sparkle', 'sc.anim.c':'All presets',
+    'sc.snap':'Grid snap', 'sc.snap.a':'4 cells', 'sc.snap.c':'1 cell',
+    's7.quota':'Checkable quotas',
+    'q1':'At most one eye-catching accent per page in service spaces.', 'q2':'At most one primary button per button group.',
+    'q3':'At most one appearance by her (avatar + bubble) per page in service spaces.', 'q4':'Text at least 13px; tap targets at least 44pt.',
+    'q5':'In her apps, stickers never cover controls or data.',
+    's7.lang':'Language rules',
+    'l1':'System text uses translation keys, never hard-coded strings.', 'l2':'She writes content in the user’s language.',
+    'l3':'Layouts must hold in both languages: the checker renders each room in English and in Chinese.',
+    'l4':'Dates, numbers and money are formatted by the platform for the user’s locale.',
+  },
+  zh: {
+    'brand':'草莓', 'brand.sub':'设计样板间 · 草稿 v0.1',
+    'intro':'同一份令牌源将同时生成四样东西：这个页面、React Native 主题、她的说明书、检查员的白名单。这里的一切都是草稿。右上角可以切换语言：英文为主，同时支持中文。',
+    's1':'色彩', 's1.lead':'浅紫和暖米色是家的底色，草莓红是唯一的醒目强调色，叶绿、天蓝、蜂蜜黄用于卡片和状态。',
+    's1.base':'基础色板', 's1.sem':'语义令牌', 's1.contrast':'对比度检查',
+    's1.contrast.lead':'需要阅读的文字至少 4.5:1；大字、图标和非阅读类界面至少 3:1（WCAG AA）。由上面的令牌实时计算。',
+    'th.token':'令牌', 'th.value':'取值', 'th.use':'用途', 'th.pair':'组合', 'th.ratio':'对比度', 'th.need':'要求', 'th.result':'结果',
+    'sem.surface-page':'页面背景', 'sem.surface-raised':'卡片', 'sem.surface-sunken':'输入框、轨道',
+    'sem.ink':'正文', 'sem.ink-muted':'次要文字', 'sem.ink-faint':'占位、禁用。不用于需要阅读的文字。',
+    'sem.ink-on-accent':'实心按钮上的文字', 'sem.line':'分隔线',
+    'sem.action-primary':'主按钮。每组最多一个。', 'sem.action-primary-pressed':'主按钮按下',
+    'sem.action-soft':'柔和按钮、选中标签', 'sem.action-soft-pressed':'柔和按钮按下', 'sem.action-soft-ink':'柔和按钮上的文字',
+    'sem.focus':'焦点框', 'sem.accent-highlight':'每页唯一的醒目强调', 'sem.accent-her':'她的气泡、她的存在感',
+    'sem.status-success':'完成、已保存', 'sem.status-warning':'提醒', 'sem.status-danger':'错误、危险操作', 'sem.status-danger-soft':'出错输入框背景',
+    'pass':'通过', 'fail':'不通过', 'need.text':'文字 4.5', 'need.ui':'界面 3.0',
+    's2':'文字', 's2.lead':'她只能选角色，不能选字号。每个角色分别为英文和中文定义行高。',
+    's2.note':'英文标题用 Fredoka，正文用 Nunito，两者都可免费商用（SIL OFL），文件很小。中文使用系统字体（苹方、微软雅黑、思源黑体），不需要下载大字体文件，行高也更大。',
+    'ty.display':'早上好！', 'ty.title':'和麻薯的一天', 'ty.headline':'今天还剩三件事',
+    'ty.body':'我把看牙医改到了下午三点，两点半会提醒你。', 'ty.label':'保存修改', 'ty.caption':'2 分钟前更新',
+    's3':'间距、形状与动效', 's3.lead':'间距以 4 和 8 为步长，与画布的 8pt 行高对齐。圆角大方，阴影柔和并带一点紫色。',
+    's3.space':'间距', 's3.radius':'圆角', 's3.shadow':'阴影', 's3.motion':'动画预设（点击播放）',
+    'scope.all':'所有房间', 'scope.her':'仅她的房间',
+    's4':'组件', 's4.lead':'她用来搭建的家具。每个属性只接受令牌名。',
+    'st.default':'默认', 'st.pressed':'按下', 'st.disabled':'禁用',
+    'c.save':'保存', 'c.remind':'明早提醒我', 'c.cancel':'取消',
+    'c.btn.note':'英文标签通常比中文长。按钮随文字变宽或换行，不使用固定宽度。',
+    'c.amount':'金额', 'c.amount.ph':'例如 12.50', 'c.amount.err':'请输入数字，比如 12.50',
+    'c.task1':'回复 Mia 的邮件', 'c.task2':'买草莓', 'c.morning':'早间汇总', 'c.quiet':'免打扰时段',
+    'c.pomo':'番茄钟', 'c.water':'今天喝了 5 / 8 杯', 'c.bubble':'喝点水吧？你今天才喝了 5 杯。',
+    'c.tints':'她可以选的卡片颜色',
+    'tint.lavender':'薰衣草', 'tint.berry':'莓果', 'tint.leaf':'叶绿', 'tint.sky':'天蓝', 'tint.honey':'蜂蜜', 'tint.cream':'奶油', 'tint.sample':'便签文字',
+    's5':'房间示例：今天', 's5.lead':'一个服务空间。认真、平静，只用上面的部件搭成。右边的检查会实时作用于这个页面。',
+    'r.greet':'早上好', 'r.bubble':'下午三点看牙医，两点半我会提醒你！',
+    'r.today':'今天', 'r.next':'下一项', 'r.t1':'回复 Mia 的邮件', 'r.t2':'买草莓', 'r.t3':'散步 30 分钟',
+    'r.focus':'专注', 'r.focus.sub':'4 个番茄完成 2 个', 'r.water':'喝水', 'r.water.btn':'+1 杯',
+    'r.later':'以后再说', 'r.plan':'帮我安排下午',
+    'dock.today':'今天', 'dock.notes':'笔记', 'dock.apps':'小应用', 'dock.her':'麻薯',
+    'chk.title':'本页实时检查', 'chk.lead':'检查员对她搭建的房间运行的就是这些配额。',
+    'chk.highlight':'醒目强调色：{n} 处（上限 1）', 'chk.primary':'同组主按钮：{n} 个（上限 1）',
+    'chk.me':'她的出场：{n} 处（上限 1）', 'chk.tap':'最小触控区域：{n}pt（下限 44）', 'chk.text':'最小文字：{n}px（下限 13）',
+    'r.why':'为什么这样设计', 'r.why.body':'一个醒目强调（下一个日程），一个主操作，她出场一次，其余都保持柔和，让页面一眼就能看懂。日期和时间按当前语言格式化。',
+    's6':'房间示例：她的房间', 's6.lead':'唯一的自由空间。旋转、重叠、她的个人色和夜间灯光只在这里开放。',
+    'h.note':'今天试着烤了草莓面包，结果中间塌了。', 'h.photo':'下雨的周二', 'h.mood':'心情：有点骄傲',
+    'h.time':'时间', 'h.day':'白天', 'h.night':'夜晚', 'h.colors':'她的个人色', 'h.sunny':'阳光', 'h.dreamy':'梦幻', 'h.fresh':'清新',
+    'h.body':'她的房间跟随现实时间，到了晚上会自己变暗。个人色由她的性格决定，只在这里生效；服务空间始终使用共享色板。',
+    's7':'规则', 's7.lead':'检查员强制执行的内容，以及她搭建之前要读的内容。',
+    's7.scope':'各类房间开放的范围',
+    'sc.prop':'属性', 'sc.service':'服务空间', 'sc.apps':'她盖的应用', 'sc.her':'她的房间',
+    'sc.color':'颜色', 'sc.color.a':'语义色 + 6 种卡片色', 'sc.color.b':'语义色 + 6 种卡片色', 'sc.color.c':'+ 个人色、夜间',
+    'sc.rot':'旋转', 'sc.no':'不允许', 'sc.rot.c':'允许，最多 15°',
+    'sc.overlap':'重叠', 'sc.overlap.b':'仅贴纸，且不能遮挡控件和数据', 'sc.yes':'允许',
+    'sc.anim':'动画', 'sc.anim.a':'pop、sparkle', 'sc.anim.c':'全部预设',
+    'sc.snap':'网格吸附', 'sc.snap.a':'4 格', 'sc.snap.c':'1 格',
+    's7.quota':'可检查的配额',
+    'q1':'服务空间每页醒目强调色最多 1 处。', 'q2':'每组按钮中主按钮最多 1 个。',
+    'q3':'服务空间每页她的出场（本人 + 气泡）最多 1 处。', 'q4':'文字不小于 13px；触控区域不小于 44pt。',
+    'q5':'她盖的应用中，贴纸不能遮挡控件或数据。',
+    's7.lang':'语言规则',
+    'l1':'系统文字使用翻译键，不写死字符串。', 'l2':'她写的内容使用用户的语言。',
+    'l3':'布局必须在两种语言下都成立：检查员会分别用英文和中文渲染每个房间。',
+    'l4':'日期、数字、金额由平台按用户地区格式化。',
+  },
+};
+let lang = 'en';
+try { const s = localStorage.getItem('showcase-lang'); if (s === 'zh' || s === 'en') lang = s; } catch (e) {}
+const t = (k, vars) => {
+  let s = (dict[lang] && dict[lang][k]) ?? dict.en[k] ?? k;
+  if (vars) for (const v in vars) s = s.replace('{' + v + '}', vars[v]);
+  return s;
+};
+
+/* ═════════════ TOKEN → CSS ═════════════ */
+const ref = v => {
+  if (typeof v !== 'string' || !/^[a-z]+\.\d+$/.test(v)) return v;
+  const [f, k] = v.split('.'); return tokens.palette[f][k];
+};
+function applyTokens() {
+  const r = document.documentElement.style;
+  for (const f in tokens.palette) for (const k in tokens.palette[f]) r.setProperty(`--${f}-${k}`, tokens.palette[f][k]);
+  for (const n in tokens.semantic) r.setProperty(`--${n}`, ref(tokens.semantic[n]));
+  for (const n in tokens.tint) { r.setProperty(`--tint-${n}-bg`, ref(tokens.tint[n].bg)); r.setProperty(`--tint-${n}-ink`, ref(tokens.tint[n].ink)); }
+  for (const k in tokens.font) r.setProperty(`--font-${k}`, tokens.font[k]);
+  for (const k in tokens.space) r.setProperty(`--space-${k}`, tokens.space[k] + 'px');
+  for (const k in tokens.radius) r.setProperty(`--radius-${k}`, tokens.radius[k] + 'px');
+  for (const k in tokens.shadow) r.setProperty(`--shadow-${k}`, tokens.shadow[k]);
+  const m = tokens.motion;
+  r.setProperty('--motion-quick', m.quick + 'ms'); r.setProperty('--motion-base', m.base + 'ms'); r.setProperty('--motion-gentle', m.gentle + 'ms');
+  r.setProperty('--ease-out', m.easeOut); r.setProperty('--ease-spring', m.spring);
+  let css = '';
+  for (const n in tokens.type) {
+    const ty = tokens.type[n];
+    css += `.t-${n}{font-family:var(--font-${ty.font});font-size:${ty.size}px;font-weight:${ty.weight};line-height:${ty.lh.en}px}`;
+    css += `:lang(zh) .t-${n}{line-height:${ty.lh.zh}px}`;
+    if (ty.font === 'display') css += `:lang(zh) .t-${n}{font-weight:700}`;
+  }
+  for (const n in tokens.tint) css += `.card.tint-${n}{background:var(--tint-${n}-bg);color:var(--tint-${n}-ink)}`;
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+}
+
+/* ═════════════ CONTRAST ═════════════ */
+function lum(hex) {
+  const c = hex.replace('#', '');
+  const ch = [0, 2, 4].map(i => parseInt(c.substr(i, 2), 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
+const sem = n => ref(tokens.semantic[n]);
+const contrastPairs = [
+  ['ink', 'surface-page', 4.5], ['ink-muted', 'surface-page', 4.5], ['ink-muted', 'tint:lavender', 4.5],
+  ['ink-on-accent', 'action-primary', 4.5], ['ink-on-accent', 'accent-highlight', 4.5], ['action-soft-ink', 'action-soft', 4.5],
+  ['status-danger', 'surface-raised', 4.5], ['status-danger', 'status-danger-soft', 4.5], ['status-success', 'surface-raised', 4.5],
+  ['tint:honey.ink', 'tint:honey', 4.5], ['tint:sky.ink', 'tint:sky', 4.5], ['tint:leaf.ink', 'tint:leaf', 4.5],
+  ['ink-faint', 'surface-page', 3.0],
+];
+const resolve = n => {
+  if (n.startsWith('tint:')) { const [name, part] = n.slice(5).split('.'); return ref(tokens.tint[name][part || 'bg']); }
+  return sem(n);
+};
+
+/* ═════════════ RENDER ═════════════ */
+const $ = s => document.querySelector(s);
+function renderTokens() {
+  $('#palette').innerHTML = Object.entries(tokens.palette).map(([f, steps]) =>
+    `<div class="fam"><div class="fam-name">${f}</div><div class="fam-row">${Object.entries(steps).map(([k, v]) =>
+      `<div class="sw"><i style="background:${v}"></i><div><b>${k}</b>${v}</div></div>`).join('')}</div></div>`).join('');
+
+  $('#semantic').innerHTML = `<tr><th>${t('th.token')}</th><th>${t('th.value')}</th><th>${t('th.use')}</th></tr>` +
+    Object.entries(tokens.semantic).map(([n, v]) =>
+      `<tr><td><span class="dot" style="background:${ref(v)}"></span> <code>${n}</code></td><td><code>${v}</code></td><td>${t('sem.' + n)}</td></tr>`).join('');
+
+  $('#contrast').innerHTML = `<tr><th>${t('th.pair')}</th><th></th><th>${t('th.ratio')}</th><th>${t('th.need')}</th><th>${t('th.result')}</th></tr>` +
+    contrastPairs.map(([fg, bg, need]) => {
+      const a = resolve(fg), b = resolve(bg), r = contrast(a, b), ok = r >= need;
+      return `<tr><td><span class="pair" style="background:${b};color:${a}">Aa 字</span></td><td><code>${fg}</code><br><code class="muted">on ${bg}</code></td>
+        <td><b>${r.toFixed(2)}</b></td><td>${t(need >= 4.5 ? 'need.text' : 'need.ui')}</td>
+        <td><span class="${ok ? 'pass' : 'fail'}">${t(ok ? 'pass' : 'fail')}</span></td></tr>`;
+    }).join('');
+
+  $('#typeSpecs').innerHTML = Object.entries(tokens.type).map(([n, ty]) =>
+    `<div class="spec"><div class="spec-meta"><b>${n}</b>${ty.size} / ${ty.lh[lang]} · ${ty.font === 'display' && lang === 'en' ? 'Fredoka' : ty.font === 'display' ? 'System' : lang === 'en' ? 'Nunito' : 'System'} ${lang === 'zh' && ty.font === 'display' ? 700 : ty.weight}</div>
+     <div class="t-${n}">${t('ty.' + n)}</div></div>`).join('');
+
+  $('#spaces').innerHTML = Object.entries(tokens.space).map(([k, v]) =>
+    `<div class="space-row"><b>${k}</b><i style="width:${v * 3}px"></i><span>${v}</span></div>`).join('');
+  $('#radii').innerHTML = Object.entries(tokens.radius).map(([k, v]) =>
+    `<div class="shape r" style="border-radius:${Math.min(v, 36)}px">${k} · ${v === 999 ? '∞' : v}</div>`).join('');
+  $('#shadows').innerHTML = Object.keys(tokens.shadow).map(k =>
+    `<div class="shape" style="box-shadow:var(--shadow-${k});border-radius:var(--radius-m)">${k}</div>`).join('');
+  const star = '<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.6 6.9L22 12l-7.4 3.1L12 22l-2.6-6.9L2 12l7.4-3.1z" fill="#E5506D"/></svg>';
+  $('#motions').innerHTML = Object.entries(tokens.animate).map(([k, scope]) =>
+    `<div class="motion-item"><button type="button" data-anim="${k}" aria-label="${k}">${star}</button><b>${k}</b><span class="scope">${t(scope === 'all' ? 'scope.all' : 'scope.her')}</span></div>`).join('');
+
+  $('#tints').innerHTML = Object.keys(tokens.tint).map(n =>
+    `<div class="card tint-${n}"><b>${t('tint.' + n)}</b><span>${t('tint.sample')} · <code>${n}</code></span></div>`).join('');
+
+  const row = (k, a, b, c) => `<tr><td><b>${t(k)}</b></td><td>${t(a)}</td><td>${t(b)}</td><td>${t(c)}</td></tr>`;
+  $('#scopeTable').innerHTML = `<tr><th>${t('sc.prop')}</th><th>${t('sc.service')}</th><th>${t('sc.apps')}</th><th>${t('sc.her')}</th></tr>` +
+    row('sc.color', 'sc.color.a', 'sc.color.b', 'sc.color.c') + row('sc.rot', 'sc.no', 'sc.no', 'sc.rot.c') +
+    row('sc.overlap', 'sc.no', 'sc.overlap.b', 'sc.yes') + row('sc.anim', 'sc.anim.a', 'sc.anim.a', 'sc.anim.c') +
+    row('sc.snap', 'sc.snap.a', 'sc.snap.a', 'sc.snap.c');
+  $('#quotaList').innerHTML = ['q1', 'q2', 'q3', 'q4', 'q5'].map(k => `<li>${t(k)}</li>`).join('');
+  $('#langList').innerHTML = ['l1', 'l2', 'l3', 'l4'].map(k => `<li>${t(k)}</li>`).join('');
+}
+
+/* her (placeholder art) */
+function meSVG(size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
+    <path d="M32 6l-5-5 5 2.5 5-2.5z" fill="#6DBE8A"/>
+    <circle cx="32" cy="34" r="23" fill="#FFEDE4"/>
+    <path d="M9 34C8 16 22 9 32 9s24 7 23 25c-3-9-10-14-15-15 1 4-2 7-8 8 3-3 3-6 2-8-6 2-15 7-25 15z" fill="#7A52A3"/>
+    <circle cx="23.5" cy="36" r="2.8" fill="#3B2A47"/><circle cx="40.5" cy="36" r="2.8" fill="#3B2A47"/>
+    <circle cx="24.5" cy="35" r="0.9" fill="#fff"/><circle cx="41.5" cy="35" r="0.9" fill="#fff"/>
+    <ellipse cx="18" cy="43" rx="4.2" ry="2.6" fill="#F2768C" opacity=".5"/><ellipse cx="46" cy="43" rx="4.2" ry="2.6" fill="#F2768C" opacity=".5"/>
+    <path d="M28 43.5q4 4 8 0" stroke="#3B2A47" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  </svg>`;
+}
+const icons = {
+  today:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>',
+  notes:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6M9 17h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  apps:'<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><rect x="4" y="4" width="7" height="7" rx="2.5"/><rect x="13" y="4" width="7" height="7" rx="2.5"/><rect x="4" y="13" width="7" height="7" rx="2.5"/><rect x="13" y="13" width="7" height="7" rx="3.5"/></g></svg>',
+  her:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5L12 5l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 17.5s-3-1.9-3-4a1.6 1.6 0 0 1 3-.9 1.6 1.6 0 0 1 3 .9c0 2.1-3 4-3 4z" fill="currentColor"/></svg>',
+};
+function renderStatic() {
+  document.querySelectorAll('[data-me-svg]').forEach(el => { el.innerHTML = meSVG(+el.dataset.meSvg); });
+  document.querySelectorAll('[data-dock]').forEach(nav => {
+    nav.innerHTML = ['today', 'notes', 'apps', 'her'].map(k =>
+      `<a href="#" class="tap"${nav.dataset.dock === k ? ' aria-current="page"' : ''}>${icons[k]}<span data-i18n="dock.${k}"></span></a>`).join('');
+  });
+  document.querySelectorAll('[data-ring]').forEach(el => {
+    const p = +el.dataset.ring, r = 26, c = 2 * Math.PI * r;
+    el.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" fill="none" stroke="rgba(59,42,71,.1)" stroke-width="7"/>
+      <circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--action-primary)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 32 32)"/></svg>`);
+  });
+}
+
+function applyLang() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  const loc = lang === 'zh' ? 'zh-CN' : 'en-US';
+  const d = new Date(2026, 10, 21, 15, 0);
+  $('#todayDate').textContent = new Intl.DateTimeFormat(loc, { weekday: 'long', month: 'long', day: 'numeric' }).format(d);
+  $('#nextBadge').textContent = `${t('r.next')} · ${new Intl.DateTimeFormat(loc, { hour: 'numeric', minute: '2-digit' }).format(d)}`;
+  renderTokens();
+  requestAnimationFrame(runChecks);
+}
+
+/* ═════════════ LIVE QUOTA CHECKS (on the Today room) ═════════════ */
+function runChecks() {
+  const root = $('#todayRoom');
+  const highlights = root.querySelectorAll('[data-highlight]').length;
+  const maxPrimary = Math.max(0, ...[...root.querySelectorAll('.btn-group, .card')].map(g => g.querySelectorAll(':scope > .btn.primary').length));
+  const me = root.querySelectorAll('[data-me]').length;
+  const taps = [...root.querySelectorAll('.tap')].map(el => { const b = el.getBoundingClientRect(); return Math.min(b.width, b.height); });
+  const minTap = Math.round(Math.min(...taps));
+  let minText = Infinity;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (!n.textContent.trim() || !n.parentElement) continue;
+    minText = Math.min(minText, parseFloat(getComputedStyle(n.parentElement).fontSize));
+  }
+  const items = [
+    [t('chk.highlight', { n: highlights }), highlights <= 1],
+    [t('chk.primary', { n: maxPrimary }), maxPrimary <= 1],
+    [t('chk.me', { n: me }), me <= 1],
+    [t('chk.tap', { n: minTap }), minTap >= 44],
+    [t('chk.text', { n: minText }), minText >= 13],
+  ];
+  $('#checks').innerHTML = items.map(([s, ok]) => `<li><span class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '!'}</span><span>${s}</span></li>`).join('');
+}
+
+/* ═════════════ INTERACTION ═════════════ */
+function bindSeg(id, fn) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $(id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    fn(b.dataset.v);
+  });
+}
+function setHerPalette(name) {
+  const p = tokens.herPalette[name], el = $('#herRoom');
+  el.style.setProperty('--her-a', ref(p.a)); el.style.setProperty('--her-b', ref(p.b));
+}
+
+applyTokens();
+renderStatic();
+setHerPalette('sunny');
+applyLang();
+document.fonts && document.fonts.ready.then(runChecks);
+window.addEventListener('resize', () => requestAnimationFrame(runChecks));
+
+document.querySelector('.top .seg').addEventListener('click', e => {
+  const b = e.target.closest('[data-lang]'); if (!b) return;
+  lang = b.dataset.lang;
+  try { localStorage.setItem('showcase-lang', lang); } catch (err) {}
+  applyLang();
+});
+bindSeg('#dayNight', v => $('#herRoom').classList.toggle('night', v === 'night'));
+bindSeg('#herPalette', setHerPalette);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-anim]');
+  if (b) { const svg = b.firstElementChild; svg.classList.remove('a-' + b.dataset.anim); void svg.getBoundingClientRect(); svg.classList.add('a-' + b.dataset.anim); return; }
+  if (e.target.closest('.dock a')) e.preventDefault();
+});
+</script>
+</body>
+</html>

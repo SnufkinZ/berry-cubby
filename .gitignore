@@ -1,0 +1,16 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python (governance checks)
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Claude Code local settings (personal, never committed)
+.claude/settings.local.json
+
+# Personal Chinese drafts (originals of the English specs in docs/)
+local_notes/

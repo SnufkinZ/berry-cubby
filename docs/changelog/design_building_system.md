@@ -1,0 +1,40 @@
+# Building System Changelog
+
+Source: [design_building_system.md](../design_building_system.md)
+
+## 0.6.0
+
+- Converted from the standalone "Building System Spec v0.6" into an L2 design
+  doc: kit header, sections renumbered (Blueprints §16, Languages §17), new
+  §18 Platform Constraints and §19 Deferred Scope, worked examples moved to
+  Appendix D. Phasing and open questions moved to
+  `docs/in_process/plan_roadmap.md`; store-compliance analysis moved to
+  ADR-0001.
+- Design tokens use the official names from `design_visual_system.md`;
+  Languages section generalized to any shipped language.
+
+## 0.5.0
+
+- Self-check adds confirming concrete examples with the user; building uses a
+  separate budget, never the user's chat quota; device built-in capabilities
+  are free and DLC sells value-added features and content (Apple 4.10); the
+  "store facts as records, derive numbers by counting" principle, fixing the
+  pomodoro badge; store compliance and release strategy; rendering layer only
+  requires room descriptions to be independent of the rendering method.
+
+## 0.4.0
+
+- After an external review: permission manifest and "on whose behalf";
+  durable events and catch-up policies; three-layer quality assurance and her
+  self-check; runtime semantics; version conflicts and undo boundaries; hard
+  pins and soft preferences; three-phase scope; store review as a gate.
+
+## 0.3.0
+
+- Navigation design (rooms, dock, house map, in-room push/tabs/sheet,
+  cross-room jumps); her name in code changed from `her` to `me`.
+
+## 0.2.0
+
+- Logic moved from JSON configuration to a "template + JavaScript"
+  architecture; full rewrite.
