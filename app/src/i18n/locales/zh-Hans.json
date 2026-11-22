@@ -1,0 +1,67 @@
+{
+  "app": {
+    "name": "草莓"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "done": "完成",
+    "full_text": "全文"
+  },
+  "language": {
+    "title": "语言",
+    "system": "跟随系统",
+    "load_failed": "语言切换失败，请再试一次。"
+  },
+  "today": {
+    "title": "今天",
+    "greeting": "早上好，{{name}}！",
+    "tasks_left_other": "还剩 {{count}} 件事"
+  },
+  "gallery": {
+    "title": "组件陈列",
+    "subtitle": "仅供开发使用。请和 design/showcase.html 对照。",
+    "controls": "测试模式",
+    "pseudo": "加长假语言（+40%）",
+    "rtl": "强制从右往左",
+    "font_scale": "字号 ×{{scale}}",
+    "section_text": "文字角色",
+    "section_cards": "卡片",
+    "section_buttons": "按钮",
+    "section_inputs": "输入框",
+    "section_toggles": "复选框和开关",
+    "section_progress": "进度",
+    "section_her": "她",
+    "section_format": "格式化",
+    "section_contrast": "对比度（默认主题）",
+    "contrast_summary": "必须达标的 {{total}} 组中通过 {{passed}} 组",
+    "sample_display": "你好呀",
+    "sample_title": "今天的计划",
+    "sample_headline": "晨间散步",
+    "sample_body": "上班前在阳光下走一小会儿，能帮你清醒过来。",
+    "sample_label": "9:00 截止",
+    "sample_caption": "由草莓添加",
+    "tint_card": "{{tint}}色卡片。文字使用卡片自己的墨色。",
+    "button_primary": "添加任务",
+    "button_soft": "稍后提醒",
+    "button_ghost": "跳过",
+    "button_disabled": "不可用",
+    "input_label": "任务名称",
+    "input_placeholder": "例如：买牛奶",
+    "amount_label": "金额",
+    "input_error": "请输入名称。",
+    "check_label": "给植物浇水",
+    "switch_label": "晚上提醒我",
+    "progress_label": "已完成 {{done}} / {{total}}",
+    "bubble": "我帮你整理好了清单，今天还剩三件小事！",
+    "long_text": "这是一段比较长的文字，用来展示文字会换行、卡片会跟着变高，内容永远不会被裁掉。"
+  },
+  "tint": {
+    "lavender": "薰衣草",
+    "berry": "莓果",
+    "leaf": "叶子",
+    "sky": "天空",
+    "honey": "蜂蜜",
+    "cream": "奶油"
+  }
+}

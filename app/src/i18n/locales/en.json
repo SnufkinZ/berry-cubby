@@ -1,0 +1,68 @@
+{
+  "app": {
+    "name": "Strawberry"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "done": "Done",
+    "full_text": "Full text"
+  },
+  "language": {
+    "title": "Language",
+    "system": "Follow system",
+    "load_failed": "Couldn't switch the language. Please try again."
+  },
+  "today": {
+    "title": "Today",
+    "greeting": "Good morning, {{name}}!",
+    "tasks_left_one": "{{count}} task left",
+    "tasks_left_other": "{{count}} tasks left"
+  },
+  "gallery": {
+    "title": "Component gallery",
+    "subtitle": "Development only. Compare with design/showcase.html.",
+    "controls": "Test modes",
+    "pseudo": "Pseudo-locale (+40%)",
+    "rtl": "Force right-to-left",
+    "font_scale": "Text size ×{{scale}}",
+    "section_text": "Text roles",
+    "section_cards": "Cards",
+    "section_buttons": "Buttons",
+    "section_inputs": "Inputs",
+    "section_toggles": "Checkbox and switch",
+    "section_progress": "Progress",
+    "section_her": "Her",
+    "section_format": "Formatting",
+    "section_contrast": "Contrast (default theme)",
+    "contrast_summary": "{{passed}} of {{total}} required pairs pass",
+    "sample_display": "Hello there",
+    "sample_title": "Today's plan",
+    "sample_headline": "Morning walk",
+    "sample_body": "Take a short walk in the sun before work. It helps you wake up.",
+    "sample_label": "Due at 9:00",
+    "sample_caption": "Added by Strawberry",
+    "tint_card": "A {{tint}} card. Its text uses the card's own ink.",
+    "button_primary": "Add task",
+    "button_soft": "Snooze",
+    "button_ghost": "Skip",
+    "button_disabled": "Unavailable",
+    "input_label": "Task name",
+    "input_placeholder": "e.g. Buy milk",
+    "amount_label": "Amount",
+    "input_error": "Please enter a name.",
+    "check_label": "Water the plants",
+    "switch_label": "Remind me in the evening",
+    "progress_label": "{{done}} of {{total}} done",
+    "bubble": "I tidied up your list. Three small things left today!",
+    "long_text": "This is a longer sentence to show that text wraps onto more lines and its card grows, so nothing is ever clipped."
+  },
+  "tint": {
+    "lavender": "Lavender",
+    "berry": "Berry",
+    "leaf": "Leaf",
+    "sky": "Sky",
+    "honey": "Honey",
+    "cream": "Cream"
+  }
+}
