@@ -290,7 +290,7 @@ The two can nest inside each other.
 | Room kind | Snap granularity | Rotation, layering, filters and other expressive properties |
 |---|---|---|
 | Her room | 1 cell (full precision) | Open |
-| Service spaces | 4 cells (equivalent to a 12-column grid) | Only a few (e.g. slight rotation of stickers) |
+| Service spaces | 4 cells (equivalent to a 12-column grid) | Stickers only: rotation up to ±6°; no overlap (exact scopes: design_visual_system §5) |
 | Apps she builds | Mainly flow containers; canvas parts snap to 4 cells | Not open |
 
 ---
@@ -760,19 +760,28 @@ She revises and resubmits. After several consecutive failures she abandons the c
 ---
 
 ## 13. Decorating Rules (Rules for Her)
-The decorating rules are part of the design system, written in the form "organized by decisions + checkable quotas" (modeled on the Roseal design system). Only the direction is listed here; concrete values are defined in [design_visual_system.md](ui/design_visual_system.md).
+The decorating rules are part of the design system, written in the form "organized by decisions + checkable quotas" (modeled on the Roseal design system). The exact rules and values are defined in [design_visual_system.md](ui/design_visual_system.md) §6; this section states how they apply to her.
 
-### Checkable quotas (examples)
+### Readability: hard, outcome-based
 
-1. At most 1 eye-catching accent color per service-space page.
-2. At most 1 colored (primary) button per button group.
-3. At most 1 appearance by her (herself + speech bubble) per service-space page.
-4. Body text at least the minimum size; touch targets at least 44pt.
-5. In apps she builds, decorative stickers never cover any control or data.
+- She may combine any text color with any background; the checker computes the actual contrast and requires at least 4.5:1 for small text and 3:1 for large text. A failing combination is rejected, together with passing alternatives.
+- Minimum text size, system text-size scaling and 44pt touch areas are hard rules.
+- Text marked decorative is exempt from contrast only in her room, and only for static text (no data, no user information).
+- She cannot override these rules; they are promises to the user.
+
+### Quotas: tiered
+
+The quotas limit visual emphasis, never function:
+
+1. At most 1 eye-catching accent (`accent-highlight`) per page; status colors don't count.
+2. At most 1 primary button per button group.
+3. At most 1 appearance by her (herself + speech bubble) per page.
+
+They are **hard in service spaces** (only official blueprints may declare an exemption), **warnings in apps she builds** (she may exceed one with a written reason, recorded in the decorating diary), and **not checked in her room**. In apps she builds, decorative stickers never cover any control or data.
 
 ### Styling guide
 
-Besides hard quotas there are styling suggestions and good/bad examples for her to consult, such as "a page is best with one visual focus" and "keep related things together". This is the designers' "decorating guide", read by every one of her.
+Besides the rules there are styling suggestions and good/bad examples for her to consult, such as "a page is best with one visual focus", "keep related things together" and combinations that read well. They are recommendations, not prohibitions. This is the designers' "decorating guide", read by every one of her.
 
 ---
 
@@ -947,8 +956,8 @@ The app is designed for any language. It currently ships English (primary) and S
 | Text she writes (conversation, notes, titles and descriptions in rooms she builds) | She writes it in the user's language; the platform doesn't translate it |
 
 - **Switching language:** system text and official blueprints switch immediately. Text she wrote is not translated automatically; she rewrites it in the new language when appropriate, as one of her small adjustments.
-- **Formatting belongs to the platform:** dates, times, numbers, money and lists are always formatted by the platform for the user's locale; her scripts get formatting functions and never assemble such strings themselves.
-- **Layout must hold in every shipped language:** text length, script and writing direction vary by language. The checker renders each room in every shipped locale (plus a pseudo-locale with longer text) to check for overflow and overlap (built with the checker).
+- **Formatting belongs to the platform:** dates, times, numbers, money and lists are always formatted by the platform using the UI language plus the device's region, time zone and hour cycle; currency comes from the amount itself. Her scripts get formatting functions and never assemble such strings themselves.
+- **Layout must hold in every shipped language:** text length, script and writing direction vary by language. The checker renders each room in every shipped locale, a pseudo-locale with longer text, and the largest supported system text size, to check for clipping and overlap (built with the checker).
 - **No direction assumptions:** her templates use start/end, never left/right, so right-to-left languages can be added later.
 
 ---
@@ -1025,14 +1034,15 @@ interface MeProps { pose?: Pose; mood?: Mood; place?: Corner }
 // ── Exact money ──
 /** The platform's money type: stored as an integer in minor units, exact arithmetic. Never use plain numbers for money */
 interface Money {
+  readonly currency: string             // ISO 4217 code, e.g. 'USD', 'CNY'; arithmetic requires the same currency
   plus(m: Money): Money
   minus(m: Money): Money
   times(factor: number): Money          // rounded to the minor unit by the defined rounding rule
   greaterThan(m: Money): boolean
   isPositive(): boolean
-  format(): string                      // formatted for the user's locale, e.g. "$86.00" or "¥86.00"
+  format(): string                      // in the user's formatting context, e.g. "$86.00" or "¥86.00"
 }
-declare function money(value: string): Money   // money('32.50')
+declare function money(value: string, currency?: string): Money   // money('32.50'); currency defaults to the user's chosen currency
 
 // ── Capability APIs (sockets) ──
 declare const db: {

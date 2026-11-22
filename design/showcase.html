@@ -65,6 +65,9 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
 .pass,.fail{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px}
 .pass{background:var(--tint-leaf-bg);color:var(--tint-leaf-ink)}
 .fail{background:var(--status-danger-soft);color:var(--status-danger)}
+.warn{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--tint-honey-bg);color:var(--tint-honey-ink)}
+.mxt td,.mxt th{padding:6px;text-align:center;white-space:nowrap}
+.mxt .mx{font-size:12px;line-height:16px;margin-top:4px}
 
 /* type specimens */
 .spec{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);align-items:baseline}
@@ -98,7 +101,7 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
 .btn.soft:active,.btn.soft.is-pressed{background:var(--action-soft-pressed)}
 .btn.ghost{background:transparent;color:var(--action-soft-ink)}
 .btn.ghost:active,.btn.ghost.is-pressed{background:var(--action-soft)}
-.btn:disabled{background:var(--surface-sunken);color:var(--ink-faint);cursor:not-allowed;transform:none}
+.btn:disabled{background:var(--surface-sunken);color:var(--ink-disabled);cursor:not-allowed;transform:none}
 .btn.ghost:disabled{background:transparent}
 .btn.small{min-height:44px;padding:10px 16px;font-size:15px}
 .btn-demo{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:12px;align-items:center}
@@ -107,8 +110,8 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
 
 .field{display:flex;flex-direction:column;gap:6px}
 .field>span{font-weight:700;font-size:15px;line-height:20px}
-.input{font-size:16px;line-height:22px;background:var(--surface-sunken);border:2px solid transparent;border-radius:var(--radius-m);padding:11px 14px;min-height:48px;color:var(--ink);outline:none;width:100%}
-.input::placeholder{color:var(--ink-faint)}
+.input{font-size:16px;line-height:22px;background:var(--surface-sunken);border:1.5px solid var(--control-border);border-radius:var(--radius-m);padding:11.5px 14.5px;min-height:48px;color:var(--ink);outline:none;width:100%}
+.input::placeholder{color:var(--ink-muted)}
 .input:focus,.input.is-focus{border-color:var(--focus);background:var(--surface-raised)}
 .input.is-error{border-color:var(--status-danger);background:var(--status-danger-soft)}
 .help{font-size:13px;line-height:18px;color:var(--ink-muted)}
@@ -116,16 +119,16 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
 
 .check{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 .check input,.switch input{position:absolute;opacity:0;width:1px;height:1px}
-.box{flex-shrink:0;width:24px;height:24px;border-radius:8px;border:2px solid var(--lavender-300);background:var(--surface-raised);display:grid;place-items:center;transition:all var(--motion-quick) var(--ease-out)}
+.box{flex-shrink:0;width:24px;height:24px;border-radius:8px;border:2px solid var(--control-border);background:var(--surface-raised);display:grid;place-items:center;transition:all var(--motion-quick) var(--ease-out)}
 .box::after{content:"";width:10px;height:6px;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:translate(0,-1px) rotate(-45deg);opacity:0}
 .check input:checked+.box{background:var(--action-primary);border-color:var(--action-primary);animation:pop var(--motion-base) var(--ease-spring)}
 .check input:checked+.box::after{opacity:1}
 .check input:checked~.lbl{color:var(--ink-muted);text-decoration:line-through;text-decoration-color:var(--lavender-300)}
 .check input:focus-visible+.box,.switch input:focus-visible+.track{outline:3px solid var(--focus);outline-offset:2px}
 .switch{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
-.track{flex-shrink:0;width:50px;height:30px;border-radius:999px;background:var(--lavender-200);position:relative;transition:background var(--motion-base) var(--ease-out)}
+.track{flex-shrink:0;width:50px;height:30px;border-radius:999px;background:var(--surface-sunken);box-shadow:inset 0 0 0 1.5px var(--control-border);position:relative;transition:background var(--motion-base) var(--ease-out)}
 .track::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(59,42,71,.25);transition:transform var(--motion-base) var(--ease-spring)}
-.switch input:checked+.track{background:var(--action-primary)}
+.switch input:checked+.track{background:var(--action-primary);box-shadow:none}
 .switch input:checked+.track::after{transform:translateX(20px)}
 
 .bar{height:10px;background:var(--surface-sunken);border-radius:999px;overflow:hidden}
@@ -266,6 +269,8 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
     <h3 class="sub" data-i18n="s1.contrast"></h3>
     <p class="lead" data-i18n="s1.contrast.lead"></p>
     <div class="panel scroll-x"><table class="tbl" id="contrast"></table></div>
+    <h3 class="sub" data-i18n="s1.matrix"></h3>
+    <div class="panel scroll-x"><table class="tbl mxt" id="matrix"></table></div>
   </section>
 
   <!-- 2 Type -->
@@ -461,8 +466,8 @@ h3.sub{font-weight:800;font-size:13px;line-height:18px;letter-spacing:.06em;text
 const tokens = {
   palette: {
     cream:    { 50:'#FFFCF7', 100:'#F7F1E6', 200:'#EEE3D1', 300:'#DFCDB2' },
-    lavender: { 100:'#EFE4F5', 200:'#E0CDEC', 300:'#C7A9DD', 500:'#9A74BD', 600:'#7A52A3', 700:'#5F3D84' },
-    berry:    { 100:'#FFE4E8', 200:'#FFC5CE', 400:'#F2768C', 500:'#E5506D', 600:'#C23A57' },
+    lavender: { 100:'#EFE4F5', 200:'#E0CDEC', 300:'#C7A9DD', 500:'#8A66AE', 600:'#7A52A3', 700:'#5F3D84' },
+    berry:    { 100:'#FFE4E8', 200:'#FFC5CE', 400:'#F2768C', 500:'#E5506D', 600:'#B8344F' },
     leaf:     { 100:'#E0F2E4', 400:'#6DBE8A', 600:'#2A7347' },
     sky:      { 100:'#E1EEFA', 400:'#7DAEE0', 600:'#2F6BA8' },
     honey:    { 100:'#FFF1CF', 400:'#F2C14E', 600:'#8F6400' },
@@ -471,7 +476,8 @@ const tokens = {
   },
   semantic: {
     'surface-page':'cream.100', 'surface-raised':'cream.50', 'surface-sunken':'cream.200',
-    'ink':'ink.900', 'ink-muted':'ink.600', 'ink-faint':'ink.400', 'ink-on-accent':'#FFFFFF',
+    'ink':'ink.900', 'ink-muted':'ink.600', 'ink-disabled':'ink.400', 'ink-on-accent':'#FFFFFF',
+    'control-border':'lavender.500',
     'line':'rgba(59,42,71,0.12)',
     'action-primary':'lavender.600', 'action-primary-pressed':'lavender.700',
     'action-soft':'lavender.100', 'action-soft-pressed':'lavender.200', 'action-soft-ink':'lavender.700',
@@ -520,10 +526,11 @@ const dict = {
     'intro':'One token source will feed four things: this page, the React Native theme, her manual and the checker’s whitelist. Everything here is a draft. Switch languages at the top right: English is primary, Chinese is supported.',
     's1':'Colors', 's1.lead':'Light lavender and warm cream are the home. Strawberry is the one bright accent. Leaf, sky and honey are for cards and status.',
     's1.base':'Base palette', 's1.sem':'Semantic tokens', 's1.contrast':'Contrast checks',
-    's1.contrast.lead':'Reading text needs 4.5:1; large text, icons and non-reading UI need 3:1 (WCAG AA). Computed live from the tokens above.',
+    's1.contrast.lead':'Any text color may sit on any background; what is checked is the outcome. Small text needs 4.5:1, large text (display, title) 3:1, control boundaries 3:1. The required defaults must all pass; the matrix shows every combination she could build. Computed live from the tokens above.',
+    's1.defaults':'Required defaults (a theme fails if any fails)', 's1.matrix':'Every text color on every background', 'mx.both':'small + large', 'mx.large':'large only', 'mx.none':'decorative only',
     'th.token':'Token', 'th.value':'Value', 'th.use':'Use', 'th.pair':'Pair', 'th.ratio':'Ratio', 'th.need':'Needs', 'th.result':'Result',
     'sem.surface-page':'App background', 'sem.surface-raised':'Cards', 'sem.surface-sunken':'Inputs, tracks',
-    'sem.ink':'Main text', 'sem.ink-muted':'Secondary text', 'sem.ink-faint':'Placeholders, disabled. Not for reading.',
+    'sem.ink':'Main text', 'sem.ink-muted':'Secondary text, placeholders', 'sem.ink-disabled':'Text of disabled controls only (exempt from contrast).', 'sem.control-border':'Boundaries of inputs, checkboxes and switches (3:1).',
     'sem.ink-on-accent':'Text on filled buttons', 'sem.line':'Dividers',
     'sem.action-primary':'Primary button. One per group.', 'sem.action-primary-pressed':'Primary, pressed',
     'sem.action-soft':'Soft buttons, selected chips', 'sem.action-soft-pressed':'Soft, pressed', 'sem.action-soft-ink':'Text on soft buttons',
@@ -564,14 +571,14 @@ const dict = {
     's7.scope':'What each room type allows',
     'sc.prop':'Property', 'sc.service':'Service spaces', 'sc.apps':'Her apps', 'sc.her':'Her room',
     'sc.color':'Colors', 'sc.color.a':'Semantic + 6 tints', 'sc.color.b':'Semantic + 6 tints', 'sc.color.c':'+ her palette, night',
-    'sc.rot':'Rotation', 'sc.no':'No', 'sc.rot.c':'Yes, up to 15°',
+    'sc.rot':'Rotation', 'sc.no':'No', 'sc.rot.a':'Stickers only, up to 6°', 'sc.rot.c':'Yes, up to 15°', 'sc.deco':'Decorative text (no contrast check)',
     'sc.overlap':'Overlap', 'sc.overlap.b':'Stickers only, never over controls or data', 'sc.yes':'Yes',
     'sc.anim':'Animation', 'sc.anim.a':'pop, sparkle', 'sc.anim.c':'All presets',
     'sc.snap':'Grid snap', 'sc.snap.a':'4 cells', 'sc.snap.c':'1 cell',
     's7.quota':'Checkable quotas',
-    'q1':'At most one eye-catching accent per page in service spaces.', 'q2':'At most one primary button per button group.',
-    'q3':'At most one appearance by her (avatar + bubble) per page in service spaces.', 'q4':'Text at least 13px; tap targets at least 44pt.',
-    'q5':'In her apps, stickers never cover controls or data.',
+    'q1':'At most one eye-catching accent per page (status colors do not count).', 'q2':'At most one primary button per button group.',
+    'q3':'At most one appearance by her (avatar + bubble) per page.', 'q4':'Hard in service spaces (only official blueprints may be exempted); warnings in her apps (she may exceed one with a written reason in the decorating diary); not checked in her room.',
+    'q5':'Readability is never a quota: contrast, text size and 44pt tap targets are hard everywhere. In her apps, stickers never cover controls or data.',
     's7.lang':'Language rules',
     'l1':'System text uses translation keys, never hard-coded strings.', 'l2':'She writes content in the user’s language.',
     'l3':'Layouts must hold in both languages: the checker renders each room in English and in Chinese.',
@@ -582,10 +589,11 @@ const dict = {
     'intro':'同一份令牌源将同时生成四样东西：这个页面、React Native 主题、她的说明书、检查员的白名单。这里的一切都是草稿。右上角可以切换语言：英文为主，同时支持中文。',
     's1':'色彩', 's1.lead':'浅紫和暖米色是家的底色，草莓红是唯一的醒目强调色，叶绿、天蓝、蜂蜜黄用于卡片和状态。',
     's1.base':'基础色板', 's1.sem':'语义令牌', 's1.contrast':'对比度检查',
-    's1.contrast.lead':'需要阅读的文字至少 4.5:1；大字、图标和非阅读类界面至少 3:1（WCAG AA）。由上面的令牌实时计算。',
+    's1.contrast.lead':'任何文字颜色都可以放在任何背景上，检查的是实际结果。小字至少 4.5:1，大字（大标题、标题）至少 3:1，控件边界至少 3:1。必须达标的默认组合全部要通过；下面的矩阵列出她可能搭出的所有组合。由上面的令牌实时计算。',
+    's1.defaults':'必须达标的默认组合（任何一项不过，这套主题就不能发布）', 's1.matrix':'所有文字颜色 × 所有背景', 'mx.both':'小字大字都可', 'mx.large':'仅大字', 'mx.none':'仅装饰',
     'th.token':'令牌', 'th.value':'取值', 'th.use':'用途', 'th.pair':'组合', 'th.ratio':'对比度', 'th.need':'要求', 'th.result':'结果',
     'sem.surface-page':'页面背景', 'sem.surface-raised':'卡片', 'sem.surface-sunken':'输入框、轨道',
-    'sem.ink':'正文', 'sem.ink-muted':'次要文字', 'sem.ink-faint':'占位、禁用。不用于需要阅读的文字。',
+    'sem.ink':'正文', 'sem.ink-muted':'次要文字、输入框提示文字', 'sem.ink-disabled':'仅用于禁用控件的文字（不受对比度要求）。', 'sem.control-border':'输入框、复选框、开关的边界（3:1）。',
     'sem.ink-on-accent':'实心按钮上的文字', 'sem.line':'分隔线',
     'sem.action-primary':'主按钮。每组最多一个。', 'sem.action-primary-pressed':'主按钮按下',
     'sem.action-soft':'柔和按钮、选中标签', 'sem.action-soft-pressed':'柔和按钮按下', 'sem.action-soft-ink':'柔和按钮上的文字',
@@ -626,14 +634,14 @@ const dict = {
     's7.scope':'各类房间开放的范围',
     'sc.prop':'属性', 'sc.service':'服务空间', 'sc.apps':'她盖的应用', 'sc.her':'她的房间',
     'sc.color':'颜色', 'sc.color.a':'语义色 + 6 种卡片色', 'sc.color.b':'语义色 + 6 种卡片色', 'sc.color.c':'+ 个人色、夜间',
-    'sc.rot':'旋转', 'sc.no':'不允许', 'sc.rot.c':'允许，最多 15°',
+    'sc.rot':'旋转', 'sc.no':'不允许', 'sc.rot.a':'仅贴纸，最多 6°', 'sc.rot.c':'允许，最多 15°', 'sc.deco':'装饰文字（不检查对比度）',
     'sc.overlap':'重叠', 'sc.overlap.b':'仅贴纸，且不能遮挡控件和数据', 'sc.yes':'允许',
     'sc.anim':'动画', 'sc.anim.a':'pop、sparkle', 'sc.anim.c':'全部预设',
     'sc.snap':'网格吸附', 'sc.snap.a':'4 格', 'sc.snap.c':'1 格',
     's7.quota':'可检查的配额',
-    'q1':'服务空间每页醒目强调色最多 1 处。', 'q2':'每组按钮中主按钮最多 1 个。',
-    'q3':'服务空间每页她的出场（本人 + 气泡）最多 1 处。', 'q4':'文字不小于 13px；触控区域不小于 44pt。',
-    'q5':'她盖的应用中，贴纸不能遮挡控件或数据。',
+    'q1':'每页醒目强调色最多 1 处（状态色不算）。', 'q2':'每组按钮中主按钮最多 1 个。',
+    'q3':'每页她的出场（本人 + 气泡）最多 1 处。', 'q4':'服务空间里是硬性规定（只有官方蓝图能豁免）；她盖的应用里只警告（超出要写明理由，记进装修日记）；她的房间不检查。',
+    'q5':'可读性不是配额：对比度、字号和 44pt 触控区域在任何地方都是硬性的。她盖的应用里，贴纸不能遮挡控件或数据。',
     's7.lang':'语言规则',
     'l1':'系统文字使用翻译键，不写死字符串。', 'l2':'她写的内容使用用户的语言。',
     'l3':'布局必须在两种语言下都成立：检查员会分别用英文和中文渲染每个房间。',
@@ -685,13 +693,18 @@ function lum(hex) {
 }
 function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
 const sem = n => ref(tokens.semantic[n]);
+// Required defaults (visual system 6.1.7) and controls (6.1.2): generated, not hand-picked.
+const SURFACES = ['surface-page', 'surface-raised', 'surface-sunken'];
+const TINTS = Object.keys(tokens.tint);
+const ALL_BGS = [...SURFACES, ...TINTS.map(n => 'tint:' + n)];
 const contrastPairs = [
-  ['ink', 'surface-page', 4.5], ['ink-muted', 'surface-page', 4.5], ['ink-muted', 'tint:lavender', 4.5],
-  ['ink-on-accent', 'action-primary', 4.5], ['ink-on-accent', 'accent-highlight', 4.5], ['action-soft-ink', 'action-soft', 4.5],
-  ['status-danger', 'surface-raised', 4.5], ['status-danger', 'status-danger-soft', 4.5], ['status-success', 'surface-raised', 4.5],
-  ['tint:honey.ink', 'tint:honey', 4.5], ['tint:sky.ink', 'tint:sky', 4.5], ['tint:leaf.ink', 'tint:leaf', 4.5],
-  ['ink-faint', 'surface-page', 3.0],
+  ...TINTS.map(n => ['tint:' + n + '.ink', 'tint:' + n, 4.5]),
+  ...['ink', 'ink-muted'].flatMap(fg => ALL_BGS.map(bg => [fg, bg, 4.5])),
+  ['ink-on-accent', 'action-primary', 4.5], ['ink-on-accent', 'accent-highlight', 4.5],
+  ['action-soft-ink', 'action-soft', 4.5], ['status-danger', 'status-danger-soft', 4.5],
+  ...['control-border', 'focus', 'action-primary'].flatMap(fg => ALL_BGS.map(bg => [fg, bg, 3.0, 'ui'])),
 ];
+const TEXT_COLORS = ['ink', 'ink-muted', 'accent-highlight', 'status-success', 'status-warning', 'status-danger', ...TINTS.map(n => 'tint:' + n + '.ink')];
 const resolve = n => {
   if (n.startsWith('tint:')) { const [name, part] = n.slice(5).split('.'); return ref(tokens.tint[name][part || 'bg']); }
   return sem(n);
@@ -708,13 +721,26 @@ function renderTokens() {
     Object.entries(tokens.semantic).map(([n, v]) =>
       `<tr><td><span class="dot" style="background:${ref(v)}"></span> <code>${n}</code></td><td><code>${v}</code></td><td>${t('sem.' + n)}</td></tr>`).join('');
 
-  $('#contrast').innerHTML = `<tr><th>${t('th.pair')}</th><th></th><th>${t('th.ratio')}</th><th>${t('th.need')}</th><th>${t('th.result')}</th></tr>` +
-    contrastPairs.map(([fg, bg, need]) => {
+  const fails = contrastPairs.filter(([fg, bg, need]) => contrast(resolve(fg), resolve(bg)) < need);
+  $('#contrast').innerHTML = `<tr><th colspan="5">${t('s1.defaults')}: ${contrastPairs.length - fails.length} / ${contrastPairs.length} <span class="${fails.length ? 'fail' : 'pass'}">${t(fails.length ? 'fail' : 'pass')}</span></th></tr>
+    <tr><th>${t('th.pair')}</th><th></th><th>${t('th.ratio')}</th><th>${t('th.need')}</th><th>${t('th.result')}</th></tr>` +
+    contrastPairs.map(([fg, bg, need, kind]) => {
       const a = resolve(fg), b = resolve(bg), r = contrast(a, b), ok = r >= need;
-      return `<tr><td><span class="pair" style="background:${b};color:${a}">Aa 字</span></td><td><code>${fg}</code><br><code class="muted">on ${bg}</code></td>
-        <td><b>${r.toFixed(2)}</b></td><td>${t(need >= 4.5 ? 'need.text' : 'need.ui')}</td>
+      const sample = kind === 'ui'
+        ? `<span class="pair" style="background:${b};box-shadow:inset 0 0 0 3px ${a}"></span>`
+        : `<span class="pair" style="background:${b};color:${a}">Aa 字</span>`;
+      return `<tr><td>${sample}</td><td><code>${fg}</code><br><code class="muted">on ${bg}</code></td>
+        <td><b>${r.toFixed(2)}</b></td><td>${t(kind === 'ui' ? 'need.ui' : 'need.text')}</td>
         <td><span class="${ok ? 'pass' : 'fail'}">${t(ok ? 'pass' : 'fail')}</span></td></tr>`;
     }).join('');
+  const cell = (fg, bg) => {
+    const r = contrast(resolve(fg), resolve(bg));
+    const cls = r >= 4.5 ? 'pass' : r >= 3 ? 'warn' : 'fail';
+    const lbl = r >= 4.5 ? t('mx.both') : r >= 3 ? t('mx.large') : t('mx.none');
+    return `<td><span class="pair" style="background:${resolve(bg)};color:${resolve(fg)};min-width:44px">Aa</span><div class="mx"><b>${r.toFixed(2)}</b><br><span class="${cls}">${lbl}</span></div></td>`;
+  };
+  $('#matrix').innerHTML = `<tr><th></th>${ALL_BGS.map(bg => `<th><code>${bg.replace('tint:', '')}</code></th>`).join('')}</tr>` +
+    TEXT_COLORS.map(fg => `<tr><th><code>${fg.replace('tint:', '')}</code></th>${ALL_BGS.map(bg => cell(fg, bg)).join('')}</tr>`).join('');
 
   $('#typeSpecs').innerHTML = Object.entries(tokens.type).map(([n, ty]) =>
     `<div class="spec"><div class="spec-meta"><b>${n}</b>${ty.size} / ${ty.lh[lang]} · ${ty.font === 'display' && lang === 'en' ? 'Fredoka' : ty.font === 'display' ? 'System' : lang === 'en' ? 'Nunito' : 'System'} ${lang === 'zh' && ty.font === 'display' ? 700 : ty.weight}</div>
@@ -735,9 +761,9 @@ function renderTokens() {
 
   const row = (k, a, b, c) => `<tr><td><b>${t(k)}</b></td><td>${t(a)}</td><td>${t(b)}</td><td>${t(c)}</td></tr>`;
   $('#scopeTable').innerHTML = `<tr><th>${t('sc.prop')}</th><th>${t('sc.service')}</th><th>${t('sc.apps')}</th><th>${t('sc.her')}</th></tr>` +
-    row('sc.color', 'sc.color.a', 'sc.color.b', 'sc.color.c') + row('sc.rot', 'sc.no', 'sc.no', 'sc.rot.c') +
+    row('sc.color', 'sc.color.a', 'sc.color.b', 'sc.color.c') + row('sc.rot', 'sc.rot.a', 'sc.no', 'sc.rot.c') +
     row('sc.overlap', 'sc.no', 'sc.overlap.b', 'sc.yes') + row('sc.anim', 'sc.anim.a', 'sc.anim.a', 'sc.anim.c') +
-    row('sc.snap', 'sc.snap.a', 'sc.snap.a', 'sc.snap.c');
+    row('sc.snap', 'sc.snap.a', 'sc.snap.a', 'sc.snap.c') + row('sc.deco', 'sc.no', 'sc.no', 'sc.yes');
   $('#quotaList').innerHTML = ['q1', 'q2', 'q3', 'q4', 'q5'].map(k => `<li>${t(k)}</li>`).join('');
   $('#langList').innerHTML = ['l1', 'l2', 'l3', 'l4'].map(k => `<li>${t(k)}</li>`).join('');
 }

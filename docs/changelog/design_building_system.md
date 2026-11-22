@@ -12,6 +12,9 @@ Source: [design_building_system.md](../design_building_system.md)
   ADR-0001.
 - Design tokens use the official names from `design_visual_system.md`;
   Languages section generalized to any shipped language.
+- Review revisions: service-space stickers may rotate up to ±6°; §13 states
+  outcome-based readability (hard) and tiered quotas; formatting uses the
+  device region, time zone and hour cycle; `Money` carries its currency.
 
 ## 0.5.0
 
