@@ -28,7 +28,10 @@ export function Button({ tone = 'soft', size = 'default', disabled = false, onPr
   const down = pressed && !disabled;
   // Press in quickly, spring back out.
   const scale = useTransition(down ? 1 : 0, 'quick', down ? 'easeOut' : 'spring', true);
-  const tint = useTransition(down ? 1 : 0, 'quick');
+  // Ghost buttons have no background at rest; pressing raises a faint glow
+  // (60% of action-soft) slowly and lets it fade out even more slowly.
+  const ghost = tone === 'ghost';
+  const tint = useTransition(down ? (ghost ? 0.6 : 1) : 0, ghost ? (down ? 'base' : 'gentle') : 'quick');
   const rest = spec.bg ? s[spec.bg] : 'rgba(255,255,255,0)';
   return (
     <Pressable
