@@ -55,7 +55,8 @@
     "switch_label": "Remind me in the evening",
     "progress_label": "{{done}} of {{total}} done",
     "bubble": "I tidied up your list. Three small things left today!",
-    "long_text": "This is a longer sentence to show that text wraps onto more lines and its card grows, so nothing is ever clipped."
+    "long_text": "This is a longer sentence to show that text wraps onto more lines and its card grows, so nothing is ever clipped.",
+    "progress_step": "Do one more"
   },
   "tint": {
     "lavender": "Lavender",

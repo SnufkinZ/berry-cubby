@@ -1,5 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { useState } from 'react';
+import { Animated, Pressable } from 'react-native';
 
+import { mixColor, useTransition } from '../motion';
 import { useTheme } from '../theme';
 import { limits, radius, space, type SemanticToken } from '../tokens';
 import { Text } from './Text';
@@ -22,16 +24,24 @@ export function Button({ tone = 'soft', size = 'default', disabled = false, onPr
   const s = useTheme().semantic;
   const spec = TONES[tone];
   const minHeight = size === 'small' ? limits.minTouch : 48;
+  const [pressed, setPressed] = useState(false);
+  const down = pressed && !disabled;
+  // Press in quickly, spring back out.
+  const scale = useTransition(down ? 1 : 0, 'quick', down ? 'easeOut' : 'spring', true);
+  const tint = useTransition(down ? 1 : 0, 'quick');
+  const rest = spec.bg ? s[spec.bg] : 'rgba(255,255,255,0)';
   return (
     <Pressable
       onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       style={{ minHeight, minWidth: limits.minTouch, alignSelf: 'flex-start' }}
     >
-      {({ pressed }) => (
-        <View
+      <Animated.View style={{ transform: [{ scale: scale.interpolate({ inputRange: [0, 1], outputRange: [1, 0.97] }) }] }}>
+        <Animated.View
           style={{
             minHeight,
             justifyContent: 'center',
@@ -39,15 +49,14 @@ export function Button({ tone = 'soft', size = 'default', disabled = false, onPr
             paddingHorizontal: size === 'small' ? space.m : space.l,
             paddingVertical: space.s,
             borderRadius: radius.full,
-            backgroundColor: disabled ? s['surface-sunken'] : pressed ? s[spec.pressed] : spec.bg ? s[spec.bg] : 'transparent',
-            transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
+            backgroundColor: disabled ? s['surface-sunken'] : mixColor(tint, rest, s[spec.pressed]),
           }}
         >
           <Text role="label" align="center" style={{ color: disabled ? s['ink-disabled'] : s[spec.ink] }}>
             {children}
           </Text>
-        </View>
-      )}
+        </Animated.View>
+      </Animated.View>
     </Pressable>
   );
 }

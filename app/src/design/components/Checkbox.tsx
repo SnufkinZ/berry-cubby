@@ -1,6 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { Animated, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { useTransition } from '../motion';
 import { useTheme } from '../theme';
 import { limits, space } from '../tokens';
 import { Text } from './Text';
@@ -12,8 +13,12 @@ export interface CheckboxProps {
   onChange?: (checked: boolean) => void;
 }
 
+const BOX = 26;
+
 export function Checkbox({ label, checked, disabled = false, onChange }: CheckboxProps) {
   const s = useTheme().semantic;
+  // Checking pops the fill in with the spring curve; unchecking fades it out.
+  const fill = useTransition(checked ? 1 : 0, checked ? 'base' : 'quick', checked ? 'spring' : 'easeOut', true);
   return (
     <Pressable
       onPress={() => onChange?.(!checked)}
@@ -24,21 +29,33 @@ export function Checkbox({ label, checked, disabled = false, onChange }: Checkbo
     >
       <View
         style={{
-          width: 26,
-          height: 26,
+          width: BOX,
+          height: BOX,
           borderRadius: 8,
-          borderWidth: checked ? 0 : 2,
+          borderWidth: 2,
           borderColor: s['control-border'],
-          backgroundColor: checked ? s['action-primary'] : s['surface-raised'],
-          alignItems: 'center',
-          justifyContent: 'center',
+          backgroundColor: s['surface-raised'],
         }}
       >
-        {checked ? (
+        <Animated.View
+          style={{
+            position: 'absolute',
+            top: -2,
+            start: -2,
+            width: BOX,
+            height: BOX,
+            borderRadius: 8,
+            backgroundColor: s['action-primary'],
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: fill.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+            transform: [{ scale: fill.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
+          }}
+        >
           <Svg width={16} height={16} viewBox="0 0 16 16">
             <Path d="M3 8.5l3.2 3L13 4.5" stroke={s['ink-on-accent']} strokeWidth={2.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           </Svg>
-        ) : null}
+        </Animated.View>
       </View>
       <View style={{ flexShrink: 1 }}>
         <Text>{label}</Text>

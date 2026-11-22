@@ -1,6 +1,7 @@
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { useTransition } from '../motion';
 import { useTheme } from '../theme';
 import { radius } from '../tokens';
 
@@ -12,9 +13,13 @@ export interface ProgressProps {
   size?: number;
 }
 
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 export function Progress({ kind = 'bar', value, max, size = 56 }: ProgressProps) {
   const s = useTheme().semantic;
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  // Progress glides to its new value.
+  const shown = useTransition(ratio, 'gentle');
   const a11y = { accessibilityRole: 'progressbar' as const, accessibilityValue: { min: 0, max, now: value } };
   if (kind === 'ring') {
     const stroke = 7;
@@ -25,7 +30,7 @@ export function Progress({ kind = 'bar', value, max, size = 56 }: ProgressProps)
       <View {...a11y} style={{ width: size, height: size }}>
         <Svg width={size} height={size}>
           <Circle cx={mid} cy={mid} r={r} stroke={s['surface-sunken']} strokeWidth={stroke} fill="none" />
-          <Circle
+          <AnimatedCircle
             cx={mid}
             cy={mid}
             r={r}
@@ -34,7 +39,7 @@ export function Progress({ kind = 'bar', value, max, size = 56 }: ProgressProps)
             fill="none"
             strokeLinecap="round"
             strokeDasharray={`${c} ${c}`}
-            strokeDashoffset={c * (1 - ratio)}
+            strokeDashoffset={shown.interpolate({ inputRange: [0, 1], outputRange: [c, 0] })}
             transform={`rotate(-90 ${mid} ${mid})`}
           />
         </Svg>
@@ -43,7 +48,14 @@ export function Progress({ kind = 'bar', value, max, size = 56 }: ProgressProps)
   }
   return (
     <View {...a11y} style={{ height: 10, borderRadius: radius.full, backgroundColor: s['surface-sunken'], overflow: 'hidden' }}>
-      <View style={{ width: `${ratio * 100}%`, height: '100%', borderRadius: radius.full, backgroundColor: s['action-primary'] }} />
+      <Animated.View
+        style={{
+          width: shown.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+          height: '100%',
+          borderRadius: radius.full,
+          backgroundColor: s['action-primary'],
+        }}
+      />
     </View>
   );
 }

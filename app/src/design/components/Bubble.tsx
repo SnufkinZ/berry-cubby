@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Animated } from 'react-native';
 
+import { usePop } from '../motion';
 import { useTheme } from '../theme';
 import { radius, space } from '../tokens';
 
@@ -8,11 +9,12 @@ export interface BubbleProps {
   children: ReactNode;
 }
 
-/** Her speech bubble. Counts toward the one-appearance-per-page quota together with `Me` (§6.2). */
+/** Her speech bubble; pops in when it appears. Counts toward the one-appearance-per-page quota with `Me` (§6.2). */
 export function Bubble({ children }: BubbleProps) {
   const s = useTheme().semantic;
+  const pop = usePop();
   return (
-    <View
+    <Animated.View
       style={{
         backgroundColor: s['surface-raised'],
         borderWidth: 2,
@@ -22,9 +24,12 @@ export function Bubble({ children }: BubbleProps) {
         paddingHorizontal: space.m,
         paddingVertical: space.s + space.xs,
         flexShrink: 1,
+        opacity: pop.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] }),
+        transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
+        transformOrigin: 'top left',
       }}
     >
       {children}
-    </View>
+    </Animated.View>
   );
 }

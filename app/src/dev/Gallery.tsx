@@ -81,6 +81,7 @@ function Samples() {
   const [on, setOn] = useState(false);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
+  const [done, setDone] = useState(3);
   const results = checkRequiredPairs(theme);
   const passed = results.filter((r) => r.ok).length;
   const now = new Date();
@@ -143,11 +144,13 @@ function Samples() {
 
       <Section title={t('gallery.section_progress')}>
         <Card>
-          <Text role="label" color="muted">{t('gallery.progress_label', { done: 3, total: 5 })}</Text>
-          <Progress value={3} max={5} />
+          <Text role="label" color="muted">{t('gallery.progress_label', { done, total: 5 })}</Text>
+          <Progress value={done} max={5} />
           <Row>
-            <Progress kind="ring" value={1} max={4} />
-            <Progress kind="ring" value={3} max={4} />
+            <Progress kind="ring" value={done} max={5} />
+            <Button size="small" onPress={() => setDone((d) => (d + 1) % 6)}>
+              {t('gallery.progress_step')}
+            </Button>
           </Row>
         </Card>
       </Section>
