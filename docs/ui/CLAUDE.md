@@ -3,6 +3,6 @@
 ```
 docs/ui/
 |-- CLAUDE.md                 # this map
-|-- design_visual_system.md   # design tokens, room scopes, first components (owns design/showcase.html, later app/src/design/**)
-`-- design_i18n.md            # languages, translation keys, formatting (will own app/src/i18n/**)
+|-- design_visual_system.md   # design tokens, room scopes, base components, motion (owns app/src/design/**, design/showcase.html)
+`-- design_i18n.md            # languages, translation keys, switching, formatting (owns app/src/i18n/**)
 ```

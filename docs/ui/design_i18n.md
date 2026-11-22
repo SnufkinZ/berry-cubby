@@ -1,13 +1,11 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.1.0
-> **Status:** Approved for implementation
+> **Version:** 0.2.0
+> **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
-
-Once implemented, this doc owns `app/src/i18n/**`; add a `> **Code:**` line
-when that directory exists.
+> **Code:** `app/src/i18n/**`
 
 ## 0. Design Intent
 
@@ -53,7 +51,10 @@ translation keys, her content does not.
 
 | Item | Owner |
 |---|---|
-| Locale registry, current UI language, language preference, translation lookup, formatting context and functions | This module (`app/src/i18n/`) |
+| Locale registry | `app/src/i18n/registry.ts` |
+| Current UI language, language preference, switching, formatting context | `app/src/i18n/store.ts` (a small external store) |
+| React access: `useT`, `useLocale`, `useFormatContext`, `useFormat`, `useDirection`; `I18nProvider` | `app/src/i18n/hooks.ts`, `app/src/i18n/I18nProvider.tsx` |
+| Formatting functions | `app/src/i18n/format.ts` |
 | Translation text | `app/src/i18n/locales/<tag>.json`; `en.json` is the source of the logical key set |
 | Fixed text in official blueprints | Translation keys in the same files, under the `blueprint.` namespace; switches immediately with the UI language |
 | Typography per script, text layout, font scaling | The visual system ([design_visual_system.md](design_visual_system.md)), reading the current script from this module |
@@ -100,8 +101,12 @@ type Messages = { [segment: string]: string | Messages }
   `new Intl.PluralRules(tag).resolvedOptions().pluralCategories` (English:
   `one`, `other`; Chinese: `other`; other languages may need `zero`, `two`,
   `few`, `many`).
-- Libraries: i18next + react-i18next for lookup and plurals; expo-localization
-  for device language, region and calendar preferences.
+- Libraries: i18next for lookup and plurals; expo-localization for device
+  language, region and calendar preferences; AsyncStorage for the persisted
+  preference. React reads the module's own store (`useSyncExternalStore`)
+  rather than a React binding of i18next, because one switch must change the
+  messages, the script (fonts, line heights), the direction and the
+  formatting context together (§5).
 
 ### 4.3 Reading, writing and formatting
 
@@ -109,8 +114,14 @@ type Messages = { [segment: string]: string | Messages }
 /** Current UI language and formatting context. Components read them through hooks and re-render on change. */
 function useLocale(): LocaleEntry
 function useFormatContext(): FormatContext
+function useDirection(): Direction           // the locale's direction (or the gallery's forced RTL)
 /** Translation function bound to the current UI language; components must obtain t() from this hook. */
 function useT(): (key: string, vars?: Record<string, string | number> & { count?: number }) => string
+/** Formatting functions bound to the current formatting context. */
+function useFormat(): Formatters
+
+/** Starts the module (reads the preference, picks a language); renders children once a language is ready. */
+function I18nProvider(props: { children: ReactNode; fallback?: ReactNode }): JSX.Element
 
 type LanguagePreference = LocaleTag | 'system'
 function getLanguagePreference(): LanguagePreference
@@ -123,11 +134,21 @@ interface FormatContext {
   hourCycle: 'h12' | 'h23'  // device setting
 }
 
-/** Platform formatting, implemented with Intl in the current FormatContext. */
-function formatDate(d: Date, style: 'day' | 'weekday-day' | 'time'): string
-function formatNumber(n: number): string
-function formatMoney(m: Money): string     // currency comes from m.currency (design_building_system Appendix A)
-function formatList(items: string[]): string
+/** Platform formatting, implemented with Intl in a FormatContext. */
+interface Formatters {
+  formatDate(d: Date, style: 'day' | 'weekday-day' | 'time'): string
+  formatNumber(n: number): string
+  formatMoney(m: MoneyAmount): string    // currency comes from the amount, never from the language
+  formatList(items: string[]): string
+}
+function createFormatters(ctx: FormatContext): Formatters
+
+/**
+ * What formatting needs from the platform's Money type (design_building_system
+ * Appendix A): its ISO 4217 currency and the amount as an exact decimal string.
+ * Money will provide it when it is built.
+ */
+interface MoneyAmount { readonly currency: string; readonly amount: string }
 ```
 
 ### 4.4 Scripts and direction
@@ -147,7 +168,8 @@ function formatList(items: string[]): string
 
 ## 5. Runtime / Lifecycle Semantics
 
-- **Startup:** read the persisted preference (default `'system'`). For
+- **Startup:** read the persisted preference (AsyncStorage key
+  `strawberry.languagePreference`; default `'system'`). For
   `'system'`, walk the device's preferred-language list and take the first
   entry whose `matches` fits; if none fits, use `en`. Build the
   `FormatContext` from the device region, time zone and hour cycle.
@@ -158,8 +180,15 @@ function formatList(items: string[]): string
 - **Load failure:** if the target's messages fail to load, the current
   language stays, the preference is not changed, and the caller gets an error
   to show. At startup, a failure falls back to the bundled `en`.
+- **Request order:** only the most recent switch request can take effect.
+  A request superseded by a newer one changes nothing, is not persisted, and
+  does not report its own failure. The preference is persisted only after its
+  switch has taken effect.
+- **Foreground refresh never preempts a choice:** while a switch the user
+  asked for is still loading, a foreground refresh does nothing.
 - **Fallback for missing keys:** current language → `en`. A key itself is
-  never shown.
+  never shown; a key missing everywhere renders as empty text (and fails the
+  key-set test, §7).
 - **Device changes:** with preference `'system'`, a change of device language,
   region, time zone or hour cycle is picked up when the app returns to the
   foreground.
@@ -193,13 +222,18 @@ Text length, clipping and system text size are governed by the visual system
   the keys per file.
 - Official blueprints: the checker verifies every fixed text in a blueprint is
   a key that exists in `en.json`.
-- Hard-coded strings that skip `t()`: a lint rule flags bare text in JSX (rule
-  chosen at implementation).
-- Switching: tests cover a successful switch, a failed load (language
-  unchanged), and `'system'` following a device change.
+- Tests (`app/src/i18n/__tests__/`): key sets, plural categories and
+  variables per file; device-language matching; formatting by region, time
+  zone, hour cycle and the amount's currency, with large amounts exact;
+  startup from the device and from a persisted preference; a successful
+  switch (atomic, persisted); a failed load (language unchanged); `'system'`
+  following a device change and a chosen language ignoring it; the latest of
+  overlapping requests winning; a foreground refresh not preempting a choice;
+  plural selection, missing keys and re-rendering through `useT`.
 - Text expansion and direction: the component gallery offers a pseudo-locale
-  (accented, ~40% longer text) and a forced-RTL mode, so layout can be checked
-  before any such language exists.
+  (accented, ~40% longer text, `app/src/i18n/pseudo.ts`) and a forced-RTL
+  mode, so layout can be checked before any such language exists. Both are
+  development overrides held by the store and never persisted.
 - Her rooms in every shipped locale: rendered by the checker (deferred, see
   design_building_system §17).
 
@@ -208,6 +242,8 @@ Text length, clipping and system text size are governed by the visual system
 - The language option in the settings UI (the interface exists now).
 - In-app region and time-zone overrides.
 - The checker's multi-locale rendering check.
+- A lint rule that flags hard-coded user-facing text in JSX (text that skips
+  `t()`); until then invariant 1 is upheld by review.
 - Shipping more languages and typography values for more scripts.
 
 ## 9. Changelog

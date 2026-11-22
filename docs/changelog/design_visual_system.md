@@ -2,6 +2,14 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.2.0
+
+- Implemented in `app/src/design/`; status Current. The showcase token block is generated from `tokens.ts` by `app/scripts/generate-showcase-tokens.mjs`, and a test keeps them equal.
+- Her room colors (`herRoom`, day and night, night 19:00–06:00) and readability `limits` are tokens.
+- Component props gain callbacks and small layout options (`onPress`, `onChange`, `value`/`onChangeText`, `gap`, `align`, ring `size`).
+- Component motion table (§4.4); ghost buttons press with a 60% `action-soft` glow; reduce-motion is honored before the setting is known, and entrances are decided at mount.
+- Controls expose role and state through cross-platform `aria-*` props; expandable text is a 44-tall button; buttons never exceed their container.
+
 ## 0.1.0
 
 - First contract: token layers (palette, semantic, tint, her palette, type roles with per-script line heights, space, radius, shadow, motion, animation presets), room scopes, invariants, first component props. Values taken from the approved design showcase draft v0.1.

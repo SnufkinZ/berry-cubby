@@ -2,6 +2,14 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.0
+
+- Implemented in `app/src/i18n/`; status Current.
+- The module keeps its own store instead of react-i18next, so messages, script, direction and formatting context switch in one update; i18next still does lookup and plurals.
+- Switch requests are ordered: only the latest takes effect and is persisted; a foreground refresh never preempts a loading choice.
+- Formatting is reached through `useFormat()` / `createFormatters(ctx)`; `formatMoney` takes a `MoneyAmount` (currency + exact decimal string) until `Money` exists.
+- Added `useDirection()` and `I18nProvider`; the preference is stored under `strawberry.languagePreference`; the gallery's pseudo-locale and forced RTL are non-persisted development overrides.
+
 ## 0.1.0
 
 - First contract: designed for any language through a locale registry (tag, script, direction); ships `en` (default, fallback) and `zh-Hans`; translation-key rule, locale selection and fallback, script-aware typography, RTL readiness, formatting functions, separation of system text from her content.

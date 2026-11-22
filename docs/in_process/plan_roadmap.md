@@ -81,12 +81,12 @@ blueprint sharing; capability DLC.
 
 ### Immediate next steps
 
-1. Approve `design_visual_system.md` and `design_i18n.md`.
-2. Implement tokens, fonts, i18n and base components in `app/`, with a
-   component gallery screen.
-3. Design doc for the component-tree renderer, then build it.
-4. Navigation shell (dock, rooms) and the "Today" room as the first official
-   blueprint.
+1. Design doc for the component-tree renderer, then build it.
+2. Navigation shell (dock, rooms) with Expo Router; the component gallery
+   moves behind a development-only route.
+3. The "Today" room as the first official blueprint.
+4. The platform `Money` type (design_building_system Appendix A), which
+   replaces the interim `MoneyAmount` in formatting.
 
 ### Open questions
 
@@ -147,3 +147,14 @@ blueprint sharing; capability DLC.
 when those became `SPEC.md` and `design_building_system.md`.
 **Result:** Single place for sequencing and open decisions.
 **Next:** Author approves the two UI design docs; implementation starts.
+
+### Visual system and i18n implemented
+**Date:** 2026-11-21
+**Author:** Claude
+**Change:** Tokens, base components with motion, the i18n module and a
+development component gallery were built in `app/src/`, reviewed (one round of
+fixes: button width, switch ordering, accessibility props, tap area, reduced
+motion) and accepted by the author. Both UI design docs are now Current.
+**Result:** The app has its visual vocabulary and any-language support; the
+showcase is generated from `tokens.ts`.
+**Next:** Design doc for the component-tree renderer.

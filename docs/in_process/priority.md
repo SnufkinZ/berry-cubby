@@ -11,7 +11,7 @@
 
 | Doc | Priority | Status | Next action |
 |---|---|---|---|
-| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Approve the UI design docs, then implement tokens, i18n and base components |
+| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Write the component-tree renderer design doc |
 
 ## Completed — kept for history, do not maintain
 
