@@ -17,5 +17,6 @@ again to a future AI session. Numbered sequentially: `ADR-0001-<slug>.md`.
 docs/decisions/
 |-- CLAUDE.md                        # this map
 |-- ADR-template.md                  # template for new ADRs
-`-- ADR-0001-store-compliance.md     # store review: MVP without her scripts, per-platform script switch
+|-- ADR-0001-store-compliance.md     # store review: MVP without her scripts, per-platform script switch
+`-- ADR-0002-isolated-engine-quickjs.md # QuickJS (quickjs-ng) as the isolated engine; rejected: second Hermes, WebView
 ```

@@ -5,7 +5,7 @@
 **Priority:** High
 **Date:** 2026-11-21
 **Owner:** fullstack
-**Related work:** `docs/SPEC.md`, `docs/design_building_system.md`, `docs/ui/design_visual_system.md`, `docs/ui/design_i18n.md`, `docs/decisions/ADR-0001-store-compliance.md`
+**Related work:** `docs/SPEC.md`, `docs/design_building_system.md`, `docs/ui/design_visual_system.md`, `docs/ui/design_i18n.md`, `docs/decisions/ADR-0001-store-compliance.md`, `docs/decisions/ADR-0002-isolated-engine-quickjs.md`
 ---
 ## Part I — Requester Intent and Use Cases
 
@@ -96,6 +96,9 @@ blueprint sharing; capability DLC.
 ### Open questions
 
 **Gate (before enabling her scripts on iOS)**
+- [ ] Before enabling her scripts on any platform: measure the isolated
+  engine on physical devices (low-end Android first; iOS once possible) and
+  replace the provisional resource limits.
 - [ ] Confirm classification and permission with Apple: are her rooms 4.7 mini
   apps, 1.2.1 creator content, or neither? Do system capabilities behind
   sockets need 4.7.2 permission, and how is it obtained? (ADR-0001)
@@ -103,11 +106,28 @@ blueprint sharing; capability DLC.
   data regulations.
 
 **Technical prototype**
-- [ ] Isolated engine: validate isolation (e.g. embedded QuickJS) and
+- [ ] Isolated engine (QuickJS chosen, ADR-0002): validate isolation and
   scheduling (separate thread) on React Native: performance, degree of
   isolation, precision of resource limits, limiting host API calls.
 - [ ] Runtime semantics details: state ownership, lifecycle, the diff format
   for render descriptions.
+- [ ] Jointly review the isolated engine and the [navigation shell §4.4](../ui/design_navigation.md#44-pages-in-templates-and-the-protocol-extension)
+  (v0.1.1, approved). The shell owns the stack and page instance IDs. One
+  room runtime shares state across its open pages and expands each with its
+  own params and instance-prefixed node IDs. Navigation 0.1.1 proposes, for
+  the engine side to confirm:
+  - on open, the first `pages` lists the instances actually opening (only a
+    detail page for a jump or deep link) and is answered by the first
+    `snapshot`;
+  - a refused `navigate` is reported to the problem log, never to the script.
+
+  Still open, from the validation trial's rebuild-and-restore path:
+  - A turn that fails after its handler called `push`/`sheet`/`go`/`back`:
+    its `navigate` messages must be dropped with its patch, or the page moves
+    while the state rolls back.
+  - After a rebuild, the fresh runtime knows no open pages: the host adapter
+    keeps the latest `pages` and replays it before the new runtime's first
+    snapshot.
 - [ ] Wake-up for durable events: when does the platform briefly wake an
   unopened room to process events?
 
@@ -182,3 +202,27 @@ snapshots, all-or-nothing messages). Accepted by the author.
 cells replace fixed 8pt rows (design_building_system 0.7.0).
 **Next:** Navigation shell design doc.
 
+### Isolated engine chosen
+**Date:** 2026-11-23
+**Author:** Claude
+**Change:** The author chose QuickJS (quickjs-ng) over a second Hermes
+runtime and a WebView (ADR-0002). A survey found no mature React Native
+sandbox binding to adopt as is.
+**Result:** The technical prototype starts from a fixed engine choice.
+**Next:** A throwaway spike on Android measures start time, memory, round
+trip and interrupt precision; then the isolated engine design doc.
+
+### Isolated engine validation trial
+**Date:** 2026-11-23
+**Author:** GPT, reviewed by Claude
+**Change:** A throwaway trial ran two flashcard rooms on one engine thread,
+on an Android emulator (native quickjs-ng via a thin Expo Module) and in
+Chrome (the same engine as WebAssembly in one Worker). Records are kept in
+`experiments/quickjs-room/`; the code was retired.
+**Result:** Protocol v0 carried the room unchanged. Interrupted turns rolled
+back from host checkpoints every time, and the neighbor room waited about one
+time budget. The stock WebAssembly build's cumulative memory cap failed
+(block sizes not counted); a two-line patch fixed it.
+**Next:** The isolated engine design doc, with provisional limits and the
+navigation items above. Physical-device measurement (per-request timestamps,
+frame timing) sets the final limits before her scripts are enabled.

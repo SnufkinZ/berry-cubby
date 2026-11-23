@@ -1,0 +1,188 @@
+{
+  "budgetMs": 25,
+  "heapCapBytes": 8388608,
+  "starts": [
+    {
+      "rttMs": 68.80000000004657,
+      "engineMs": 39.799999999813735,
+      "heapBytes": 320895
+    },
+    {
+      "rttMs": 15.5,
+      "engineMs": 14.5,
+      "heapBytes": 320895
+    }
+  ],
+  "pingMs": [
+    0.19999999995343387,
+    0.19999999995343387,
+    0.19999999995343387,
+    0.09999999986030161,
+    0.10000000009313226,
+    0.10000000009313226,
+    0,
+    0.09999999986030161,
+    0.10000000009313226,
+    0.09999999986030161,
+    0,
+    0,
+    0.10000000009313226,
+    0,
+    0.10000000009313226,
+    0.09999999986030161,
+    0,
+    0,
+    0.10000000009313226,
+    0.09999999986030161,
+    0,
+    0.10000000009313226,
+    0.10000000009313226,
+    0.10000000009313226,
+    0.10000000009313226,
+    0.19999999995343387,
+    0.10000000009313226,
+    0.19999999995343387,
+    0,
+    0.09999999986030161
+  ],
+  "flipMs": [
+    1.1000000000931323,
+    0.8000000000465661,
+    0.9000000001396984,
+    1,
+    0.7999999998137355,
+    0.6999999999534339,
+    0.6000000000931323,
+    0.6000000000931323,
+    0.6000000000931323,
+    1.0999999998603016,
+    0.6999999999534339,
+    0.8000000000465661,
+    0.5999999998603016,
+    0.5999999998603016,
+    0.5,
+    0.6000000000931323,
+    0.5999999998603016,
+    0.6000000000931323,
+    0.6999999999534339,
+    0.5,
+    0.6999999999534339,
+    0.6999999999534339,
+    0.5999999998603016,
+    0.5,
+    0.5,
+    0.5,
+    0.8999999999068677,
+    0.5,
+    0.6000000000931323,
+    0.5
+  ],
+  "rounds": [
+    {
+      "fault": "timeout",
+      "engineMs": 25.899999999906868,
+      "faultRttMs": 25.899999999906868,
+      "bClickRttMs": 26.699999999953434,
+      "rebuildMs": 9.699999999953434,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.0999999998603,
+      "faultRttMs": 25.5,
+      "bClickRttMs": 26.199999999953434,
+      "rebuildMs": 9,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.100000000093132,
+      "faultRttMs": 25.300000000046566,
+      "bClickRttMs": 26.5,
+      "rebuildMs": 6.2000000001862645,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.199999999953434,
+      "faultRttMs": 25.199999999953434,
+      "bClickRttMs": 25.699999999953434,
+      "rebuildMs": 6.699999999953434,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.199999999953434,
+      "faultRttMs": 25.300000000046566,
+      "bClickRttMs": 25.899999999906868,
+      "rebuildMs": 6.199999999953434,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25,
+      "faultRttMs": 25.300000000046566,
+      "bClickRttMs": 25.9000000001397,
+      "rebuildMs": 7.099999999860302,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25,
+      "faultRttMs": 25.200000000186265,
+      "bClickRttMs": 25.699999999953434,
+      "rebuildMs": 6.199999999953434,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25,
+      "faultRttMs": 25.0999999998603,
+      "bClickRttMs": 25.5999999998603,
+      "rebuildMs": 5.599999999860302,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.200000000186265,
+      "faultRttMs": 25.200000000186265,
+      "bClickRttMs": 25.800000000046566,
+      "rebuildMs": 4.800000000046566,
+      "error": "timeout"
+    },
+    {
+      "fault": "timeout",
+      "engineMs": 25.0999999998603,
+      "faultRttMs": 25.299999999813735,
+      "bClickRttMs": 25.799999999813735,
+      "rebuildMs": 4.5,
+      "error": "timeout"
+    },
+    {
+      "fault": "memory",
+      "engineMs": 0.8000000000465661,
+      "faultRttMs": 0.8000000000465661,
+      "bClickRttMs": 1.3000000000465661,
+      "rebuildMs": 4.699999999953434,
+      "capEnforced": true,
+      "error": "Error: [{\"type\":\"problem\",\"problem\":{\"node\":\"n10\",\"code\":\"handler_failed\",\"detail\":\"out of memory\"}}]"
+    },
+    {
+      "fault": "cumulative",
+      "engineMs": 4.600000000093132,
+      "faultRttMs": 4.699999999953434,
+      "bClickRttMs": 5.100000000093132,
+      "rebuildMs": 5.100000000093132,
+      "capEnforced": false,
+      "error": "Error: [{\"type\":\"problem\",\"problem\":{\"node\":\"n10\",\"code\":\"handler_failed\",\"detail\":\"sixteen 1 MiB buffers allocated concurrently\"}}]"
+    }
+  ],
+  "finalA": "serendipity",
+  "finalB": "serendipity",
+  "retryCount": 1,
+  "renderedTapPassed": true,
+  "browser": "157.0.8103.79",
+  "recoveryPassed": true,
+  "memoryCapPassed": false,
+  "allChecksPassed": false
+}
