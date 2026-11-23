@@ -1,6 +1,6 @@
 # Priority Board
 
-**Snapshot date:** 2026-11-21
+**Snapshot date:** 2026-11-22
 
 > Single source of truth for active prioritization (the installer stamps the
 > snapshot date). Refresh at sprint milestones: update the rows and the
@@ -11,7 +11,7 @@
 
 | Doc | Priority | Status | Next action |
 |---|---|---|---|
-| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Write the component-tree renderer design doc |
+| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Write the navigation shell design doc |
 
 ## Completed — kept for history, do not maintain
 

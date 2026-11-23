@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.1
+
+- Development sample rooms keep their fixed text under the `rooms.` namespace.
+
 ## 0.2.0
 
 - Implemented in `app/src/i18n/`; status Current.

@@ -2,6 +2,14 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.2.0
+
+- Implemented in `app/src/protocol/`, `app/src/template/`, `app/src/logic/` and `app/src/render/`, with sample rooms in `app/src/dev/rooms/`; status Current.
+- Snapshots carry `acks` (latest handled input sequence per field), so a resync cannot leave a stale draft.
+- The interim logic layer treats each message as all or nothing: a failing handler or watcher rolls back `useState` values and sends no changed nodes.
+- `RoomView` reopens a room only when its id changes, and gains `scroll`.
+- Settled details: canvas cells span the canvas's own width; `v-if` beside `v-for` is checked per item; template calls name only script functions and helpers; ids default to `n1`, `n2`, …; `@babel/parser` 7 at build time.
+
 ## 0.1.0
 
 - First draft for review: protocol v0 (render description, ordered messages, value segments, `resync` recovery), component vocabulary with prop kinds, layout containers, content column and 48-column square-cell canvas (changes building system §5), canvas text that wraps and grows per the visual system, control boxes of at least 44×44, failure containment, input kept until acknowledged, and an interim logic layer for bundled rooms with its own scheduling over `@vue/reactivity`.

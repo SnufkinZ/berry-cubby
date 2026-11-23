@@ -1,7 +1,7 @@
 # Visual System (Design Tokens and Base Components)
 
 > **Scope:** The app's design tokens (color, type, spacing, radius, shadow, motion) and themes, the readability and quota rules every room is checked against, how much each room type exposes, and the defaults and token mapping of the first base components.
-> **Version:** 0.2.0
+> **Version:** 0.3.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §5, §6, §13; [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_visual_system.md`
@@ -186,7 +186,7 @@ interface TextProps     { role?: TextRole; color?: InkColor; maxLines?: number; 
 interface ButtonProps   { tone?: 'primary' | 'soft' | 'ghost'; size?: 'default' | 'small'; disabled?: boolean;
                           onPress?: () => void; children: string }
 interface InputProps    { label: string; placeholder?: string; error?: string; kind?: 'text' | 'number' | 'money'; disabled?: boolean;
-                          value?: string; onChangeText?: (v: string) => void }
+                          value?: string; onChangeText?: (v: string) => void; onSubmit?: () => void }   // onSubmit: the keyboard's submit key
 interface CheckboxProps { label: string; checked: boolean; disabled?: boolean; onChange?: (checked: boolean) => void }
 interface SwitchProps   { label: string; on: boolean; disabled?: boolean; onChange?: (on: boolean) => void }
 interface ProgressProps { kind?: 'bar' | 'ring'; value: number; max: number; size?: number }   // size: ring diameter, default 56

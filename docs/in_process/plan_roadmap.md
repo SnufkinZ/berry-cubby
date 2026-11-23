@@ -81,12 +81,17 @@ blueprint sharing; capability DLC.
 
 ### Immediate next steps
 
-1. Design doc for the component-tree renderer, then build it.
-2. Navigation shell (dock, rooms) with Expo Router; the component gallery
-   moves behind a development-only route.
-3. The "Today" room as the first official blueprint.
+1. Navigation shell (dock, rooms) with Expo Router: design doc first; the
+   component gallery moves behind a development-only route.
+2. The "Today" room as the first official blueprint, written as a `.room`
+   file and drawn by the renderer.
+3. Art direction for her room: mockups to choose a look, then the assets
+   (her final figure, furniture, stickers) and the `image`, `shape` and
+   `sticker` components it needs.
 4. The platform `Money` type (design_building_system Appendix A), which
    replaces the interim `MoneyAmount` in formatting.
+5. In parallel (technical prototype): validate the isolated engine, which
+   replaces the interim logic layer and settles protocol v0.
 
 ### Open questions
 
@@ -162,3 +167,18 @@ motion) and accepted by the author. Both UI design docs are now Current.
 **Result:** The app has its visual vocabulary and any-language support; the
 showcase is generated from `tokens.ts`.
 **Next:** Design doc for the component-tree renderer.
+
+### Renderer implemented
+**Date:** 2026-11-22
+**Author:** Claude
+**Change:** Protocol v0, the build-time room compiler, the interim logic layer
+and the render layer were built (`app/src/{protocol,template,logic,render}/`),
+with sample rooms (flashcards, reminders, scoreboard, a canvas scene, a broken
+room) in the gallery's Rooms tab. Two review rounds: the design draft (canvas
+text growth, 44×44 boxes, input after blur, resync, Vue scheduling) and the
+implementation (room reopen on re-render, failing watcher source, acks in
+snapshots, all-or-nothing messages). Accepted by the author.
+**Result:** Rooms written in the template language run and draw; square canvas
+cells replace fixed 8pt rows (design_building_system 0.7.0).
+**Next:** Navigation shell design doc.
+

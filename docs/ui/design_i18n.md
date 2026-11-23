@@ -1,7 +1,7 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.2.0
+> **Version:** 0.2.1
 > **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
@@ -57,6 +57,7 @@ translation keys, her content does not.
 | Formatting functions | `app/src/i18n/format.ts` |
 | Translation text | `app/src/i18n/locales/<tag>.json`; `en.json` is the source of the logical key set |
 | Fixed text in official blueprints | Translation keys in the same files, under the `blueprint.` namespace; switches immediately with the UI language |
+| Fixed text in development sample rooms (`app/src/dev/rooms/`) | Translation keys under the `rooms.` namespace, like system text |
 | Typography per script, text layout, font scaling | The visual system ([design_visual_system.md](design_visual_system.md)), reading the current script from this module |
 | Layout direction (LTR/RTL) | This module decides it; components use start/end, never left/right |
 | Currency of an amount | The `Money` value itself (data layer); never inferred from the UI language |

@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.0
+
+- `input` gains `onSubmit` (the keyboard's submit key), used by the renderer's `submit` event.
+
 ## 0.2.0
 
 - Implemented in `app/src/design/`; status Current. The showcase token block is generated from `tokens.ts` by `app/scripts/generate-showcase-tokens.mjs`, and a test keeps them equal.
