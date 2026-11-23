@@ -2,7 +2,7 @@
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and an interim logic layer that runs bundled official blueprints until the isolated engine exists.
 > **Version:** 0.1.0
-> **Status:** In Review
+> **Status:** Approved for implementation
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
 

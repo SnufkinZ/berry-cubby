@@ -5,5 +5,5 @@ docs/ui/
 |-- CLAUDE.md                 # this map
 |-- design_visual_system.md   # design tokens, room scopes, base components, motion (owns app/src/design/**, design/showcase.html)
 |-- design_i18n.md            # languages, translation keys, switching, formatting (owns app/src/i18n/**)
-`-- design_renderer.md        # render protocol v0, vocabulary, layout and canvas, interim logic layer (in review)
+`-- design_renderer.md        # render protocol v0, vocabulary, layout and canvas, interim logic layer
 ```
