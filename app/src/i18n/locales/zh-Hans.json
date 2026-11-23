@@ -55,7 +55,18 @@
     "progress_label": "已完成 {{done}} / {{total}}",
     "bubble": "我帮你整理好了清单，今天还剩三件小事！",
     "long_text": "这是一段比较长的文字，用来展示文字会换行、卡片会跟着变高，内容永远不会被裁掉。",
-    "progress_step": "再完成一件"
+    "progress_step": "再完成一件",
+    "tab_components": "组件",
+    "tab_rooms": "房间",
+    "room_width": "房间宽度",
+    "width_wide": "宽屏",
+    "room_flash": "单词卡（临时逻辑层）",
+    "room_remind": "每日提醒",
+    "room_score": "游戏积分榜",
+    "room_scene": "画布场景（她的房间）",
+    "room_broken": "故意写坏的房间（出错被隔离）",
+    "problems": "上报的问题",
+    "no_problems": "无"
   },
   "tint": {
     "lavender": "薰衣草",
@@ -64,5 +75,42 @@
     "sky": "天空",
     "honey": "蜂蜜",
     "cream": "奶油"
+  },
+  "rooms": {
+    "flash": {
+      "title": "今日单词",
+      "count": "{{done}} / {{total}}",
+      "tap": "点击翻面",
+      "forgot": "忘了",
+      "got": "记住了",
+      "finished_other": "本轮完成！下一轮还有 {{count}} 个单词。",
+      "again": "下一轮"
+    },
+    "remind": {
+      "title": "每日练习",
+      "left_other": "今天还剩 {{count}} 件事",
+      "new_label": "新提醒",
+      "placeholder": "例如：读一篇文章",
+      "add": "添加",
+      "evening": "晚上提醒我",
+      "seed_listen": "听力：15 分钟",
+      "seed_speak": "口语：跟读一段录音",
+      "seed_words": "复习今天的单词"
+    },
+    "score": {
+      "title": "积分榜",
+      "plus": "+1",
+      "minus": "−1",
+      "player_label": "新玩家",
+      "player_placeholder": "名字",
+      "add_player": "添加玩家"
+    },
+    "scene": {
+      "sign": "草莓的房间",
+      "bubble": "欢迎！点一下植物给它浇水。",
+      "plant_other": "已浇水 {{count}} 次",
+      "wave": "挥手",
+      "tiny": "嗨"
+    }
   }
 }

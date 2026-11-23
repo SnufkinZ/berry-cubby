@@ -14,6 +14,8 @@ export interface InputProps {
   disabled?: boolean;
   value?: string;
   onChangeText?: (v: string) => void;
+  /** The keyboard's submit key was pressed. */
+  onSubmit?: () => void;
 }
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
@@ -34,7 +36,7 @@ function ErrorMessage({ text }: { text: string }) {
   );
 }
 
-export function Input({ label, placeholder, error, kind = 'text', disabled = false, value, onChangeText }: InputProps) {
+export function Input({ label, placeholder, error, kind = 'text', disabled = false, value, onChangeText, onSubmit }: InputProps) {
   const s = useTheme().semantic;
   const typo = useTypography('body');
   const [focused, setFocused] = useState(false);
@@ -54,6 +56,7 @@ export function Input({ label, placeholder, error, kind = 'text', disabled = fal
         editable={!disabled}
         value={value}
         onChangeText={onChangeText}
+        onSubmitEditing={onSubmit}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         keyboardType={kind === 'text' ? 'default' : 'decimal-pad'}

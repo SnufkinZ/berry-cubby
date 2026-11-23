@@ -1,0 +1,32 @@
+<template>
+  <canvas rows="56">
+    <card x="0" y="0" w="48" h="56" color="lavender" radius="l" shadow="none" />
+    <card x="2" y="2" w="28" h="10" color="cream" padding="s">
+      <text role="headline">{{ t('rooms.scene.sign') }}</text>
+    </card>
+    <me x="2" y="30" w="16" h="16" size="m" />
+    <bubble x="18" y="16" w="28" h="12">
+      <text>{{ t('rooms.scene.bubble') }}</text>
+    </bubble>
+    <card x="20" y="34" w="26" h="12" color="sky" padding="s" @click="water">
+      <text role="label">{{ t('rooms.scene.plant', { count: watered }) }}</text>
+    </card>
+    <button x="32" y="2" w="14" h="7" size="small" tone="soft" @click="wave">{{ t('rooms.scene.wave') }}</button>
+    <button x="2" y="48" w="4" h="4" size="small" tone="ghost" @click="wave">{{ t('rooms.scene.tiny') }}</button>
+  </canvas>
+</template>
+
+<script setup>
+// A canvas sample: square cells, a bubble whose text grows downward at large
+// text sizes, a tappable card, and one deliberately too-small control.
+const watered = useState('watered', 0)
+const waves = useState('waves', 0)
+
+function water() {
+  watered.value++
+}
+
+function wave() {
+  waves.value++
+}
+</script>

@@ -1,0 +1,134 @@
+/**
+ * Expands a stored component tree into a render description
+ * (docs/ui/design_renderer.md §4.2, §5.5): resolves v-if chains and v-for,
+ * evaluates bindings and text, and records each node's handlers for events.
+ */
+import { unref } from '@vue/reactivity';
+
+import type { NodeId, PropValue, RenderNode, Segment } from '../protocol/index.ts';
+import type { Expr, Handler, TreeNode } from '../template/ast.ts';
+import { evaluate, EvalError, isSegmentObject, toSegments, type Env } from './evaluate.ts';
+
+export interface NodeHandlers {
+  on: Record<string, Handler>;
+  model?: Expr;
+  locals: Record<string, unknown>;
+}
+
+export interface Expansion {
+  root: NodeId;
+  nodes: Map<NodeId, RenderNode>;
+  handlers: Map<NodeId, NodeHandlers>;
+}
+
+function propValue(v: unknown): PropValue | undefined {
+  v = unref(v);
+  if (v === undefined) return undefined;
+  if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return v;
+  if (v instanceof Date || isSegmentObject(v)) return toSegments(v);
+  if (Array.isArray(v) && v.every((x) => typeof x === 'string' || isSegmentObject(x))) return v as Segment[];
+  throw new EvalError('this value cannot be passed to a component');
+}
+
+export function expandTree(tree: TreeNode, bindings: Record<string, unknown>, helpers: Record<string, unknown>): Expansion {
+  const nodes = new Map<NodeId, RenderNode>();
+  const handlers = new Map<NodeId, NodeHandlers>();
+  const env = (locals: Record<string, unknown>): Env => ({ locals, bindings, helpers });
+
+  function build(n: TreeNode, locals: Record<string, unknown>, suffix: string): NodeId {
+    const id = n.id + suffix;
+    if (nodes.has(id)) throw new EvalError(`duplicate node id "${id}"`);
+    const e = env(locals);
+    const props: Record<string, PropValue> = {};
+    for (const [k, v] of Object.entries(n.props ?? {})) props[k] = v as PropValue;
+    for (const [k, x] of Object.entries(n.bind ?? {})) {
+      let v: PropValue | undefined;
+      try {
+        v = propValue(evaluate(x, e));
+      } catch (err) {
+        throw new EvalError(`${id} :${k}: ${(err as Error).message}`);
+      }
+      if (v !== undefined) props[k] = v;
+    }
+    const node: RenderNode = { id, type: n.type, props };
+    if (n.model) {
+      const v = unref(evaluate(n.model, e));
+      props.value = v === null || v === undefined ? '' : String(v);
+    }
+    if (n.text) {
+      const segs: Segment[] = [];
+      for (const part of n.text) {
+        if (typeof part === 'string') segs.push(part);
+        else {
+          try {
+            segs.push(...toSegments(evaluate(part.e, e)));
+          } catch (err) {
+            throw new EvalError(`${id} text: ${(err as Error).message}`);
+          }
+        }
+      }
+      node.text = segs;
+    }
+    const events = [...Object.keys(n.on ?? {})];
+    if (n.model && !events.includes('input')) events.push('input');
+    if (events.length) {
+      node.events = events;
+      handlers.set(id, { on: n.on ?? {}, ...(n.model ? { model: n.model } : {}), locals });
+    }
+    if (n.cell) node.cell = { ...n.cell };
+    if (n.children) node.children = children(n.children, locals, suffix);
+    nodes.set(id, node);
+    return id;
+  }
+
+  function children(list: TreeNode[], locals: Record<string, unknown>, suffix: string): NodeId[] {
+    const out: NodeId[] = [];
+    let chainTaken = false; // an earlier branch of the current v-if chain was rendered
+    for (const c of list) {
+      if (c.for) {
+        out.push(...repeat(c, locals, suffix));
+        chainTaken = false;
+        continue;
+      }
+      let show = true;
+      if (c.if !== undefined) {
+        show = !!evaluate(c.if, env(locals));
+        chainTaken = show;
+      } else if (c.elseIf !== undefined) {
+        show = !chainTaken && !!evaluate(c.elseIf, env(locals));
+        chainTaken = chainTaken || show;
+      } else if (c.else) {
+        show = !chainTaken;
+        chainTaken = false;
+      } else {
+        chainTaken = false;
+      }
+      if (show) out.push(build(c, locals, suffix));
+    }
+    return out;
+  }
+
+  function repeat(c: TreeNode, locals: Record<string, unknown>, suffix: string): NodeId[] {
+    const f = c.for!;
+    const src = unref(evaluate(f.in, env(locals)));
+    const items: unknown[] =
+      typeof src === 'number' ? Array.from({ length: Math.max(0, Math.floor(src)) }, (_, i) => i + 1) : Array.isArray(src) ? src : [];
+    if (!Array.isArray(src) && typeof src !== 'number' && src !== null && src !== undefined) {
+      throw new EvalError(`${c.id}: v-for needs a list`);
+    }
+    const out: NodeId[] = [];
+    const seen = new Set<string>();
+    items.forEach((item, index) => {
+      const inner = { ...locals, [f.each]: item, ...(f.index ? { [f.index]: index } : {}) };
+      const key = String(unref(evaluate(f.key, env(inner))));
+      if (seen.has(key)) throw new EvalError(`${c.id}: duplicate v-for key "${key}"`);
+      seen.add(key);
+      if (c.if !== undefined && !evaluate(c.if, env(inner))) return;
+      out.push(build(c, inner, `${suffix}#${key}`));
+    });
+    return out;
+  }
+
+  const root = build(tree, {}, '');
+  return { root, nodes, handlers };
+}

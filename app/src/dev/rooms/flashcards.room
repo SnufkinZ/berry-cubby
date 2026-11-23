@@ -1,0 +1,60 @@
+<template>
+  <stack gap="m" padding="m">
+    <row gap="s">
+      <text role="title">{{ t('rooms.flash.title') }}</text>
+      <text role="caption" color="muted">{{ t('rooms.flash.count', { done: done, total: total }) }}</text>
+    </row>
+    <progress :value="done" :max="total" />
+    <card v-if="current" id="card" color="cream" radius="l" padding="l" @click="flip">
+      <text role="display" align="center">{{ showBack ? current.back : current.front }}</text>
+      <text v-if="!showBack" role="caption" color="muted" align="center">{{ t('rooms.flash.tap') }}</text>
+    </card>
+    <row v-if="current && showBack" gap="s">
+      <button tone="soft" @click="answer(false)">{{ t('rooms.flash.forgot') }}</button>
+      <button tone="primary" @click="answer(true)">{{ t('rooms.flash.got') }}</button>
+    </row>
+    <stack v-if="!current" align="center" gap="s">
+      <me size="s" />
+      <bubble>
+        <text>{{ t('rooms.flash.finished', { count: again.length }) }}</text>
+      </bubble>
+      <button @click="restart">{{ t('rooms.flash.again') }}</button>
+    </stack>
+  </stack>
+</template>
+
+<script setup>
+// Cards answered "Forgot" come back at the end of the round.
+const cards = useState('cards', [
+  { front: 'serendipity', back: 'finding something good by chance' },
+  { front: 'meticulous', back: 'very careful about small details' },
+  { front: 'resilient', back: 'able to recover quickly' },
+  { front: 'candid', back: 'honest and direct' },
+])
+const queue = useState('queue', [0, 1, 2, 3])
+const again = useState('again', [])
+const showBack = useState('showBack', false)
+const round = useState('round', 4)
+
+const total = computed(() => round.value)
+const done = computed(() => round.value - queue.value.length)
+const current = computed(() => (queue.value.length ? cards.value[queue.value[0]] : null))
+
+function flip() {
+  showBack.value = !showBack.value
+}
+
+function answer(remembered) {
+  const [head, ...rest] = queue.value
+  if (!remembered) again.value = [...again.value, head]
+  queue.value = rest
+  showBack.value = false
+}
+
+function restart() {
+  queue.value = again.value.length ? again.value : cards.value.map((_, i) => i)
+  round.value = queue.value.length
+  again.value = []
+  showBack.value = false
+}
+</script>

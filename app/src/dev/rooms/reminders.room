@@ -1,0 +1,44 @@
+<template>
+  <stack gap="m" padding="m">
+    <text role="title">{{ t('rooms.remind.title') }}</text>
+    <text role="caption" color="muted">{{ t('rooms.remind.left', { count: left }) }}</text>
+    <list gap="s">
+      <card v-for="item in items" :key="item.id" padding="s">
+        <checkbox :label="item.name" :checked="item.done" @change="toggle(item.id, $event)" />
+      </card>
+    </list>
+    <input :label="t('rooms.remind.new_label')" :placeholder="t('rooms.remind.placeholder')" v-model="draft" @submit="add" />
+    <button tone="primary" :disabled="!canAdd" @click="add">{{ t('rooms.remind.add') }}</button>
+    <switch :label="t('rooms.remind.evening')" :on="evening" @change="setEvening" />
+  </stack>
+</template>
+
+<script setup>
+const items = useState('items', [
+  { id: 'listen', name: t('rooms.remind.seed_listen'), done: false },
+  { id: 'speak', name: t('rooms.remind.seed_speak'), done: false },
+  { id: 'words', name: t('rooms.remind.seed_words'), done: true },
+])
+const draft = useState('draft', '')
+const evening = useState('evening', true)
+const nextId = useState('nextId', 1)
+
+const left = computed(() => items.value.filter((i) => !i.done).length)
+const canAdd = computed(() => draft.value.trim().length > 0)
+
+function toggle(id, done) {
+  items.value = items.value.map((i) => (i.id === id ? { ...i, done } : i))
+}
+
+function add() {
+  const name = draft.value.trim()
+  if (!name) return
+  items.value = [...items.value, { id: `new${nextId.value}`, name, done: false }]
+  nextId.value++
+  draft.value = ''
+}
+
+function setEvening(on) {
+  evening.value = on
+}
+</script>

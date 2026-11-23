@@ -20,6 +20,7 @@ import {
   useT,
   type LanguagePreference,
 } from '../i18n';
+import { RoomsDemo } from './RoomsDemo';
 
 const FONT_SCALES = [1, 1.5, 2] as const;
 
@@ -190,6 +191,7 @@ export function Gallery() {
   const theme = useTheme();
   const direction = useDirection();
   const [fontScale, setFontScale] = useState(1);
+  const [tab, setTab] = useState<'components' | 'rooms'>('components');
   return (
     <DesignProvider devFontScale={fontScale}>
       <ScrollView
@@ -202,7 +204,15 @@ export function Gallery() {
           <Text color="muted">{t('gallery.subtitle')}</Text>
         </View>
         <Controls fontScale={fontScale} setFontScale={setFontScale} />
-        <Samples />
+        <Row>
+          <Button size="small" tone={tab === 'components' ? 'primary' : 'ghost'} onPress={() => setTab('components')}>
+            {t('gallery.tab_components')}
+          </Button>
+          <Button size="small" tone={tab === 'rooms' ? 'primary' : 'ghost'} onPress={() => setTab('rooms')}>
+            {t('gallery.tab_rooms')}
+          </Button>
+        </Row>
+        {tab === 'components' ? <Samples /> : <RoomsDemo />}
       </ScrollView>
     </DesignProvider>
   );

@@ -1,0 +1,317 @@
+/**
+ * Compiles a bundled room source (`*.room`: `<template>` + `<script setup>`)
+ * into a component tree with parsed expressions and a `setup` function body
+ * (docs/ui/design_renderer.md §4.6). Build time only: the app contains no
+ * template or expression parser. Unknown tags, unknown props, invalid static
+ * values, unknown names and a `v-for` without `:key` fail the build.
+ */
+import { parse as parseScript } from '@babel/parser';
+import { parse as parseSfc } from '@vue/compiler-sfc';
+
+import type { Cell, Json } from '../protocol/index.ts';
+import { checkValue, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
+import { EVENT_VALUE, HELPERS, type Expr, type TextPart, type TreeNode } from './ast.ts';
+import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
+
+export class CompileError extends Error {}
+
+export interface CompiledSource {
+  id: string;
+  tree: TreeNode;
+  /** Names the script declares at the top level (returned by `setup`). */
+  bindings: string[];
+  /** The script body with `defineProps(...)` replaced by `__props`. */
+  setupBody: string;
+}
+
+// Vue compiler node kinds (compiler-core NodeTypes).
+const ELEMENT = 1;
+const TEXT = 2;
+const COMMENT = 3;
+const INTERPOLATION = 5;
+const ATTRIBUTE = 6;
+const DIRECTIVE = 7;
+
+type VNode = { type: number; [k: string]: any };
+
+const FOR_RE = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([A-Za-z_$][\w$]*)\s*)?\)|([A-Za-z_$][\w$]*))\s+(?:in|of)\s+([\s\S]+)$/;
+const CELL_KEYS = ['x', 'y', 'w', 'h'] as const;
+
+function staticValue(spec: PropSpec, raw: string | undefined, where: string): Json {
+  let v: Json;
+  switch (spec.type.kind) {
+    case 'number':
+      v = Number(raw);
+      break;
+    case 'boolean':
+      v = raw === undefined || raw === '' || raw === 'true' ? true : raw === 'false' ? false : (raw as string);
+      break;
+    default:
+      v = raw ?? '';
+  }
+  const r = checkValue(spec.type, v);
+  if (!r.ok) throw new CompileError(`${where}: ${r.reason}, got "${raw}"`);
+  return v;
+}
+
+function parseScriptBlock(content: string, file: string): { bindings: string[]; body: string } {
+  let ast: any;
+  try {
+    ast = parseScript(content, { sourceType: 'module' });
+  } catch (e) {
+    throw new CompileError(`${file}: script: ${(e as Error).message}`);
+  }
+  const bindings: string[] = [];
+  const replacements: { start: number; end: number }[] = [];
+  for (const st of ast.program.body) {
+    if (st.type === 'ImportDeclaration' || st.type.startsWith('Export')) {
+      throw new CompileError(`${file}: scripts cannot import or export`);
+    }
+    if (st.type === 'FunctionDeclaration') bindings.push(st.id.name);
+    if (st.type === 'VariableDeclaration') {
+      for (const d of st.declarations) {
+        if (d.id.type !== 'Identifier') throw new CompileError(`${file}: top-level destructuring is not supported`);
+        bindings.push(d.id.name);
+        const init = d.init;
+        if (init?.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name === 'defineProps') {
+          replacements.push({ start: init.start, end: init.end });
+        }
+      }
+    }
+  }
+  let body = content;
+  for (const r of replacements.sort((a, b) => b.start - a.start)) {
+    body = body.slice(0, r.start) + '__props' + body.slice(r.end);
+  }
+  return { bindings, body: body.trim() };
+}
+
+class TreeBuilder {
+  private ids = new Set<string>();
+  private counter = 0;
+  private file: string;
+  private known: Set<string>;
+  // No parameter properties: Node's type stripping loads this file at build time.
+  constructor(file: string, known: Set<string>) {
+    this.file = file;
+    this.known = known;
+  }
+
+  private err(msg: string): never {
+    throw new CompileError(`${this.file}: ${msg}`);
+  }
+
+  private expr(src: string, scope: Set<string>, where: string, allowEvent = false): Expr {
+    let e: Expr;
+    try {
+      e = parseExpr(src);
+    } catch (x) {
+      if (x instanceof ExpressionError) this.err(`${where}: ${x.message}`);
+      throw x;
+    }
+    this.checkNames(namesIn(e), scope, where, allowEvent);
+    return e;
+  }
+
+  private checkNames(names: Set<string>, scope: Set<string>, where: string, allowEvent: boolean) {
+    for (const n of names) {
+      if (allowEvent && n === EVENT_VALUE) continue;
+      if (!scope.has(n) && !this.known.has(n)) this.err(`${where}: unknown name "${n}"`);
+    }
+  }
+
+  private nextId(explicit: string | undefined): string {
+    const id = explicit ?? `n${++this.counter}`;
+    if (this.ids.has(id)) this.err(`duplicate id "${id}"`);
+    this.ids.add(id);
+    return id;
+  }
+
+  element(el: VNode, scope: Set<string>, parentType: string | null): TreeNode {
+    const spec: ComponentSpec | undefined = VOCABULARY[el.tag];
+    if (!spec) this.err(`<${el.tag}> is not a component. Available: ${Object.keys(VOCABULARY).join(', ')}`);
+    const where = `<${el.tag}>`;
+    const idAttr = el.props.find((p: VNode) => p.type === ATTRIBUTE && p.name === 'id');
+    const node: TreeNode = { type: el.tag, id: this.nextId(idAttr?.value?.content) };
+
+    // v-for first: its names are in scope for everything else on the element.
+    let inner = scope;
+    const forDir = el.props.find((p: VNode) => p.type === DIRECTIVE && p.name === 'for');
+    if (forDir) {
+      const m = FOR_RE.exec(forDir.exp?.content ?? '');
+      if (!m) this.err(`${where}: v-for must look like "item in list" or "(item, index) in list"`);
+      const each = (m[1] ?? m[3]) as string;
+      const index = m[2];
+      const inExpr = this.expr(m[4], scope, `${where} v-for`);
+      inner = new Set([...scope, each, ...(index ? [index] : [])]);
+      const keyDir = el.props.find((p: VNode) => p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === 'key');
+      if (!keyDir) this.err(`${where}: v-for needs :key`);
+      node.for = { each, ...(index ? { index } : {}), in: inExpr, key: this.expr(keyDir.exp.content, inner, `${where} :key`) };
+    }
+
+    const cell: Partial<Cell> = {};
+    for (const p of el.props as VNode[]) {
+      if (p.type === ATTRIBUTE) {
+        if (p.name === 'id') continue;
+        if ((CELL_KEYS as readonly string[]).includes(p.name)) {
+          if (parentType !== 'canvas') this.err(`${where}: ${p.name} is only for children of <canvas>`);
+          const v = Number(p.value?.content);
+          if (!Number.isInteger(v) || v < 0) this.err(`${where}: ${p.name} must be a whole number of cells`);
+          cell[p.name as keyof Cell] = v;
+          continue;
+        }
+        const ps = spec.props[p.name];
+        if (!ps) this.err(`${where} has no prop "${p.name}". Available: ${Object.keys(spec.props).join(', ') || 'none'}`);
+        (node.props ??= {})[p.name] = staticValue(ps, p.value?.content, `${where} ${p.name}`);
+        continue;
+      }
+      if (p.type !== DIRECTIVE) continue;
+      switch (p.name) {
+        case 'for':
+          break;
+        case 'bind': {
+          const arg = p.arg?.content;
+          if (arg === 'key') {
+            if (!forDir) this.err(`${where}: :key is only used with v-for`);
+            break;
+          }
+          if (!arg || !spec.props[arg]) this.err(`${where} has no prop "${arg}"`);
+          (node.bind ??= {})[arg] = this.expr(p.exp?.content ?? '', inner, `${where} :${arg}`);
+          break;
+        }
+        case 'on': {
+          const ev = p.arg?.content;
+          if (!ev || !spec.events.includes(ev)) {
+            this.err(`${where} has no event "${ev}". Available: ${spec.events.join(', ') || 'none'}`);
+          }
+          let h;
+          try {
+            h = parseHandler(p.exp?.content ?? '');
+          } catch (x) {
+            this.err(`${where} @${ev}: ${(x as Error).message}`);
+          }
+          this.checkNames(new Set([h.f.split('.')[0], ...(h.args ?? []).flatMap((a) => [...namesIn(a)])]), inner, `${where} @${ev}`, true);
+          (node.on ??= {})[ev] = h;
+          break;
+        }
+        case 'model': {
+          if (el.tag !== 'input') this.err(`${where}: v-model is only for <input>`);
+          const e = this.expr(p.exp?.content ?? '', inner, `${where} v-model`);
+          if (e.t !== 'id' && e.t !== 'mem') this.err(`${where}: v-model must name a value`);
+          node.model = e;
+          break;
+        }
+        case 'if':
+          node.if = this.expr(p.exp?.content ?? '', inner, `${where} v-if`);
+          break;
+        case 'else-if':
+          node.elseIf = this.expr(p.exp?.content ?? '', inner, `${where} v-else-if`);
+          break;
+        case 'else':
+          node.else = true;
+          break;
+        default:
+          this.err(`${where}: v-${p.name} is not supported`);
+      }
+    }
+
+    const cellKeys = Object.keys(cell);
+    if (parentType === 'canvas') {
+      if (cellKeys.length !== 4) this.err(`${where}: a child of <canvas> needs x, y, w and h`);
+      const c = cell as Cell;
+      if (c.w < 1 || c.h < 1 || c.x + c.w > CANVAS_COLUMNS) this.err(`${where}: the cell box must fit in ${CANVAS_COLUMNS} columns`);
+      node.cell = c;
+    }
+
+    for (const [name, ps] of Object.entries(spec.props)) {
+      const given = node.props?.[name] !== undefined || node.bind?.[name] !== undefined || (name === 'value' && node.model);
+      if (ps.required && !given) this.err(`${where} needs "${name}"`);
+    }
+
+    this.children(el, node, spec, inner);
+    return node;
+  }
+
+  private children(el: VNode, node: TreeNode, spec: ComponentSpec, scope: Set<string>) {
+    const kids = (el.children as VNode[]).filter((c) => c.type !== COMMENT);
+    const elements = kids.filter((c) => c.type === ELEMENT);
+    const texts = kids.filter((c) => c.type === TEXT || c.type === INTERPOLATION);
+    const where = `<${el.tag}>`;
+    if (elements.length && texts.some((c) => c.type === INTERPOLATION || c.content.trim())) {
+      this.err(`${where}: put text inside a <text> instead of next to other components`);
+    }
+    if (elements.length) {
+      if (!spec.container) this.err(`${where} cannot contain other components`);
+      node.children = this.siblings(elements, scope, el.tag);
+      return;
+    }
+    if (!texts.length) return;
+    if (!spec.hasText) this.err(`${where} has no text content; use its props`);
+    const parts: TextPart[] = [];
+    for (const c of texts) {
+      if (c.type === TEXT) parts.push(c.content.replace(/\s+/g, ' '));
+      else parts.push({ e: this.expr(c.content.content, scope, `${where} {{ }}`) });
+    }
+    if (typeof parts[0] === 'string') parts[0] = parts[0].trimStart();
+    const last = parts.length - 1;
+    if (typeof parts[last] === 'string') parts[last] = (parts[last] as string).trimEnd();
+    node.text = parts.filter((p) => p !== '');
+  }
+
+  private siblings(elements: VNode[], scope: Set<string>, parentType: string): TreeNode[] {
+    const out: TreeNode[] = [];
+    for (const el of elements) {
+      const n = this.element(el, scope, parentType);
+      if (n.elseIf !== undefined || n.else) {
+        const prev = out[out.length - 1];
+        if (!prev || (prev.if === undefined && prev.elseIf === undefined)) {
+          this.err(`<${n.type}>: v-else and v-else-if must follow v-if or v-else-if`);
+        }
+      }
+      out.push(n);
+    }
+    return out;
+  }
+}
+
+export function compileRoom(source: string, id: string, file = `${id}.room`): CompiledSource {
+  const { descriptor, errors } = parseSfc(source, { filename: file });
+  if (errors.length) throw new CompileError(`${file}: ${errors.map((e) => (e as Error).message).join('; ')}`);
+  const tpl = descriptor.template;
+  if (!tpl?.ast) throw new CompileError(`${file}: missing <template>`);
+  const script = descriptor.scriptSetup;
+  if (descriptor.script) throw new CompileError(`${file}: use <script setup> only`);
+  const { bindings, body } = script ? parseScriptBlock(script.content, file) : { bindings: [], body: '' };
+
+  const roots = (tpl.ast.children as VNode[]).filter((c) => c.type === ELEMENT);
+  const strayText = (tpl.ast.children as VNode[]).some((c) => (c.type === TEXT && c.content.trim()) || c.type === INTERPOLATION);
+  if (roots.length !== 1 || strayText) throw new CompileError(`${file}: the template needs exactly one root component`);
+  const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]));
+  const tree = builder.element(roots[0], new Set(), null);
+  if (tree.for || tree.if !== undefined) throw new CompileError(`${file}: the root cannot use v-if or v-for`);
+  return { id, tree, bindings, setupBody: body };
+}
+
+/** The generated TypeScript module for one room. */
+export function emitModule(c: CompiledSource, sourcePath: string): string {
+  const indent = (s: string) =>
+    s
+      .split('\n')
+      .map((l) => (l ? `    ${l}` : l))
+      .join('\n');
+  return [
+    `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,
+    '// @ts-nocheck',
+    '/* eslint-disable */',
+    'export const room = {',
+    `  id: ${JSON.stringify(c.id)},`,
+    `  tree: ${JSON.stringify(c.tree)},`,
+    '  setup(__api, __props) {',
+    `    const { ${['useState', 'computed', 'watch', ...HELPERS].join(', ')} } = __api;`,
+    indent(c.setupBody),
+    `    return { ${c.bindings.join(', ')} };`,
+    '  },',
+    '};',
+    '',
+  ].join('\n');
+}

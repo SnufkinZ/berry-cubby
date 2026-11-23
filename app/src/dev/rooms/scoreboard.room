@@ -1,0 +1,44 @@
+<template>
+  <stack gap="m" padding="m">
+    <text role="title">{{ t('rooms.score.title') }}</text>
+    <list gap="s">
+      <card v-for="p in ranked" :key="p.id" :color="p.id === leader ? 'honey' : 'cream'" padding="s">
+        <row gap="s">
+          <text role="headline">{{ p.name }}</text>
+          <text role="title">{{ p.score }}</text>
+          <button size="small" tone="primary" @click="addPoint(p.id, 1)">{{ t('rooms.score.plus') }}</button>
+          <button size="small" tone="ghost" @click="addPoint(p.id, -1)">{{ t('rooms.score.minus') }}</button>
+        </row>
+      </card>
+    </list>
+    <input :label="t('rooms.score.player_label')" :placeholder="t('rooms.score.player_placeholder')" v-model="name" @submit="addPlayer" />
+    <button :disabled="!canAdd" @click="addPlayer">{{ t('rooms.score.add_player') }}</button>
+  </stack>
+</template>
+
+<script setup>
+// Players reorder by score; each card keeps its identity (its key) as it moves.
+const players = useState('players', [
+  { id: 'p1', name: 'Mia', score: 3 },
+  { id: 'p2', name: 'Leo', score: 5 },
+  { id: 'p3', name: 'Ana', score: 1 },
+])
+const name = useState('name', '')
+const nextId = useState('nextId', 4)
+
+const ranked = computed(() => [...players.value].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)))
+const leader = computed(() => (ranked.value.length ? ranked.value[0].id : null))
+const canAdd = computed(() => name.value.trim().length > 0)
+
+function addPoint(id, delta) {
+  players.value = players.value.map((p) => (p.id === id ? { ...p, score: Math.max(0, p.score + delta) } : p))
+}
+
+function addPlayer() {
+  const n = name.value.trim()
+  if (!n) return
+  players.value = [...players.value, { id: `p${nextId.value}`, name: n, score: 0 }]
+  nextId.value++
+  name.value = ''
+}
+</script>
