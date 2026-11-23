@@ -1,0 +1,526 @@
+# Navigation Shell (Dock, Pages, Her Figure and the Floating Dialog)
+
+> **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her peeking figure and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
+> **Version:** 0.1.1
+> **Status:** Approved for implementation
+> **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
+> **Location:** `docs/ui/design_navigation.md`
+
+Once implemented, this doc owns `app/src/app/**` (routes), `app/src/shell/**`
+and `app/src/rooms/**` (bundled official rooms); add them to a `> **Code:**`
+line when they exist.
+
+## 0. Design Intent
+
+**The mechanism is ours, the content is hers** (building system §3). We decide
+how moving around works, looks and feels, and we guarantee nobody gets lost.
+She decides what goes in the dock, what her rooms' pages contain, and where
+she stands.
+
+The look follows the author's wireframe (Figma "P2 Strawberry wireframe"): a
+floating pill-shaped dock whose active item rises into a circle, her figure
+peeking in from the screen edge, a floating dialog that opens when she is
+tapped, and a separate Chat room for long, immersive conversations. The
+wireframe's top bar (profile, brand, icon) is dropped: rooms run edge to
+edge, and the little chrome that remains scrolls with the content.
+
+## 1. Overview
+
+What is on screen, back to front:
+
+```
+ ┌────────────────────────────────────┐
+ │ status bar (transparent)           │
+ │ ┌ header row: [‹] title     (you) ┐│  scrolls with the page; ‹ only on sub-pages
+ │ │                                 ││  (on sub-pages ‹ floats and stays)
+ │ │      room page (renderer)       ││
+ │ │                              ╭──┤│  her peeking figure (not in her room / Chat)
+ │ │                              │  ││
+ │ │                              ╰──┤│
+ │ ╰─────────────────────────────────╯│
+ │   ╭───────────────────────────╮    │  floating dock (base pages only)
+ │   │  ◯   ▢   ▢   ▢      💬    │    │
+ │   ╰───────────────────────────╯    │
+ └────────────────────────────────────┘
+ overlays above everything: sheet · floating dialog (dark scrim + history + input)
+```
+
+- **Global page stack.** One stack for the whole app. Its bottom entry, the
+  **base**, is always the root page of a dock room. Everything above it is a
+  sub-page of some room, a cross-room jump, or a platform screen (profile,
+  settings).
+- **Dock.** Visible only while the base is on top. Tapping a dock entry
+  replaces the base.
+- **Rooms.** A room is opened once in the logic layer and may show several
+  **page instances** at a time (its root page and pages it pushed), all from
+  one script instance and one node store (§4.4).
+- **Her.** On every room page except her room and Chat she peeks in from an
+  edge; tapping her, or any `me` node, opens the floating dialog over the
+  current page.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- Never lost: every screen has a visible way back, and repeated back actions
+  always reach a page with the dock (building system §3 navigation rules).
+- Transitions, gestures and the back button behave the same in every room;
+  no room can break going back.
+- She can be reached from every room page.
+- Chrome is readable over any room background, in every language, direction
+  and text size.
+- Room content is never hidden under chrome when scrolled to its end.
+- The app opens on Today.
+
+**Non-Goals (this version)**
+- The house map, global search and the house's areas (building system §3;
+  plan_roadmap defers the house map past the MVP).
+- `tabs` inside a page (§8).
+- Arrange mode: dragging dock entries or her figure, the pin UI (a separate
+  design). This doc only defines the data those actions change.
+- Her changing the dock or figure positions through structural patches, and
+  the frequency limits and notices around dock changes (with patches).
+- The content of Chat, profile and settings; how she answers; groups and
+  friends. This doc places them in the shell and defines the interface the
+  dialog uses (§4.7).
+- Persisting dock, room registry and figure positions (data layer); the MVP
+  bundles them.
+- Wide-screen layouts and phone landscape (renderer §8, plan_roadmap).
+- Her final art; the figure uses placeholder art until the art direction.
+
+## 3. Boundary and Ownership
+
+| Item | Owner |
+|---|---|
+| Routes, root providers, launch redirect | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
+| Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts` |
+| Dock: layout, material, items, active state | `app/src/shell/Dock.tsx` |
+| Page chrome: header row, floating back button, insets | `app/src/shell/PageChrome.tsx` |
+| Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.tsx` |
+| Her peeking figure | `app/src/shell/PeekingFigure.tsx` |
+| Floating dialog | `app/src/shell/FloatingDialog.tsx` |
+| Bundled shell configuration: room registry, dock, figure positions | `app/src/shell/config.ts` |
+| Interim conversation store (§4.7) | `app/src/shell/conversation.ts` |
+| Bundled official rooms (`today`, `her`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand) |
+| Icon set for dock entries | `app/src/design/icons.ts` (visual system) |
+| Page instances in the render description, `page` in templates, navigation messages | Renderer ([design_renderer.md](design_renderer.md)), extended by §4.4 |
+| Chrome tokens (scrim, dock material) | Visual system ([design_visual_system.md](design_visual_system.md)), extended by §5.6 |
+| Room titles, dock labels, her display name in copy | i18n ([design_i18n.md](design_i18n.md)) |
+| Messages, her replies, Chat's content | A later chat design; the shell only uses §4.7 |
+
+The component gallery moves to a development-only route, `/dev`, reachable
+from settings in development builds.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 Routes
+
+| Route | Screen | Presentation |
+|---|---|---|
+| `/` | Redirects to `/room/today` | — |
+| `/room/[roomId]` | A room's root page | Base (when the room is in the dock) or pushed |
+| `/room/[roomId]/[page]` | A sub-page; `?…` carries its params | Pushed |
+| `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet (native stack sheet presentation) |
+| `/chat` | The Chat room | Base (dock) |
+| `/profile`, `/settings` | Platform screens | Pushed |
+| `/dev` | Component gallery and sample rooms | Pushed; development builds only |
+
+The floating dialog is not a route: it overlays whatever is on top and closes
+before any navigation.
+
+**Params** are flat: string, number or boolean values, each at most 200
+characters. They are meant for ids, never for user content, because they
+appear in web URLs and deep links.
+
+### 4.2 Shell configuration
+
+```ts
+type Text = { key: string } | { text: string }   // translation key (official rooms) or her own words
+
+interface RoomEntry {
+  id: string                    // 'today', 'her', later her rooms' ids
+  kind: 'her' | 'service' | 'app'
+  title?: Text                  // shown in the root page's header row
+  figure?: FigurePosition       // default: { edge: 'end', at: 0.6 }
+}
+
+interface FigurePosition {
+  edge: 'start' | 'end'         // follows the reading direction
+  at: number                    // 0..1 along the band between the header row and the dock
+  pinnedBy?: 'user'             // set by arrange mode; she may not change a pinned position
+}
+
+interface DockConfig {
+  slots: DockSlot[]             // her slots, at most 4; Chat is added by the shell as the last entry
+}
+
+interface DockSlot {
+  room: string                  // a RoomEntry id
+  icon: IconName                // from the bundled icon set
+  label: Text                   // accessibility label and long-press tooltip
+  pinnedBy?: 'user'
+}
+```
+
+MVP configuration: rooms `today` (service) and `her` (her room); dock
+`today`, `her`, then Chat.
+
+### 4.3 Script API
+
+The navigation part of the `room` API available to room scripts:
+
+```ts
+interface RoomNavigation {
+  push(page: string, params?: Params): void    // open a sub-page of this room
+  sheet(page: string, params?: Params): void   // open a page of this room as a sheet
+  back(): void                                 // close the page instance this handler belongs to
+  go(room: string, target?: { page?: string } & Params): void   // jump to another room's page
+}
+type Params = Record<string, string | number | boolean>
+```
+
+Inside a `<page>`, templates read the page instance's params as `params`
+(e.g. `params.id`). A handler inside a page calls script functions with the
+values it needs (`@click="open(params.id)"`); scripts have no global
+"current page".
+
+All four calls are **requests**: the shell decides (§5.2), and nothing about
+the stack changes synchronously.
+
+### 4.4 Pages in templates and the protocol extension
+
+**Template.** A room's template either has no `<page>` elements (the whole
+template is one page named `main`) or has only `<page name="…">` elements at
+its top level; the first is the root page. Page names are unique in a room.
+
+```html
+<page name="list">   …expenses…            </page>
+<page name="detail"> …one expense: params.id… </page>
+<page name="add">    …form…                </page>
+```
+
+**Page instances.** The shell names each open page instance (`p1`, `p2`, …,
+unique within the room's connection). The logic layer expands each open
+instance separately, with its params, and prefixes its node ids with the
+instance id: `p2/total`, `p2/row#42` (the same scheme as blueprint
+instances). Pages that are not open are not expanded.
+
+**Messages added to protocol v0:**
+
+```ts
+/** render → logic: the full list of this room's open page instances, sent whenever it changes */
+| { type: 'pages'; open: { instance: string; page: string; params: Params }[] }
+
+/** logic → render: a script asked to navigate; the shell decides */
+| { type: 'navigate'; from: string /* instance */; action: 'push' | 'sheet' | 'back' | 'go';
+    page?: string; room?: string; params?: Params }
+```
+
+- `snapshot` replaces `root` with `roots: Record<string /* instance */, NodeId>`;
+  `patch` carries `roots` when any instance's root changes. A snapshot covers
+  every open instance.
+- **Opening.** After `open()`, the render side's first message is `pages`,
+  listing the instances actually opening (only a detail page, when a jump or
+  a deep link lands on it). The logic layer sends nothing before it, and
+  answers it with the room's first `snapshot`, covering those instances.
+- **Afterwards**, `pages` is still the whole list, not a change, so it is
+  safe to resend. The logic layer answers each later `pages` with one patch
+  that adds the new instances' nodes and removes the closed ones'. A
+  `resync` is answered with a snapshot of the instances in the latest
+  `pages`.
+- Ordering and asynchrony are as in renderer §4.3. A `navigate` message only
+  asks; the stack changes when the shell acts, after which it sends `pages`.
+  Requests get no reply: a refused request is not reported back to the
+  script (§5.2).
+- `useState` is per room, shared by all its page instances.
+
+These additions are coordinated with the isolated-engine work, which revises
+protocol v0 (plan_roadmap). The renderer's adapter remains the one place
+protocol changes land.
+
+### 4.5 `me` and the figure
+
+Tapping a rendered `me` node, in any room, opens the floating dialog. This is
+platform behavior: `me` gains no event a script can handle, and her scripts
+cannot open or block the dialog.
+
+### 4.6 Insets given to a room page
+
+`RoomView` gains `insets: { top: number; bottom: number }`, applied as
+padding inside the page's scrolling area (and above a root canvas), so
+content can scroll under the chrome but never ends under it:
+
+- `top` = the top safe area + the header row.
+- `bottom` = the bottom safe area + the dock's height and its gap above the
+  safe area (base pages), or the bottom safe area + `space.l` (other pages).
+
+The room's background fills the whole window, behind the status bar and the
+dock.
+
+### 4.7 Conversation interface used by the dialog
+
+```ts
+interface Conversation {
+  messages: Message[]            // oldest first; the dialog reads the latest
+  loadEarlier(): Promise<void>
+  send(text: string, context: { room: string; page: string }): void
+}
+interface Message { id: string; from: 'user' | 'her'; text: string; at: Date }
+```
+
+The dialog and Chat show the **same** conversation. `context` tells her what
+the user was looking at. Until the chat design exists, an in-memory interim
+store holds messages for the session, and she answers with a fixed
+placeholder line.
+
+## 5. Runtime / Lifecycle Semantics
+
+### 5.1 Launch, resume and deep links
+
+- **Cold start** opens `/room/today` as the base.
+- **Resume** from the background keeps everything where it was (the OS keeps
+  the app's state; nothing is restored by us).
+- **Deep link** (a notification, a web URL) on cold start: Today becomes the
+  base and the target is pushed above it, so back leads to Today.
+- **Deep link while the app is running or in the background:** the dialog
+  and any sheet close, and the target is pushed on the current stack, so
+  back returns to where the user was (e.g. Chat, if they left the app
+  there). If the same page with the same params is already on top, nothing
+  is pushed.
+- A link to an unknown room or page opens Today (cold start) or changes
+  nothing (running), and is reported.
+
+### 5.2 The stack
+
+| Action | From | Effect |
+|---|---|---|
+| Tap a dock entry | The base on top | Replace the base with that room's root page (cross-fade, `motion.quick`). Tapping the current entry scrolls its page to the top |
+| `push(page)` | A page instance on top | Push `page` of the same room (platform slide) |
+| `sheet(page)` | A page instance on top, no sheet open | Present `page` as a sheet over the top page. One sheet at a time |
+| `go(room, …)` | A page instance on top | Push the target room's page (root page if none). Always a push, even to a dock room, so back returns exactly where the user was |
+| `back()` | The calling instance on top | Pop it (or close the sheet) |
+| Back button, edge swipe, Android back | Any | Pop the top entry; close the sheet or the dialog first if open. With Today as base and nothing above, Android back leaves the app; with another base, it switches the base to Today |
+| Profile button | A base or root page | Push `/profile` (settings is pushed from there) |
+
+The shell refuses a request and changes nothing when: the target page or
+room does not exist; the request comes from an instance that is not on top
+(a room may navigate only from what the user is looking at); the room's
+visit would exceed 4 pages; the global stack would exceed 12 entries; a
+sheet would push or open a second sheet; params are not flat or too long.
+Requests arriving while a transition runs are handled in order after it.
+
+**Depth.** A **visit** is a run of consecutive stack entries of the same
+room, counted from the bottom; its root page (when present) counts as one,
+each pushed page as one, and a sheet does not count. `go` always starts a
+new visit, even to a room already lower on the stack. So Today's root plus
+three pushes is the limit, and a fourth push is refused.
+
+**Refusals are diagnostics, not answers.** The script is not told; its
+request simply has no effect. The shell reports each refusal as a `problem`
+(`nav_refused`, with the reason and the request) through the same reporting
+path as the renderer's own problems (`RoomView`'s `onProblem`), which feeds
+the platform's problem log for her (building system §12).
+
+### 5.3 Room lifetime
+
+- A room opens in the logic layer when its first page instance appears and
+  closes when its last one leaves the stack — **except dock rooms, which stay
+  open for the app session**, so switching between dock entries never resets
+  them.
+- A base page's scroll position is remembered per dock room for the session.
+- Nothing that must keep running depends on a room being open: timers store
+  their end time and schedule a notification, daily work uses recurring
+  tasks, and business events are stored and delivered later (building system
+  §9). Keeping a room open only preserves what is on screen.
+
+### 5.4 The dock
+
+- A pill floating above the bottom safe area with a gap of `space.m`,
+  horizontally inset `space.m` within the content column, height 64.
+- Up to 5 entries: her slots in her order, then Chat at the end. Entries
+  follow the reading direction (Chat is at the end in right-to-left too).
+- **Icons only** on screen; each entry's label is its accessibility label and
+  appears as a tooltip on long-press. Icons are 24 within a 48 touch target.
+  Each entry has the tab role, and the active one is announced as selected.
+- The active entry rises into a raised circle (`shadow.m`) and its icon uses
+  `accent-highlight`; inactive icons use `ink-muted`. Changing entries
+  animates the circle with the `motion.base` spring.
+- **Material:** a background blur under a `chrome-dock` tint layer and
+  `shadow.m`. Where blur is unavailable or reduce-transparency is on, the
+  tint is drawn at `chrome-dock-solid` opacity instead.
+- The dock is visible only while a base page is on top; it slides away
+  (`motion.base`) when anything is pushed, and the room's bottom inset
+  changes with it.
+- A slot whose room does not exist is omitted and reported.
+
+### 5.5 Page chrome
+
+- **No fixed top bar.** The status bar is transparent; its icons follow the
+  room background's lightness.
+- **Header row** (height 56 below the top safe area), part of the page's
+  scrolling content:
+  - root pages: the room's `title` at the start in the `title` text role,
+    the profile button (the user's avatar, 36 in a 44 touch target) at the
+    end on base pages;
+  - sub-pages: space for the back button, then the page's title if it
+    declares one (`<page name title="…">`).
+- **Back button** on sub-pages: a 40 circle in a 44 touch target, top start,
+  in `chrome-button` material. It **floats and stays** while the page
+  scrolls, so the way back is always visible.
+- A long title wraps; the header row grows with it (visual system §4.2).
+- Sheets use the platform sheet with a grabber and no header row; their top
+  inset is `space.l`.
+
+### 5.6 Her peeking figure
+
+- Shown on every page of every room except her room (where `me` stands in
+  the scene) and Chat. Hidden while a sheet, the dialog or the keyboard is up.
+- Placed per room by `FigurePosition`: against the start or end edge of the
+  window (outside the content column when the window is wider), at `at`
+  along the band between the header row and the dock (or the bottom inset).
+  All pages of a room share the position.
+- About 40 of her shows (a head and a shoulder); her touch area is that
+  visible part, at least 44 × 64. Taps elsewhere go to the page.
+- **She ducks while the page scrolls:** she slides back to a sliver
+  (`motion.gentle`) and peeks out again once scrolling stops, so she never
+  sits on content the user is moving. While ducked she takes no touches;
+  taps on the sliver's area go to the page.
+- She chooses each room's position (a small change in building system §14
+  terms). A position pinned by the user may not be changed by her. The
+  checker rejects a position whose box overlaps a control at the top of the
+  page at the narrowest column and the largest text size; at run time the
+  renderer reports such an overlap as a `problem`.
+- Placeholder art until the art direction; `me`'s `mood` will drive it.
+
+### 5.7 The floating dialog
+
+- Opens over the current page when her figure or any `me` node is tapped.
+- **Scrim:** the whole window under a `chrome-scrim` dark layer (dark gray,
+  semi-transparent), so the room recedes but stays visible.
+- **Layout**, bottom up: the input row (text input, microphone, an "open
+  Chat" button), and above it the recent history in a scrolling column
+  beside her standing figure (size `l`, at the end edge).
+- **History:** the latest messages of the shared conversation, newest at the
+  bottom; the column is at most 60% of the window height and its top edge
+  fades out (a transparency gradient over its top 20%). Scrolling up shows
+  older messages and loads earlier ones at the top.
+- Message bubbles keep their own component colors (hers: `bubble`; the
+  user's: `action-primary` with `ink-on-accent`), so readability does not
+  depend on the room underneath.
+- The input is not focused on open, so the history is visible first.
+- **Close:** tap the scrim above the history, swipe down, or back.
+- **"Open Chat"** closes the dialog and **pushes** Chat above the current
+  page, at the same point in the conversation; back returns to that page.
+  Chat becomes the base only from the dock.
+- Motion: the scrim fades in (`motion.base`); her figure and the history
+  rise with `pop`. With reduced motion, nothing animates: the dialog, the
+  dock, the figure's ducking and the transitions jump to their end state
+  (visual system §5); only platform-owned transitions follow the platform's
+  own reduced-motion behavior.
+
+### 5.8 Chat
+
+Chat is a platform room at `/chat` and the last dock entry; it is a base when
+opened from the dock and a pushed page when opened from the dialog. It shows the full
+conversation with the same input; later it also hosts groups and friends.
+The peeking figure is not shown there. Its content is the chat design's.
+
+### 5.9 Language, direction and text size
+
+- Dock order, the back button, the header row and the figure's `start`/`end`
+  edge follow the reading direction.
+- Dock icons do not scale with text size; header titles and dialog text do,
+  and the header row and bubbles grow.
+- Room titles and dock labels of official rooms are translation keys; the
+  room titled after her uses her display name. SPEC §3 lets the user call
+  her anything; this doc settles that the name shown in copy is stored per
+  user, and a placeholder name is used until the meeting flow exists. The
+  codename is never used as her name.
+
+## 6. Invariants
+
+1. From every screen, the way back is visible or a system gesture away, and
+   repeated back actions reach a base page.
+2. The dock appears on base pages and nowhere else.
+3. The shell alone changes the stack; scripts only request (§4.3).
+4. All page instances of a room share one script instance and its state.
+5. Dock rooms stay open for the app session.
+6. Her figure or a `me` node is on every room page except Chat, and tapping
+   either opens the dialog.
+7. Scrolled to its end, no room content lies under the dock or the bottom
+   safe area.
+8. Chrome text and icons meet the visual system's contrast rules over any
+   room background (§7).
+9. Cold start shows Today; a deep link on cold start has Today beneath it.
+10. The dock holds at most 4 slots of hers plus Chat, and every entry shown
+    points to an existing room.
+
+## 7. Failure Modes and Validation
+
+| Failure | Behavior |
+|---|---|
+| Navigation request to a missing page or room, from an instance not on top, over a limit, or with bad params | No effect; reported as `nav_refused` to the problem log, not to the script (§5.2) |
+| A room fails to open (unknown room, broken description) | Its page shows the room background with a platform message and the way back; the problem is reported |
+| A dock slot points to a missing room | The slot is omitted and reported |
+| Deep link to a missing target | Today opens; reported |
+| Figure overlaps a control | Rejected by the checker; reported at run time |
+| Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
+
+**Automated tests** (`app/src/shell/__tests__/`):
+
+- the stack rules of §5.2 as a pure model: base replacement, push, sheet,
+  go and back, Android back at Today and at another base, every refusal;
+  the depth limit at its boundary (root + 3 pushes allowed, a fourth
+  refused; a sheet not counted; `go` back into a room starts a new visit);
+- from Today → list → detail, two back actions return to Today with the
+  dock shown;
+- cold start lands on Today; a cold-start deep link has Today beneath it;
+  a deep link while in Chat in the background pushes onto Chat, and back
+  returns to Chat;
+- the first `pages` of a room opened on a detail page lists only that
+  instance and is answered by a snapshot; later `pages` by patches; a
+  refused request reaches the problem log and nothing else;
+- from a detail page, dialog → "Open Chat" pushes Chat; back returns to the
+  detail page;
+- switching dock entries keeps a dock room's state; a pushed non-dock room
+  closes when popped;
+- the logic layer expands only open instances, prefixes ids, answers `pages`
+  with one patch, and sends `navigate` without changing anything itself;
+- the dock is shown on base pages only; insets change with it;
+- the figure is absent in her room and Chat and hidden while the dialog,
+  a sheet or the keyboard is up; tapping her or a `me` node opens the dialog;
+  back closes the dialog before popping;
+- right-to-left mirrors the dock order, the back button and the figure edge;
+- chrome contrast: dock icons over the dock material composited on pure
+  black and pure white, in both the blurred and solid forms, reach 3:1;
+  the profile and back buttons likewise.
+
+**Checked in the browser and on a phone:** transitions and the edge swipe,
+the dock's material over her room, the dialog's fade, ducking while
+scrolling, text size ×2 and the pseudo-locale.
+
+**Changes to other docs** (made when this design is implemented):
+- Building system §3: no top bar; Chat is a fixed last dock entry and her
+  slots are at most 4; the way to talk to her is her figure and the dialog;
+  `tabs` is deferred.
+- SPEC §6: the load-bearing walls name her figure and the dialog instead of
+  an input box.
+- Renderer: `page` in templates, page instances and the messages of §4.4,
+  `insets`, `me` opening the dialog.
+- Visual system: `chrome-scrim`, `chrome-dock`, `chrome-dock-solid` and
+  `chrome-button` tokens, and the icon set.
+
+## 8. Deferred Scope
+
+- The house map and global search; the house's areas.
+- `tabs` within a page.
+- Arrange mode: dragging dock entries and her figure, pinning UI.
+- Her changing the dock and figure positions by structural patch, the limits
+  on dock changes, and the notice and diary entry for each.
+- Persisting the room registry, dock and figure positions.
+- Chat's content, groups and friends; her replies.
+- Wide screens: the dock as a side rail, the dialog beside the room.
+- Phone landscape.
+
+## 9. Changelog
+
+Full history: [Navigation Shell Changelog](../changelog/design_navigation.md).
