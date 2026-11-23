@@ -56,8 +56,10 @@ export function RoomView({ room, kind, logic, onProblem, scroll = true }: RoomVi
     session.setOnProblem(onProblem);
   }, [session, onProblem]);
 
+  // Reopen only when the room itself changes, not when a parent passes an equal ref.
+  const roomId = room.id;
   useEffect(() => {
-    const conn = logic.open(room);
+    const conn = logic.open({ id: roomId });
     const { channel, disconnect } = connectStore(conn, store, session.report);
     session.setChannel(channel);
     return () => {
@@ -65,7 +67,7 @@ export function RoomView({ room, kind, logic, onProblem, scroll = true }: RoomVi
       conn.close();
       session.setChannel(null);
     };
-  }, [logic, room, store, session]);
+  }, [logic, roomId, store, session]);
 
   const ctx = useMemo<RoomContextValue>(
     () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.proxy }),

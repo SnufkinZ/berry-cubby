@@ -8,7 +8,7 @@
  * defined here. Per render message: run the handler (or write the model),
  * run changed watchers until quiet (depth-limited), then send one patch.
  */
-import { computed as vueComputed, effectScope, ReactiveEffect, isRef, ref, unref, type EffectScope, type Ref } from '@vue/reactivity';
+import { computed as vueComputed, effectScope, ReactiveEffect, isRef, ref, toRaw, unref, type EffectScope, type Ref } from '@vue/reactivity';
 
 import type {
   Json,
@@ -60,6 +60,19 @@ function traverse(v: unknown, seen = new Set<unknown>()): unknown {
   return v;
 }
 
+/** A deep copy of plain state (arrays, objects, dates), without reactive proxies. */
+function cloneRaw(v: unknown): unknown {
+  v = toRaw(v);
+  if (Array.isArray(v)) return v.map(cloneRaw);
+  if (v instanceof Date) return new Date(v.getTime());
+  if (v && typeof v === 'object') {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) o[k] = cloneRaw(x);
+    return o;
+  }
+  return v;
+}
+
 function sameNode(a: RenderNode, b: RenderNode): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -79,6 +92,8 @@ class RoomInstance implements LogicConnection {
   private renderDirty = true;
   private bindings: Record<string, unknown> = {};
   private last: Expansion | null = null;
+  /** The latest input sequence handled per field; snapshots carry it. */
+  private handledInputs: Record<NodeId, number> = {};
   private room: CompiledRoom | undefined;
 
   constructor(room: CompiledRoom | undefined, ref: RoomRef, props: Record<string, Json>) {
@@ -194,7 +209,16 @@ class RoomInstance implements LogicConnection {
     const x = this.render() ?? this.last;
     if (!x) return;
     this.last = x;
-    this.emit({ type: 'snapshot', protocol: 0, rev: this.rev, root: x.root, nodes: [...x.nodes.values()] });
+    const acks: Record<NodeId, number> = {};
+    for (const [id, seq] of Object.entries(this.handledInputs)) if (x.nodes.has(id)) acks[id] = seq;
+    this.emit({
+      type: 'snapshot',
+      protocol: 0,
+      rev: this.rev,
+      root: x.root,
+      nodes: [...x.nodes.values()],
+      ...(Object.keys(acks).length ? { acks } : {}),
+    });
   }
 
   private drain() {
@@ -205,28 +229,55 @@ class RoomInstance implements LogicConnection {
         this.snapshot();
         continue;
       }
+      // One message is all or nothing: if its handler or a watcher fails, state
+      // goes back to how it was before the message, and the screen keeps the
+      // last good description.
+      const checkpoint = this.checkpoint();
       const acks: Record<NodeId, number> = {};
-      this.handle(msg, acks);
-      this.flushWatchers();
+      const ok = this.handle(msg, acks) && this.flushWatchers();
+      if (!ok) this.restore(checkpoint);
       this.patch(acks);
     }
     this.draining = false;
   }
 
-  private handle(msg: Exclude<RenderMessage, { type: 'resync' }>, acks: Record<NodeId, number>) {
+  private checkpoint(): Map<string, unknown> {
+    return new Map([...this.state].map(([name, r]) => [name, cloneRaw(r.value)]));
+  }
+
+  private restore(checkpoint: Map<string, unknown>) {
+    for (const [name, v] of checkpoint) this.state.get(name)!.value = v;
+    // Re-baseline watchers without calling them: the message never happened.
+    for (const w of this.watchers) {
+      w.dirty = false;
+      try {
+        w.old = w.runner();
+      } catch {
+        // already reported
+      }
+    }
+  }
+
+  /** Returns false if the handler failed. */
+  private handle(msg: Exclude<RenderMessage, { type: 'resync' }>, acks: Record<NodeId, number>): boolean {
     const h = this.last?.handlers.get(msg.node);
-    if (msg.type === 'input') acks[msg.node] = msg.seq;
-    if (!h) return; // the node no longer exists
+    if (msg.type === 'input') {
+      acks[msg.node] = msg.seq;
+      this.handledInputs[msg.node] = msg.seq;
+    }
+    if (!h) return true; // the node no longer exists
     try {
       if (msg.type === 'input') {
         if (h.model) this.assign(h.model, msg.value, h.locals);
         if (h.on.input) this.call(h.on.input, msg.value, h.locals);
-        return;
+        return true;
       }
       const handler = h.on[msg.event];
       if (handler) this.call(handler, msg.value, h.locals);
+      return true;
     } catch (e) {
       this.problem({ node: msg.node, code: 'handler_failed', detail: (e as Error).message });
+      return false;
     }
   }
 
@@ -255,26 +306,28 @@ class RoomInstance implements LogicConnection {
     }
   }
 
-  private flushWatchers() {
+  /** Returns false if a watcher failed (reading its source or in its callback) or the chain ran away. */
+  private flushWatchers(): boolean {
     for (let depth = 0; ; depth++) {
       const dirty = this.watchers.filter((w) => w.dirty);
-      if (!dirty.length) return;
+      if (!dirty.length) return true;
       if (depth >= WATCH_DEPTH_LIMIT) {
         for (const w of dirty) w.dirty = false;
         this.problem({ code: 'watch_depth', detail: `watchers kept changing state after ${WATCH_DEPTH_LIMIT} rounds` });
-        return;
+        return false;
       }
       for (const w of dirty) {
         w.dirty = false;
-        const v = w.runner();
-        if (w.deep || !Object.is(v, w.old)) {
-          const old = w.old;
-          w.old = v;
-          try {
+        try {
+          const v = w.runner();
+          if (w.deep || !Object.is(v, w.old)) {
+            const old = w.old;
+            w.old = v;
             w.cb(unref(v), unref(old));
-          } catch (e) {
-            this.problem({ code: 'watch_failed', detail: (e as Error).message });
           }
+        } catch (e) {
+          this.problem({ code: 'watch_failed', detail: (e as Error).message });
+          return false;
         }
       }
     }

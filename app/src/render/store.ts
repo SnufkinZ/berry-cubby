@@ -72,7 +72,7 @@ export class NodeStore {
     if (rootChanged) for (const l of [...this.rootListeners]) l();
   }
 
-  applySnapshot(m: { rev: number; root: NodeId; nodes: RenderNode[] }): ApplyResult {
+  applySnapshot(m: { rev: number; root: NodeId; nodes: RenderNode[]; acks?: Record<NodeId, number> }): ApplyResult {
     const dup = duplicates(m.nodes);
     if (dup) return { ok: false, reason: `duplicate id "${dup}"` };
     const next = new Map(m.nodes.map((n) => [n.id, n]));
@@ -84,6 +84,7 @@ export class NodeStore {
     this.root = m.root;
     this.rev = m.rev;
     for (const id of [...this.inputs.keys()]) if (!next.has(id)) this.inputs.delete(id);
+    this.applyAcks(m.acks, touched);
     this.notify(touched, rootChanged);
     return { ok: true };
   }
@@ -104,7 +105,14 @@ export class NodeStore {
     this.root = root;
     this.rev = m.rev;
     const touched = new Set<NodeId>([...m.remove, ...m.upsert.map((n) => n.id)]);
-    for (const [id, seq] of Object.entries(m.acks ?? {})) {
+    this.applyAcks(m.acks, touched);
+    for (const id of m.remove) this.inputs.delete(id);
+    this.notify(touched, rootChanged);
+    return { ok: true };
+  }
+
+  private applyAcks(acks: Record<NodeId, number> | undefined, touched: Set<NodeId>) {
+    for (const [id, seq] of Object.entries(acks ?? {})) {
       const s = this.inputs.get(id);
       if (s && seq > s.acked) {
         s.acked = seq;
@@ -112,9 +120,6 @@ export class NodeStore {
         touched.add(id);
       }
     }
-    for (const id of m.remove) this.inputs.delete(id);
-    this.notify(touched, rootChanged);
-    return { ok: true };
   }
 
   /** Records text the user typed (shown at once) and the sequence number it was sent with. */

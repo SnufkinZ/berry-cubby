@@ -1,8 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { useState } from 'react';
+import { Pressable, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
+import { createInterimLogicLayer, type CompiledRoom } from '../../logic/interim';
 import type { LogicConnection, LogicLayer, LogicMessage, RenderMessage, RenderNode } from '../../protocol';
+import { compileRoom } from '../../template/compile';
 import { cellBox } from '../layout/Canvas';
 import { columnWidth, CONTENT_MIN_WIDTH } from '../layout/RoomFrame';
 import { renderCounts } from '../registry';
@@ -241,5 +245,67 @@ describe('canvas geometry (design_renderer §5.3)', () => {
     expect(findBox().height).toBeUndefined();
     await act(async () => i18n.setDevOverrides({ forceRtl: true }));
     expect(findBox()).toMatchObject({ left: 480 - 60 - 120 });
+  });
+});
+
+describe('review regressions', () => {
+  it('does not reopen the room when a parent re-renders with an equal room ref', async () => {
+    const f = fakeLogic();
+    const open = jest.spyOn(f.layer, 'open');
+    function Parent() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <Pressable role="button" onPress={() => setN(n + 1)}>
+            <Text>{`parent ${n}`}</Text>
+          </Pressable>
+          <RoomView room={{ id: 'test' }} kind="app" logic={f.layer} scroll={false} />
+        </>
+      );
+    }
+    await render(<Parent />);
+    await fireEvent.press(screen.getByText('parent 0'));
+    expect(screen.getByText('parent 1')).toBeTruthy();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps no stale draft after a resync: the snapshot carries input acknowledgements', async () => {
+    const c = compileRoom(
+      `<template><stack><input id="in" label="Item" v-model="draft" /><button id="clear" @click="clear">Clear</button></stack></template>
+       <script setup>const draft = useState('draft', '')
+function clear() { draft.value = '' }</script>`,
+      'r',
+    );
+    const setup = new Function('__api', '__props', `const { useState, computed, watch, t, fmt } = __api;\n${c.setupBody}\nreturn { ${c.bindings.join(', ')} };`);
+    const inner = createInterimLogicLayer({ r: { id: 'r', tree: c.tree, setup: setup as CompiledRoom['setup'] } });
+    // Corrupts the first patch (the one carrying the input's acknowledgement).
+    const lossy: LogicLayer = {
+      open(ref) {
+        const conn = inner.open(ref);
+        let corrupted = false;
+        return {
+          ...conn,
+          send: (m) => conn.send(m),
+          close: () => conn.close(),
+          subscribe: (l) =>
+            conn.subscribe((m) => {
+              if (m.type === 'patch' && !corrupted) {
+                corrupted = true;
+                l({ ...m, rev: m.rev + 10 });
+              } else l(m);
+            }),
+        };
+      },
+    };
+    const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+    await render(<RoomView room={{ id: 'r' }} kind="app" logic={lossy} scroll={false} />);
+    await fireEvent.layout(screen.getByTestId('room-frame'), { width: 390, height: 800 });
+    await settle();
+    await fireEvent.changeText(screen.getByLabelText('Item'), 'milk');
+    await settle();
+    await settle();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear' }));
+    await settle();
+    expect(screen.getByLabelText('Item').props.value).toBe('');
   });
 });

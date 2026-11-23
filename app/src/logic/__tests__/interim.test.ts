@@ -166,6 +166,53 @@ describe('interim logic layer (design_renderer §5.5)', () => {
   });
 });
 
+describe('failures are all or nothing (design_renderer §5.5)', () => {
+  it('rolls back state changed before a handler throws, and sends no half-done result', async () => {
+    const { conn, messages } = open(
+      makeRoom(
+        `<stack><text id="n">{{ s.count }} / {{ s.items.length }}</text><button id="bad" @click="bad">x</button></stack>`,
+        `const s = useState('s', { count: 0, items: [] })\nfunction bad() { s.value.count++; s.value.items.push('x'); throw new Error('half done') }`,
+      ),
+    );
+    await settle();
+    const before = byId(messages[0], 'n')!.text;
+    conn.send({ type: 'event', node: 'bad', event: 'click' });
+    await settle();
+    expect(messages.filter((m) => m.type === 'patch')).toEqual([]);
+    expect(messages.some((m) => m.type === 'problem' && m.problem.code === 'handler_failed')).toBe(true);
+    conn.send({ type: 'resync' });
+    await settle();
+    const snap = messages.filter((m) => m.type === 'snapshot').at(-1)!;
+    expect(byId(snap, 'n')!.text).toEqual(before);
+    expect(before).toEqual([{ kind: 'number', value: 0 }, ' / ', { kind: 'number', value: 0 }]);
+  });
+
+  it('keeps answering after a watcher fails while reading its source', async () => {
+    const { conn, messages } = open(
+      makeRoom(
+        `<stack><text id="n">{{ n }}</text><button id="inc" @click="inc">+</button><button id="arm" @click="arm">arm</button></stack>`,
+        `const n = useState('n', 0)\nconst armed = useState('armed', false)\nwatch(() => { if (armed.value) throw new Error('bad source'); return armed.value }, () => {})\nfunction inc() { n.value++ }\nfunction arm() { armed.value = true }`,
+      ),
+    );
+    await settle();
+    conn.send({ type: 'event', node: 'arm', event: 'click' });
+    conn.send({ type: 'event', node: 'inc', event: 'click' });
+    await settle();
+    expect(messages.some((m) => m.type === 'problem' && m.problem.code === 'watch_failed')).toBe(true);
+    const patch = messages.find((m) => m.type === 'patch')!;
+    expect(byId(patch, 'n')!.text).toEqual([{ kind: 'number', value: 1 }]);
+  });
+
+  it('carries handled input sequences in a snapshot', async () => {
+    const { conn, messages } = open(makeRoom(`<input id="in" label="Name" v-model="name" />`, `const name = useState('name', '')`));
+    await settle();
+    conn.send({ type: 'input', node: 'in', value: 'milk', seq: 4 });
+    conn.send({ type: 'resync' });
+    await settle();
+    expect(messages.filter((m) => m.type === 'snapshot').at(-1)).toMatchObject({ acks: { in: 4 } });
+  });
+});
+
 describe('evaluator', () => {
   const env = { locals: {}, bindings: { o: { a: 1 } }, helpers: {} };
   it('rejects unknown names and prototype access', () => {

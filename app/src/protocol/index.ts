@@ -40,7 +40,15 @@ export interface RenderNode {
 
 /** logic → render */
 export type LogicMessage =
-  | { type: 'snapshot'; protocol: 0; rev: number; root: NodeId; nodes: RenderNode[] }
+  | {
+      type: 'snapshot';
+      protocol: 0;
+      rev: number;
+      root: NodeId;
+      nodes: RenderNode[];
+      /** The latest input sequence handled per field, so unacknowledged text survives a resync. */
+      acks?: Record<NodeId, number>;
+    }
   | {
       type: 'patch';
       rev: number;
