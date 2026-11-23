@@ -9,7 +9,7 @@ docs/
 |-- SPEC.md                  # the product: character, relationship, memory, safety, business, first milestone
 |-- PRINCIPLES.md            # design principles: decoupling + "mechanism ours, content hers"
 |-- design_building_system.md # how she builds UI and mini-apps: templates, runtime, data, quality (L2, no code yet)
-|-- design_isolated_engine.md # room script engine: QuickJS runtimes, turns, rebuild, provisional limits
+|-- design_isolated_engine.md # room script engine: QuickJS runtimes, turns and rebuild; iOS acceptance and device limits pending
 |-- WORKFLOW.md             # the human-AI collaboration contract
 |-- design_doc_sync.md      # how docs and code are kept in agreement (the 4 tiers)
 |-- ui/                     # design docs for the app's UI layer (visual system, i18n)

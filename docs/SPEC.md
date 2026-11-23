@@ -252,7 +252,7 @@ She acts silly and forgets things, but she can go back to the chat log and notes
 
 | Space | Rule |
 |---|---|
-| **Load-bearing walls** | Fixed: the input box for talking to her, herself, the way back to the main space, global search, and a few other frames. |
+| **Load-bearing walls** | Fixed: her figure and the floating dialog for talking to her, the way back to the main space, global search, and a few other frames. |
 | **Her room** | **The only space entirely free for her**, her self-expression. How it's arranged indirectly reflects her inner state: what she's into lately, her mood, how close she is to you. Layer 4 is invisible, but you can read it in her room. |
 | **Service spaces** | Home, schedule, tasks, goals, etc. She must **seriously support the user**, adapting to the user's needs and caring whether it's comfortable to look at. She can leave a few traces (a sticky note, herself standing in a corner) to keep the feeling that "she's looking after this for me". |
 

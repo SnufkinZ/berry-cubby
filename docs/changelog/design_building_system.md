@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.7.1
+
+- Align the navigation framework with the shell: four configurable room slots plus Chat, a floating dialog opened from her figure, and page-level headers. Page-local tabs remain deferred.
+
 ## 0.7.0
 
 - §5: canvas cells are square (rows no longer a fixed 8pt), so a canvas keeps

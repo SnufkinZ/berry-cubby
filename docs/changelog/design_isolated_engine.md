@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.3
+
+- Record Android emulator and Chrome acceptance. The iOS adapter still needs a build and acceptance run. Final budgets await physical-device measurements.
+
 ## 0.1.2
 
 - Specify shared protocol tree validation, same-connection Retry and the test-only parity reference. Document UTC calendar getters and the local-date requirement for the future time socket.

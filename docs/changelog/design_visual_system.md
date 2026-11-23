@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.1
+
+- Define overlay, dock and floating-button materials and the icon set used by navigation chrome.
+
 ## 0.3.0
 
 - `input` gains `onSubmit` (the keyboard's submit key), used by the renderer's `submit` event.

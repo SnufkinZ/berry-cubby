@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.2
+
+- The shell mounts page instances on shared room sessions. Page views accept shell insets, headers, scroll activity and a scroll-to-top request when the selected dock entry is tapped again. Official and sample rooms use the same compiler.
+
 ## 0.3.1
 
 - Share pure tree transitions with the engine host while keeping input drafts and subscriptions in the renderer. Room sessions forward Retry and the guest runs compiled room packages.

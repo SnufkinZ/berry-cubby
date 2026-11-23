@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.1
+> **Version:** 0.3.2
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -257,9 +257,14 @@ function RoomView(props: {
 }): JSX.Element
 ```
 
+The shell mounts each open page with `PageView` on its room session. It supplies
+insets and a scrolling header, receives scroll activity for the peeking figure,
+and wires a tappable `me` to the dialog. Tapping the current dock entry changes
+the page's scroll-to-top token while preserving its room connection.
+
 ### 4.6 Bundled room source
 
-Official blueprints and development rooms are single files (`*.room`) with a
+Official rooms (`app/src/rooms/`) and gallery samples (`app/src/dev/rooms/`) are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
 compiled pages, parsed expressions, setup source text and a package hash.

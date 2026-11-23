@@ -1,8 +1,8 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.2
-> **Status:** Approved for implementation
+> **Version:** 0.1.3
+> **Status:** Partially implemented — Android emulator and Chrome verified. The iOS adapter awaits a native build and acceptance run. Resource limits remain provisional pending physical-device measurements.
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
 > **Code:** `app/src/engine/**`, `app/modules/quickjs-engine/**`, `app/public/engine/**`, `app/scripts/build-guest.mjs`, `app/scripts/build-engine-web.py`, `app/scripts/verify-engine-vendor.py`, `app/scripts/engine-test-worker.mjs`, `app/scripts/accept-engine-*`, `app/scripts/with-windows-cmake.js`, `app/scripts/windows-object-paths.cmake`
@@ -497,8 +497,7 @@ kept so they fit without changing the turn model:
 gallery's rooms run through the native engine core; a timeout and a memory
 breach are contained, and taps in another room keep working.
 
-**Interactive acceptance in the component gallery:** the four sample rooms
-and Today run in the engine on Android and web; a deliberately misbehaving
+**Interactive acceptance:** Today runs in the navigation shell. The four sample rooms run in the development gallery on Android and web; a deliberately misbehaving
 development room (buttons for an infinite loop, a memory hog, deep recursion,
 a throw after a navigation call) shows each failure contained, the room
 restored, and its neighbor unaffected.

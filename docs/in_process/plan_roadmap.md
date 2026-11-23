@@ -81,21 +81,16 @@ blueprint sharing; capability DLC.
 
 ### Immediate next steps
 
-1. Navigation shell (dock, rooms) with Expo Router: design doc first; the
-   component gallery moves behind a development-only route.
-2. The "Today" room as the first official blueprint, written as a `.room`
-   file and drawn by the renderer.
-3. Art direction for her room: mockups to choose a look, then the assets
-   (her final figure, furniture, stickers) and the `image`, `shape` and
-   `sticker` components it needs.
-4. The platform `Money` type (design_building_system Appendix A), which
-   replaces the interim `MoneyAmount` in formatting.
-5. In parallel (technical prototype): validate the isolated engine, which
-   replaces the interim logic layer and settles protocol v0.
+1. Product MVP: choose the art direction for her room from mockups, then
+   design the assets and the image, shape and sticker components it needs.
+2. Define the platform Money type (building system Appendix A) for formatting.
+3. Technical prototype, in parallel: measure the engine on a low-end Android
+   phone, then set the resource limits from those data. Build and validate
+   the iOS adapter on an Apple toolchain. Keep external scripts gated.
 
 ### Open questions
 
-**Gate (before enabling her scripts on iOS)**
+**Gates before enabling her scripts**
 - [ ] Before enabling her scripts on any platform: measure the isolated
   engine on physical devices (low-end Android first; iOS once possible) and
   replace the provisional resource limits.
@@ -106,28 +101,16 @@ blueprint sharing; capability DLC.
   data regulations.
 
 **Technical prototype**
-- [ ] Isolated engine (QuickJS chosen, ADR-0002): validate isolation and
-  scheduling (separate thread) on React Native: performance, degree of
-  isolation, precision of resource limits, limiting host API calls.
-- [ ] Runtime semantics details: state ownership, lifecycle, the diff format
-  for render descriptions.
-- [ ] Jointly review the isolated engine and the [navigation shell §4.4](../ui/design_navigation.md#44-pages-in-templates-and-the-protocol-extension)
-  (v0.1.1, approved). The shell owns the stack and page instance IDs. One
-  room runtime shares state across its open pages and expands each with its
-  own params and instance-prefixed node IDs. Navigation 0.1.1 proposes, for
-  the engine side to confirm:
-  - on open, the first `pages` lists the instances actually opening (only a
-    detail page for a jump or deep link) and is answered by the first
-    `snapshot`;
-  - a refused `navigate` is reported to the problem log, never to the script.
+- [x] Verify QuickJS room isolation, timeouts, checkpoint recovery and shared
+  scheduling on the Android emulator and in Chrome. Hardware measurements
+  and iOS acceptance remain open as listed above.
+- [x] Settle the navigation/engine contract. The first page list describes
+  the actual entry and precedes the snapshot. Failed turns discard navigation
+  requests, refused requests go to the problem log, and reconstruction replays
+  the latest page list before publishing a snapshot.
+- [ ] Specify durable state ownership across closes and host-call limits
+  when the persistence and socket designs are introduced.
 
-  Still open, from the validation trial's rebuild-and-restore path:
-  - A turn that fails after its handler called `push`/`sheet`/`go`/`back`:
-    its `navigate` messages must be dropped with its patch, or the page moves
-    while the state rolls back.
-  - After a rebuild, the fresh runtime knows no open pages: the host adapter
-    keeps the latest `pages` and replays it before the new runtime's first
-    snapshot.
 - [ ] Wake-up for durable events: when does the platform briefly wake an
   unopened room to process events?
 
@@ -139,8 +122,8 @@ blueprint sharing; capability DLC.
   drags, or also her small adjustments?
 - [ ] Build budget numbers: per build and per day; maximum self-check rounds
   and retries.
-- [ ] Dock details: number of slots, how often she may adjust it, what the
-  house map looks like.
+- [ ] Dock editing: how often she may rearrange her four slots, and what the
+  future house map looks like.
 - [ ] Grid parameters: are 48 columns and square cells (≈ 8pt on a 390-wide
   phone) right; is a 12-column overview map enough? Validated by the
   renderer's canvas sample (design_renderer §5.3).
@@ -226,3 +209,25 @@ time budget. The stock WebAssembly build's cumulative memory cap failed
 **Next:** The isolated engine design doc, with provisional limits and the
 navigation items above. Physical-device measurement (per-request timestamps,
 frame timing) sets the final limits before her scripts are enabled.
+
+### Navigation shell integrated on main
+**Date:** 2026-11-23
+**Author:** Codex
+**Change:** Commit `9297216` connects Expo Router, Today and her room to the
+room engine. Dock switching, detail pages, sheets, back navigation and the
+floating dialog use the shared room session.
+**Result:** The shell is implemented. The combined app passed 177 tests,
+including routed room interaction. In Chrome the production export loaded
+the QuickJS WebAssembly core, opened a Today task and returned to the list.
+**Next:** Choose the art direction for her room.
+
+### Isolated engine integrated on main
+**Date:** 2026-11-23
+**Author:** Codex
+**Change:** Main includes the protocol baseline `f1527a4` and the QuickJS
+implementation `4564e69`. See the [review acceptance record](../../experiments/quickjs-room/acceptance-0.1.2.json).
+**Result:** Android emulator and Chrome acceptance cover flashcard review,
+resource faults, neighbor isolation and recovery. The iOS adapter is present;
+its native build and acceptance run are pending.
+**Next:** Measure deadline overrun, neighbor wait, frame timing and process
+memory on a low-end Android phone before finalizing the resource limits.

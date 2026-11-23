@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.7.0
+> **Version:** 0.7.1
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
@@ -133,7 +133,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 ### Load-bearing walls
 
 These are provided by the app itself; however the rooms change, their **mechanism** stays fixed:
-- The way to talk to her
+- Her figure opens the floating dialog; Chat is also reachable from the dock.
 - The navigation framework: the dock, the house map, the back gesture, how pages transition (the content is hers to arrange; see "Navigation" below)
 - Global search
 - System settings and the entry to data rights
@@ -146,9 +146,11 @@ She may build many rooms, rooms have sub-pages, and pages jump to each other. Th
 
 | Part | Who decides | Notes |
 |---|---|---|
-| **The dock** (a few fixed entries at the bottom of the screen, like a phone's home-screen dock) | Mechanism ours, she arranges the content | 4 to 5 fixed slots. She decides which rooms go there, the order, icons and names. You can pin an entry. |
+| **The dock** (a few fixed entries at the bottom of the screen, like a phone's home-screen dock) | Mechanism ours, she arranges the content | Up to four slots for her rooms, followed by a fixed Chat entry. The MVP bundles Today and her room. Pinning and rearranging follow the later editing design. |
 | **The house map** (an overview of all rooms) | Mechanism ours, she organizes the groups | Always reachable from a fixed entry. With many rooms she can group them into areas such as "Study" and "Life". The home becomes a house slowly growing new floors. |
 | **The way to talk to her, the back gesture** | Entirely ours | Always present, so you can never get lost. |
+
+A scrolling header row and a floating back button provide page chrome. The [navigation shell](ui/design_navigation.md) owns the global stack and return path.
 
 Dock changes affect muscle memory, so:
 - Change frequency is limited and adjusted to what she knows about you (the same principle as service-space change frequency).
@@ -169,7 +171,7 @@ Transitions between pages can only use the three most common patterns on phones:
 | Pattern | Example | How to go back | How to write it |
 |---|---|---|---|
 | **Push** | Tap an expense to open its details | Back button at top-left or swipe | `room.push('detail', { id })` |
-| **Tabs** | "This month / Stats / Settings" at the top of the budget book | Tap a tab | `<tabs>` in the template |
+| **Tabs** | "This month / Stats / Settings" at the top of the budget book | Tap a tab | Deferred until an official room needs page-local tabs |
 | **Sheet** | An "Add expense" form sliding up from the bottom | Swipe down to close | `room.sheet('add')` |
 
 The look, animation and gestures of transitions come from our navigation framework (React Native has mature navigation libraries); she only decides "from where to where, and which pattern". So the back button and swipe-back feel the same everywhere, and she can't break going back.

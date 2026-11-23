@@ -1,14 +1,11 @@
 # Navigation Shell (Dock, Pages, Her Figure and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her peeking figure and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.1.1
-> **Status:** Approved for implementation
+> **Version:** 0.2.0
+> **Status:** Implemented
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
-
-Once implemented, this doc owns `app/src/app/**` (routes), `app/src/shell/**`
-and `app/src/rooms/**` (bundled official rooms); add them to a `> **Code:**`
-line when they exist.
+> **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/index.ts`
 
 ## 0. Design Intent
 
@@ -93,21 +90,21 @@ What is on screen, back to front:
 |---|---|
 | Routes, root providers, launch redirect | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
 | Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts` |
-| Dock: layout, material, items, active state | `app/src/shell/Dock.tsx` |
-| Page chrome: header row, floating back button, insets | `app/src/shell/PageChrome.tsx` |
-| Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.tsx` |
-| Her peeking figure | `app/src/shell/PeekingFigure.tsx` |
-| Floating dialog | `app/src/shell/FloatingDialog.tsx` |
+| Dock: layout, material, items, active state | `app/src/shell/chrome.tsx` |
+| Page chrome: header row, floating back button, insets | `app/src/shell/chrome.tsx` |
+| Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.ts` |
+| Her peeking figure | `app/src/shell/her.tsx` |
+| Floating dialog | `app/src/shell/her.tsx` |
 | Bundled shell configuration: room registry, dock, figure positions | `app/src/shell/config.ts` |
 | Interim conversation store (§4.7) | `app/src/shell/conversation.ts` |
 | Bundled official rooms (`today`, `her`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand) |
-| Icon set for dock entries | `app/src/design/icons.ts` (visual system) |
+| Icon set for dock entries | `app/src/design/icons.tsx` (visual system) |
 | Page instances in the render description, `page` in templates, navigation messages | Renderer ([design_renderer.md](design_renderer.md)), extended by §4.4 |
 | Chrome tokens (scrim, dock material) | Visual system ([design_visual_system.md](design_visual_system.md)), extended by §5.6 |
 | Room titles, dock labels, her display name in copy | i18n ([design_i18n.md](design_i18n.md)) |
 | Messages, her replies, Chat's content | A later chat design; the shell only uses §4.7 |
 
-The component gallery moves to a development-only route, `/dev`, reachable
+The component gallery uses a development-only route, `/dev`, reachable
 from settings in development builds.
 
 ## 4. Interfaces and Data Shapes
@@ -494,20 +491,14 @@ The peeking figure is not shown there. Its content is the chat design's.
   black and pure white, in both the blurred and solid forms, reach 3:1;
   the profile and back buttons likewise.
 
-**Checked in the browser and on a phone:** transitions and the edge swipe,
+**Manual browser and phone acceptance cases:** transitions and the edge swipe,
 the dock's material over her room, the dialog's fade, ducking while
 scrolling, text size ×2 and the pseudo-locale.
 
-**Changes to other docs** (made when this design is implemented):
-- Building system §3: no top bar; Chat is a fixed last dock entry and her
-  slots are at most 4; the way to talk to her is her figure and the dialog;
-  `tabs` is deferred.
-- SPEC §6: the load-bearing walls name her figure and the dialog instead of
-  an input box.
-- Renderer: `page` in templates, page instances and the messages of §4.4,
-  `insets`, `me` opening the dialog.
-- Visual system: `chrome-scrim`, `chrome-dock`, `chrome-dock-solid` and
-  `chrome-button` tokens, and the icon set.
+The [renderer](design_renderer.md) owns page rendering and scroll callbacks.
+The [visual system](design_visual_system.md) owns chrome materials and icons.
+System navigation and access to her are defined in [the product spec](../SPEC.md)
+and [the building system](../design_building_system.md).
 
 ## 8. Deferred Scope
 
