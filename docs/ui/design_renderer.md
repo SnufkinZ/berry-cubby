@@ -63,7 +63,10 @@ here promises the renderer will need no change.
 - Typing stays immediate however slowly the logic layer answers.
 - List items keep their identity (focus, typed text, motion) when the list
   reorders.
-- A canvas looks the same, in proportion, on every screen width.
+- A canvas's grid keeps the same proportions and cell count on every screen
+  width, so her coordinates mean the same everywhere.
+- Text is never clipped by the layout; the visual system's text rules hold on
+  every container, including the canvas.
 - A bad node degrades locally to a placeholder and is reported; the room keeps
   working.
 - Our official rooms run before the isolated engine exists, through the same
@@ -178,6 +181,7 @@ type LogicMessage =
 type RenderMessage =
   | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
   | { type: 'input'; node: NodeId; value: string; seq: number }
+  | { type: 'resync' }                    // asks for a fresh snapshot; carries no data
 
 interface LogicConnection {
   send(msg: RenderMessage): void
@@ -194,8 +198,15 @@ interface Problem { node?: NodeId; code: string; detail: string }
 
 - Delivery is **asynchronous** in both directions, including in the interim
   layer, so no code may rely on an answer arriving in the same tick.
-- `rev` increases by one per patch. A patch with an unexpected `rev` is a
-  protocol error (§7).
+- Delivery is **ordered** in both directions: the logic layer handles render
+  messages in the order they were sent, and the renderer applies logic
+  messages in the order they were sent.
+- A snapshot sets the current `rev`; each patch carries the next `rev`. A
+  patch with any other `rev` is a protocol error (§7).
+- **Recovery:** on a protocol error the renderer discards the patch, keeps the
+  last good screen, and sends `resync`. The logic layer answers with a
+  snapshot of its current state; patches sent before that snapshot are
+  ignored by the renderer. Unacknowledged input (§5.2) survives a resync.
 
 ### 4.4 Vocabulary
 
@@ -266,13 +277,17 @@ parser.
 
 ### 5.2 Input
 
-- While an `input` is focused, it shows the user's local text. Each change is
-  sent as `input` with an increasing `seq`.
-- The logic layer acknowledges with `acks[node] = seq`. When the latest sent
-  `seq` is acknowledged, the field adopts the logic layer's value, which may
-  differ (for example, trimmed). Unacknowledged values never overwrite local
-  text.
-- When the field is not focused, it shows the logic layer's value.
+- Each change to an `input` is shown at once from local text and sent as
+  `input` with an increasing `seq`.
+- The logic layer acknowledges with `acks[node] = seq` in the patch that
+  reflects it.
+- While any sent `seq` for a field is unacknowledged, the field shows its
+  local text, focused or not. A value from the logic layer never overwrites
+  unacknowledged text.
+- Once the latest sent `seq` is acknowledged, the field shows the logic
+  layer's value, which may differ (for example, trimmed, or cleared by a
+  handler). Because delivery is ordered, typing "milk" and then tapping "Add"
+  is handled as input then tap, and the field adopts the cleared value.
 
 ### 5.3 Layout
 
@@ -290,18 +305,30 @@ at 320.
 **Canvas.**
 - 48 columns span the content column. Cells are square: `cell = column / 48`
   (≈ 6.7 at 320, ≈ 8.1 at 390, 10 at 480).
-- The canvas is `rows` cells tall, or, without `rows`, tall enough for its
-  lowest child.
 - A child occupies `x, y, w, h` cells. `x` counts from the start edge, so a
   canvas mirrors in right-to-left languages, like every other layout.
+- `w` is fixed; `h` is a **minimum** (visual system §4.2). Text does not scale
+  with the canvas: it follows the text roles and the system text size, wraps
+  within `w`, and the child grows downward when it needs more height. Text is
+  cut only where it declares `maxLines`, under the visual system's rules
+  (amounts never). A grown child does not move other children; overlap it
+  causes is the checker's to catch (it renders every room at `fontScaleMax`
+  and in the pseudo-locale, visual system §7).
+- The canvas is tall enough for `rows` cells (if given) and for the rendered
+  bottom of its lowest child, whichever is larger.
 - Children draw in tree order; later ones are on top.
-- Text does not scale with the canvas: it follows the text roles and the
-  system text size. Text that does not fit its cell box is cut at the last
-  whole line with an ellipsis; tapping it shows the full text in an overlay.
-  Text inside an `input` is never cut.
-- A control whose cell box is smaller than 44×44 at the current width keeps
-  its box but gets a touch area extended to 44×44.
+- **Controls get their room from the layout.** The checker requires every
+  control's cell box to be at least 44×44 at the narrowest column (320, so at
+  least 7 cells in each direction). If a control's box is still smaller at
+  run time, the renderer enlarges the box itself to 44×44, growing toward the
+  end and bottom, and reports a `problem`. Touch areas are never extended
+  beyond the box.
 
+**Change to the building system.** Square cells replace "rows of a fixed 8pt"
+in [design_building_system.md](../design_building_system.md) §5, by the
+author's decision: a canvas keeps the same proportions and cell count on
+every width, so her coordinates mean the same thing everywhere. Cell heights
+in points vary with the column (≈ 6.7–10), which the growing `h` absorbs.
 Whether 48 columns and square cells are right is validated with the canvas
 sample (§7) and settles the open question in plan_roadmap.
 
@@ -316,15 +343,23 @@ overlap, quotas) are the checker's.
 
 - Runs only rooms compiled into the app. It has no API that accepts source
   text, a tree from the network, or a module path at runtime.
-- Reactivity is `@vue/reactivity`: `useState` (in memory, per room instance
-  and name), `computed`, `watch`, `defineProps`. Provided helpers: `t` (returns
-  a translation segment) and `fmt.date` (returns a date segment). Numbers
-  interpolated into text become number segments.
-- After each reaction it recomputes the render description, compares it with
-  the last one per node, and sends one patch per microtask batch.
+- It reuses the primitives of `@vue/reactivity` (`ref`, `computed`, `effect`)
+  but not the Vue runtime, so scheduling is defined here, not inherited from
+  Vue. The script API it provides: `useState` (in memory, per room instance
+  and name), `computed`, `watch`. `defineProps` is a compiler macro, handled
+  by `compile-rooms.mjs`, which passes props to `setup`. Provided helpers: `t`
+  (returns a translation segment) and `fmt.date` (returns a date segment).
+  Numbers interpolated into text become number segments.
+- **Scheduling.** Render messages are handled one at a time, in order. For
+  each: run the handler (or write the model); then run the `watch` callbacks
+  whose sources changed, each once, repeating while callbacks cause further
+  changes (with a depth limit that reports a `problem`); then recompute the
+  render description, compare it with the last one per node, and send one
+  patch carrying the acks for that message. Script code never observes a
+  half-applied batch.
 - An `event` calls the node's handler with the given value; an `input` writes
-  the model and is acknowledged in the next patch. Messages for a node that no
-  longer exists are dropped.
+  the model. Messages for a node that no longer exists are dropped. `resync`
+  is answered with a snapshot.
 - An exception in a handler or expression is reported as a `problem`; the
   last good description stays on screen.
 - No resource limits: it only runs our code.
@@ -343,11 +378,13 @@ overlap, quotas) are the checker's.
 6. Formatting and translation of values happen in the render layer, in the
    current language and formatting context.
 7. A canvas has 48 columns of square cells derived from the content column;
-   its proportions are the same at every width.
-8. Every tappable node has a touch area of at least 44×44 at every supported
-   width.
-9. The interim logic layer runs only rooms bundled with the app.
-10. The renderer depends on the logic layer only through `protocol/`; the
+   its cell grid has the same proportions at every width. Rendered heights may
+   exceed `h` where text needs it.
+8. Text on a canvas wraps and grows; it is cut only by its own `maxLines`.
+9. Every tappable node's box is at least 44×44 at every supported width; the
+   touch area equals the box.
+10. The interim logic layer runs only rooms bundled with the app.
+11. The renderer depends on the logic layer only through `protocol/`; the
     logic layer never imports from `render/`.
 
 ## 7. Failure Modes and Validation
@@ -362,7 +399,8 @@ room)
 | A component throws while rendering | Its error boundary replaces that node (and therefore its children) with a placeholder |
 | A container fails | Everything inside it is replaced; siblings are unaffected |
 | Cell box outside 0–48 columns | Clamped into the canvas; `problem` reported |
-| Missing child id, duplicate id, `rev` gap | The patch is rejected and the room asks for a fresh snapshot |
+| Control box smaller than 44×44 | The box is enlarged (§5.3); `problem` reported |
+| Missing child id, duplicate id, unexpected `rev` | The patch is discarded, the last good screen stays, and the renderer sends `resync` (§4.3) |
 
 Layout effects can still reach siblings (a wrapping row grows and moves what
 follows); the guarantee is that the room keeps drawing and stays usable.
@@ -376,12 +414,21 @@ interaction matters:
 - a patch that changes one value re-renders only that node (render counts);
 - reordering a list keeps each item's input text and focus;
 - with a delayed logic layer, fast typing loses no characters and the cursor
-  does not jump; an acknowledged normalized value is adopted;
+  does not jump; leaving the field before the acknowledgement keeps the typed
+  text; typing then tapping a button that clears the field ends with the
+  cleared value; an acknowledged normalized value is adopted;
+- a patch with an unexpected `rev` leads to `resync` and a correct screen,
+  without losing unacknowledged input;
+- the interim layer's scheduling: several state changes in one handler give
+  one patch; `watch` callbacks run once per change before the patch; a
+  runaway `watch` chain stops at the depth limit with a `problem`;
 - unknown types, invalid props, a throwing component and a failing container
   degrade as in the table, and siblings still respond to taps;
 - canvas geometry at widths 320, 390, 480 and 1024: square cells, centered
-  column, mirrored in right-to-left, touch areas at least 44;
-- canvas text at text size ×2 is cut and expands on tap;
+  column, mirrored in right-to-left; an undersized control's box is enlarged
+  to 44×44;
+- canvas text at text size ×2 and in the pseudo-locale wraps and its child
+  grows; only text with `maxLines` is cut;
 - a language switch re-renders formatted segments without a logic message;
 - the interim layer: the expression subset rejects assignment and unknown
   names; `v-if`, `v-for` with keys and `v-model` expand correctly; patches are

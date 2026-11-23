@@ -2,6 +2,12 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.7.0
+
+- §5: canvas cells are square (rows no longer a fixed 8pt), so a canvas keeps
+  its proportions and cell count on every width; `h` is a minimum. Geometry
+  details moved to `design_renderer.md` §5.3.
+
 ## 0.6.0
 
 - Converted from the standalone "Building System Spec v0.6" into an L2 design

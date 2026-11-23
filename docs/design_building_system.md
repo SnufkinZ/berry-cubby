@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.6.0
+> **Version:** 0.7.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
@@ -281,9 +281,9 @@ The two can nest inside each other.
 ### The fine grid
 
 - The canvas width is divided into **48 columns**. On a typical phone width (about 390pt), each column is about 8pt, close to pixel-level control.
-- Row height comes in units of **8pt**.
-- Children of a canvas use `x y w h` for position and size (unit: cells).
-- Columns are relative units and scale automatically on screens of different widths.
+- Cells are **square**: a row is as tall as a column is wide, so a canvas keeps the same proportions and cell count on every width (about 8pt per cell on a 390pt phone).
+- Children of a canvas use `x y w h` for position and size (unit: cells); `w` is fixed and `h` is a minimum, so text can grow an item downward.
+- Columns are relative units and scale automatically on screens of different widths. The content column, its width limits and the exact canvas geometry are in [design_renderer.md](ui/design_renderer.md) §5.3.
 
 ### Snapping and expressive properties
 
