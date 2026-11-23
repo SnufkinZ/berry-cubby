@@ -20,6 +20,10 @@ app/
 `-- src/
     |-- design/        # tokens.ts (single token source), contrast, fonts, theme context, components/
     |-- i18n/          # locale registry, locales/*.json, store (switching, preference), hooks, formatting
+    |-- protocol/      # room protocol types
+    |-- logic/         # room logic, expression evaluation and tree expansion
+    |-- template/      # room compiler and syntax tree
+    |-- render/        # room renderer and page sessions
     `-- dev/           # development-only screens (component gallery)
 ```
 

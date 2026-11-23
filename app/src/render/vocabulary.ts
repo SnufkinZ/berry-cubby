@@ -138,6 +138,14 @@ export const VOCABULARY: Record<string, ComponentSpec> = {
     hasText: false,
     control: false,
   },
+  /** A page of a room: the root of a page instance (docs/ui/design_navigation.md §4.4). Only at the top level. */
+  page: {
+    props: { title: { type: text }, gap: { type: spaceToken, default: 'm' }, padding: { type: spaceToken, default: 'm' } },
+    events: [],
+    container: true,
+    hasText: false,
+    control: false,
+  },
   stack: {
     props: { gap: { type: spaceToken, default: 's' }, padding: { type: spaceToken }, align: { type: align, default: 'stretch' } },
     events: [],

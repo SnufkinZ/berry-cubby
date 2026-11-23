@@ -1,10 +1,11 @@
 /**
  * The one place protocol messages meet the renderer
  * (docs/ui/design_renderer.md §3, §4.3). Applies snapshots and patches to the
- * node store, recovers from protocol errors with `resync`, and sends the
- * user's taps and typing.
+ * node store, recovers from protocol errors with `resync`, sends the user's
+ * taps and typing and the room's open page instances, and hands navigation
+ * requests to the shell (docs/ui/design_navigation.md §4.4).
  */
-import type { LogicConnection, NodeId, Problem } from '../protocol/index.ts';
+import type { LogicConnection, NavigateRequest, NodeId, PageInstance, Problem } from '../protocol/index.ts';
 import type { NodeStore } from './store';
 
 export interface RoomChannel {
@@ -12,17 +13,29 @@ export interface RoomChannel {
   input(node: NodeId, value: string): void;
 }
 
+export interface RoomConnection {
+  channel: RoomChannel;
+  /** Sends the full list of open page instances (the first call opens the room's description). */
+  pages(open: PageInstance[]): void;
+  disconnect(): void;
+}
+
 export function connectStore(
   conn: LogicConnection,
   store: NodeStore,
   report: (p: Problem) => void,
-): { channel: RoomChannel; disconnect: () => void } {
+  onNavigate: (r: NavigateRequest) => void = (r) => report({ code: 'nav_refused', detail: `${r.action}: navigation is not available here` }),
+): RoomConnection {
   let awaitingSnapshot = false;
   let seq = 0;
 
   const off = conn.subscribe((m) => {
     if (m.type === 'problem') {
       report(m.problem);
+      return;
+    }
+    if (m.type === 'navigate') {
+      onNavigate(m);
       return;
     }
     if (m.type === 'snapshot') {
@@ -50,6 +63,9 @@ export function connectStore(
         store.localInput(node, value, seq);
         conn.send({ type: 'input', node, value, seq });
       },
+    },
+    pages(open) {
+      conn.send({ type: 'pages', open });
     },
     disconnect: off,
   };

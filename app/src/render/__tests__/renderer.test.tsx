@@ -31,14 +31,15 @@ jest.mock('expo-localization', () => ({
   getCalendars: () => [{ timeZone: 'UTC', uses24hourClock: false }],
 }));
 
-/** A scripted logic layer: the test decides what it says and when. */
+/** A scripted logic layer: the test decides what it says and when. `sent` leaves out `pages`, kept in `pages`. */
 function fakeLogic() {
   const sent: RenderMessage[] = [];
+  const pages: RenderMessage[] = [];
   let listener: ((m: LogicMessage) => void) | null = null;
   const layer: LogicLayer = {
     open(): LogicConnection {
       return {
-        send: (m) => sent.push(m),
+        send: (m) => (m.type === 'pages' ? pages.push(m) : sent.push(m)),
         subscribe: (l) => {
           listener = l;
           return () => (listener = null);
@@ -50,7 +51,7 @@ function fakeLogic() {
   const say = async (m: LogicMessage) => {
     await act(async () => listener?.(m));
   };
-  return { layer, sent, say };
+  return { layer, sent, pages, say };
 }
 
 const ROOM = { id: 'test' };
@@ -63,7 +64,7 @@ async function mount(nodes: RenderNode[], root = 'root') {
   await render(<RoomView room={ROOM} kind="app" logic={f.layer} scroll={false} onProblem={(p) => problems.push(`${p.code}:${p.node ?? ''}`)} />);
   // The frame measures itself before laying out the column.
   await fireEvent.layout(screen.getByTestId('room-frame'), { width: 390, height: 800 });
-  await f.say({ type: 'snapshot', protocol: 0, rev: 0, root, nodes });
+  await f.say({ type: 'snapshot', protocol: 0, rev: 0, roots: { p1: root }, nodes });
   return { ...f, problems };
 }
 
@@ -174,7 +175,7 @@ describe('recovery and containment (design_renderer §4.3, §7)', () => {
     // A stale patch before the snapshot is ignored.
     await say({ type: 'patch', rev: 1, upsert: [node('in', 'input', { label: 'Stale', value: '' })], remove: [] });
     expect(screen.queryByLabelText('Stale')).toBeNull();
-    await say({ type: 'snapshot', protocol: 0, rev: 9, root: 'root', nodes });
+    await say({ type: 'snapshot', protocol: 0, rev: 9, roots: { p1: 'root' }, nodes });
     expect(screen.getByLabelText('Name').props.value).toBe('half');
     await say({ type: 'patch', rev: 10, upsert: [], remove: [], acks: { in: 1 } });
     expect(screen.getByLabelText('Name').props.value).toBe('');
@@ -276,8 +277,8 @@ describe('review regressions', () => {
 function clear() { draft.value = '' }</script>`,
       'r',
     );
-    const setup = new Function('__api', '__props', `const { useState, computed, watch, t, fmt } = __api;\n${c.setupBody}\nreturn { ${c.bindings.join(', ')} };`);
-    const inner = createInterimLogicLayer({ r: { id: 'r', tree: c.tree, setup: setup as CompiledRoom['setup'] } });
+    const setup = new Function('__api', '__props', `const { useState, computed, watch, room, t, fmt } = __api;\n${c.setupBody}\nreturn { ${c.bindings.join(', ')} };`);
+    const inner = createInterimLogicLayer({ r: { id: 'r', pages: c.pages, setup: setup as CompiledRoom['setup'] } });
     // Corrupts the first patch (the one carrying the input's acknowledgement).
     const lossy: LogicLayer = {
       open(ref) {

@@ -13,12 +13,28 @@ export interface NodeHandlers {
   on: Record<string, Handler>;
   model?: Expr;
   locals: Record<string, unknown>;
+  /** The page instance the node belongs to. */
+  instance: string;
 }
 
 export interface Expansion {
   root: NodeId;
   nodes: Map<NodeId, RenderNode>;
   handlers: Map<NodeId, NodeHandlers>;
+}
+
+/** The expansion of a room's open page instances. */
+export interface RoomExpansion {
+  roots: Record<string, NodeId>;
+  nodes: Map<NodeId, RenderNode>;
+  handlers: Map<NodeId, NodeHandlers>;
+}
+
+export interface ExpandOptions {
+  /** The page instance; its id prefixes every node id (`p2/total`). Empty for none. */
+  instance?: string;
+  /** Names in scope for the whole tree, such as the page's `params`. */
+  locals?: Record<string, unknown>;
 }
 
 function propValue(v: unknown): PropValue | undefined {
@@ -30,13 +46,19 @@ function propValue(v: unknown): PropValue | undefined {
   throw new EvalError('this value cannot be passed to a component');
 }
 
-export function expandTree(tree: TreeNode, bindings: Record<string, unknown>, helpers: Record<string, unknown>): Expansion {
+export function expandTree(
+  tree: TreeNode,
+  bindings: Record<string, unknown>,
+  helpers: Record<string, unknown>,
+  { instance = '', locals: rootLocals = {} }: ExpandOptions = {},
+): Expansion {
+  const prefix = instance ? `${instance}/` : '';
   const nodes = new Map<NodeId, RenderNode>();
   const handlers = new Map<NodeId, NodeHandlers>();
   const env = (locals: Record<string, unknown>): Env => ({ locals, bindings, helpers });
 
   function build(n: TreeNode, locals: Record<string, unknown>, suffix: string): NodeId {
-    const id = n.id + suffix;
+    const id = prefix + n.id + suffix;
     if (nodes.has(id)) throw new EvalError(`duplicate node id "${id}"`);
     const e = env(locals);
     const props: Record<string, PropValue> = {};
@@ -73,7 +95,7 @@ export function expandTree(tree: TreeNode, bindings: Record<string, unknown>, he
     if (n.model && !events.includes('input')) events.push('input');
     if (events.length) {
       node.events = events;
-      handlers.set(id, { on: n.on ?? {}, ...(n.model ? { model: n.model } : {}), locals });
+      handlers.set(id, { on: n.on ?? {}, ...(n.model ? { model: n.model } : {}), locals, instance });
     }
     if (n.cell) node.cell = { ...n.cell };
     if (n.children) node.children = children(n.children, locals, suffix);
@@ -129,6 +151,6 @@ export function expandTree(tree: TreeNode, bindings: Record<string, unknown>, he
     return out;
   }
 
-  const root = build(tree, {}, '');
+  const root = build(tree, rootLocals, '');
   return { root, nodes, handlers };
 }

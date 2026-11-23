@@ -30,7 +30,7 @@ describe('room compiler (design_renderer §4.6)', () => {
       `const n = useState('n', 0)\nfunction add(k) { n.value += k }`,
     );
     expect(c.bindings).toEqual(['n', 'add']);
-    expect(c.tree).toMatchObject({
+    expect(c.pages[0].tree).toMatchObject({
       type: 'stack',
       id: 'n1',
       props: { gap: 'm' },
@@ -43,8 +43,8 @@ describe('room compiler (design_renderer §4.6)', () => {
 
   it('converts static values by prop kind and reads canvas cells', () => {
     const c = compile(`<canvas rows="10"><button x="1" y="2" w="10" h="7" disabled>Go</button></canvas>`);
-    expect(c.tree.props).toEqual({ rows: 10 });
-    expect(c.tree.children![0]).toMatchObject({ cell: { x: 1, y: 2, w: 10, h: 7 }, props: { disabled: true } });
+    expect(c.pages[0].tree.props).toEqual({ rows: 10 });
+    expect(c.pages[0].tree.children![0]).toMatchObject({ cell: { x: 1, y: 2, w: 10, h: 7 }, props: { disabled: true } });
   });
 
   it('replaces defineProps with the props passed to setup', () => {

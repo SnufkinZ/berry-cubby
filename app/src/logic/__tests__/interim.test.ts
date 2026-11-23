@@ -1,4 +1,4 @@
-import type { LogicMessage, RenderNode } from '../../protocol';
+import type { LogicMessage, RenderMessage, RenderNode } from '../../protocol';
 import { compileRoom } from '../../template/compile';
 import { evaluate, EvalError } from '../evaluate';
 import { createInterimLogicLayer, WATCH_DEPTH_LIMIT, type CompiledRoom } from '../interim';
@@ -11,16 +11,41 @@ function makeRoom(template: string, script = ''): CompiledRoom {
   const setup = new Function(
     '__api',
     '__props',
-    `const { useState, computed, watch, t, fmt } = __api;\n${c.setupBody}\nreturn { ${c.bindings.join(', ')} };`,
+    `const { useState, computed, watch, room, t, fmt } = __api;\n${c.setupBody}\nreturn { ${c.bindings.join(', ')} };`,
   );
-  return { id: 'r', tree: c.tree, setup: setup as CompiledRoom['setup'] };
+  return { id: 'r', pages: c.pages, setup: setup as CompiledRoom['setup'] };
 }
 
+const P = 'p1/';
+const strip = (id: string) => (id.startsWith(P) ? id.slice(P.length) : id);
+const stripNode = (n: RenderNode): RenderNode => ({ ...n, id: strip(n.id), ...(n.children ? { children: n.children.map(strip) } : {}) });
+const stripKeys = <T,>(o: Record<string, T> | undefined) => (o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [strip(k), v])) : o);
+
+/**
+ * Opens the room on its `main` page as instance p1. Node ids in messages are
+ * shown and sent without the instance prefix, so the tests read as before
+ * pages existed; the prefix itself is tested below.
+ */
 function open(room: CompiledRoom) {
-  const conn = createInterimLogicLayer({ r: room }).open({ id: 'r' });
+  const raw = createInterimLogicLayer({ r: room }).open({ id: 'r' });
   const messages: LogicMessage[] = [];
-  conn.subscribe((m) => messages.push(m));
-  return { conn, messages };
+  raw.subscribe((m) => {
+    if (m.type === 'snapshot') messages.push({ ...m, roots: Object.fromEntries(Object.entries(m.roots).map(([k, v]) => [k, strip(v)])), nodes: m.nodes.map(stripNode), ...(m.acks ? { acks: stripKeys(m.acks) } : {}) });
+    else if (m.type === 'patch')
+      messages.push({
+        ...m,
+        upsert: m.upsert.map(stripNode),
+        remove: m.remove.map(strip),
+        ...(m.roots ? { roots: Object.fromEntries(Object.entries(m.roots).map(([k, v]) => [k, strip(v)])) } : {}),
+        ...(m.acks ? { acks: stripKeys(m.acks) } : {}),
+      });
+    else messages.push(m);
+  });
+  raw.send({ type: 'pages', open: [{ instance: 'p1', page: 'main', params: {} }] });
+  const conn = {
+    send: (m: RenderMessage) => raw.send('node' in m ? { ...m, node: P + m.node } : m),
+  };
+  return { conn, raw, messages };
 }
 
 const nodesOf = (m: LogicMessage): RenderNode[] => (m.type === 'snapshot' ? m.nodes : m.type === 'patch' ? m.upsert : []);
@@ -31,7 +56,7 @@ describe('interim logic layer (design_renderer §5.5)', () => {
     const { messages } = open(makeRoom(`<text>{{ 1 + 1 }}</text>`));
     expect(messages).toHaveLength(0);
     await settle();
-    expect(messages[0]).toMatchObject({ type: 'snapshot', protocol: 0, root: 'n1' });
+    expect(messages[0]).toMatchObject({ type: 'snapshot', protocol: 0, roots: { p1: 'n1' } });
     expect(byId(messages[0], 'n1')!.text).toEqual([{ kind: 'number', value: 2 }]);
   });
 
@@ -221,5 +246,75 @@ describe('evaluator', () => {
   });
   it('reads only own properties', () => {
     expect(evaluate({ t: 'mem', o: { t: 'id', n: 'o' }, p: { t: 'lit', v: 'toString' } }, env)).toBeUndefined();
+  });
+});
+
+describe('pages and navigation (design_navigation §4.3–4.4)', () => {
+  const PAGED = `<page name="list"><button id="open" @click="open('42')">Open</button></page>
+<page name="detail" :title="'Item ' + params.id"><text id="id">{{ params.id }}</text><button id="close" @click="close">Close</button><button id="bad" @click="bad">Bad</button></page>`;
+  const SCRIPT = `function open(id) { room.push('detail', { id }) }
+function close() { room.back() }
+const n = useState('n', 0)
+function bad() { n.value++; room.go('elsewhere'); throw new Error('no') }`;
+
+  function openRaw() {
+    const conn = createInterimLogicLayer({ r: makeRoom(PAGED, SCRIPT) }).open({ id: 'r' });
+    const messages: LogicMessage[] = [];
+    conn.subscribe((m) => messages.push(m));
+    return { conn, messages };
+  }
+
+  it('sends nothing before the first pages, then a snapshot of exactly the instances opening', async () => {
+    const { conn, messages } = openRaw();
+    conn.send({ type: 'event', node: 'p1/open', event: 'click' });
+    await settle();
+    expect(messages).toEqual([]);
+    conn.send({ type: 'pages', open: [{ instance: 'p7', page: 'detail', params: { id: 'x9' } }] });
+    await settle();
+    expect(messages).toHaveLength(1);
+    const snap = messages[0] as Extract<LogicMessage, { type: 'snapshot' }>;
+    expect(snap.type).toBe('snapshot');
+    expect(snap.roots).toEqual({ p7: 'p7/n2' });
+    expect(snap.nodes.map((n) => n.id).sort()).toEqual(['p7/bad', 'p7/close', 'p7/id', 'p7/n2']);
+    expect(snap.nodes.find((n) => n.id === 'p7/id')!.text).toEqual(['x9']);
+    expect(snap.nodes.find((n) => n.id === 'p7/n2')!.props.title).toBe('Item x9');
+  });
+
+  it('answers later pages with one patch that adds and removes whole instances', async () => {
+    const { conn, messages } = openRaw();
+    conn.send({ type: 'pages', open: [{ instance: 'p1', page: 'list', params: {} }] });
+    conn.send({ type: 'pages', open: [{ instance: 'p1', page: 'list', params: {} }, { instance: 'p2', page: 'detail', params: { id: 'a' } }] });
+    conn.send({ type: 'pages', open: [{ instance: 'p2', page: 'detail', params: { id: 'a' } }] });
+    await settle();
+    const [snap, add, drop] = messages as Extract<LogicMessage, { type: 'snapshot' | 'patch' }>[];
+    expect(snap.type).toBe('snapshot');
+    expect(add).toMatchObject({ type: 'patch', rev: 1, remove: [], roots: { p1: 'p1/n1', p2: 'p2/n2' } });
+    expect(drop).toMatchObject({ type: 'patch', rev: 2, upsert: [], remove: ['p1/open', 'p1/n1'], roots: { p2: 'p2/n2' } });
+  });
+
+  it('sends a navigate request from the handler instance, after the message patch', async () => {
+    const { conn, messages } = openRaw();
+    conn.send({ type: 'pages', open: [{ instance: 'p1', page: 'list', params: {} }] });
+    conn.send({ type: 'event', node: 'p1/open', event: 'click' });
+    await settle();
+    expect(messages.at(-1)).toEqual({ type: 'navigate', from: 'p1', action: 'push', page: 'detail', params: { id: '42' } });
+  });
+
+  it('drops navigation requests of a failed message and rolls its state back', async () => {
+    const { conn, messages } = openRaw();
+    conn.send({ type: 'pages', open: [{ instance: 'p2', page: 'detail', params: { id: 'a' } }] });
+    conn.send({ type: 'event', node: 'p2/bad', event: 'click' });
+    conn.send({ type: 'event', node: 'p2/close', event: 'click' });
+    await settle();
+    expect(messages.filter((m) => m.type === 'navigate')).toEqual([{ type: 'navigate', from: 'p2', action: 'back' }]);
+    expect(messages.some((m) => m.type === 'problem' && m.problem.code === 'handler_failed')).toBe(true);
+  });
+
+  it('reports an unknown page and opens the others', async () => {
+    const { conn, messages } = openRaw();
+    conn.send({ type: 'pages', open: [{ instance: 'p1', page: 'nope', params: {} }, { instance: 'p2', page: 'list', params: {} }] });
+    await settle();
+    expect(messages[0]).toEqual({ type: 'problem', problem: { code: 'unknown_page', detail: 'no page "nope" in room "r"' } });
+    expect(messages[1]).toMatchObject({ type: 'snapshot', roots: { p2: 'p2/n1' } });
   });
 });

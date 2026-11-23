@@ -51,5 +51,11 @@ export interface TreeNode {
 
 /** Names the template and scripts may use besides the script's own bindings. */
 export const HELPERS = ['t', 'fmt'] as const;
+/** Inside a page, the page instance's params (docs/ui/design_navigation.md §4.3). */
+export const PAGE_PARAMS = 'params';
+/** APIs a script receives besides the helpers (not callable from templates). */
+export const SCRIPT_APIS = ['useState', 'computed', 'watch', 'room'] as const;
+/** The page of a template without `<page>` elements. */
+export const MAIN_PAGE = 'main';
 /** Inside a handler, the value the component reported. */
 export const EVENT_VALUE = '$event';

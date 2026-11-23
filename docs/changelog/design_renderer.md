@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.0
+
+- Render all open instances from one room connection. Document instance-prefixed ids, per-instance roots, full page lists and shell-owned navigation requests.
+
 ## 0.2.0
 
 - Implemented in `app/src/protocol/`, `app/src/template/`, `app/src/logic/` and `app/src/render/`, with sample rooms in `app/src/dev/rooms/`; status Current.

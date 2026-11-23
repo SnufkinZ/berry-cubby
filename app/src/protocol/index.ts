@@ -44,7 +44,8 @@ export type LogicMessage =
       type: 'snapshot';
       protocol: 0;
       rev: number;
-      root: NodeId;
+      /** The root node of each open page instance. */
+      roots: Record<PageInstanceId, NodeId>;
       nodes: RenderNode[];
       /** The latest input sequence handled per field, so unacknowledged text survives a resync. */
       acks?: Record<NodeId, number>;
@@ -54,16 +55,43 @@ export type LogicMessage =
       rev: number;
       upsert: RenderNode[];
       remove: NodeId[];
-      root?: NodeId;
+      /** Present when any instance's root changed: the full map. */
+      roots?: Record<PageInstanceId, NodeId>;
       acks?: Record<NodeId, number>;
     }
-  | { type: 'problem'; problem: Problem };
+  | { type: 'problem'; problem: Problem }
+  /** A script asked to navigate; the shell decides (docs/ui/design_navigation.md §4.3–4.4). */
+  | NavigateRequest;
+
+/** Names a page instance within one room connection (`p1`, `p2`, …); chosen by the render side. */
+export type PageInstanceId = string;
+
+/** Page params: flat values meant for ids (design_navigation §4.1). */
+export type Params = Record<string, string | number | boolean>;
+
+export interface PageInstance {
+  instance: PageInstanceId;
+  page: string;
+  params: Params;
+}
+
+export interface NavigateRequest {
+  type: 'navigate';
+  /** The instance whose handler asked, or '' when the request came from outside a handler. */
+  from: PageInstanceId;
+  action: 'push' | 'sheet' | 'back' | 'go';
+  page?: string;
+  room?: string;
+  params?: Params;
+}
 
 /** render → logic: only node ids, event names and data the user entered. */
 export type RenderMessage =
   | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
   | { type: 'input'; node: NodeId; value: string; seq: number }
-  | { type: 'resync' };
+  | { type: 'resync' }
+  /** The full list of this room's open page instances; the first one after `open()` is answered by the first snapshot. */
+  | { type: 'pages'; open: PageInstance[] };
 
 export interface Problem {
   node?: NodeId;

@@ -12,6 +12,8 @@ export interface RoomContextValue {
   report: (p: Problem) => void;
   /** Development builds label placeholders. */
   dev: boolean;
+  /** Tapping a `me` node opens the floating dialog (design_navigation §4.5); absent outside the shell. */
+  meTap?: { onPress: () => void; label: string };
 }
 
 export const RoomContext = createContext<RoomContextValue | null>(null);

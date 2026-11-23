@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and an interim logic layer that runs bundled official blueprints until the isolated engine exists.
-> **Version:** 0.2.0
+> **Version:** 0.3.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -181,14 +181,16 @@ Money joins `Segment` when the platform `Money` type exists (§8).
 ```ts
 /** logic → render */
 type LogicMessage =
-  | { type: 'snapshot'; protocol: 0; rev: number; root: NodeId; nodes: RenderNode[];
+  | { type: 'snapshot'; protocol: 0; rev: number; roots: Record<string, NodeId>; nodes: RenderNode[];
       acks?: Record<NodeId, number> }    // latest handled input seq per field
   | { type: 'patch'; rev: number; upsert: RenderNode[]; remove: NodeId[];
-      root?: NodeId; acks?: Record<NodeId, number> }
+      roots?: Record<string, NodeId>; acks?: Record<NodeId, number> }
   | { type: 'problem'; problem: Problem }
+  | NavigateRequest                     // shell decides whether to act (navigation §4.4)
 
 /** render → logic: only node ids, event names and data the user entered */
 type RenderMessage =
+  | { type: 'pages'; open: PageInstance[] }
   | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
   | { type: 'input'; node: NodeId; value: string; seq: number }
   | { type: 'resync' }                    // asks for a fresh snapshot; carries no data
@@ -206,6 +208,11 @@ interface LogicLayer {
 interface Problem { node?: NodeId; code: string; detail: string }
 ```
 
+- The shell supplies the full list of open page instances and params with
+  `pages`. The first list determines the first snapshot, including a direct
+  entry to a non-root page. Later lists update the tree in one patch. Each
+  node id includes its page instance prefix. The shell owns navigation
+  decisions and sends a new list when the stack changes (navigation §4.4).
 - Delivery is **asynchronous** in both directions, including in the interim
   layer, so no code may rely on an answer arriving in the same tick.
 - Delivery is **ordered** in both directions: the logic layer handles render
@@ -282,7 +289,8 @@ parser.
 
 ### 5.1 Rendering and updates
 
-- `RoomView` opens a connection on mount and closes it on unmount; it reopens
+- A shell-owned room session can serve several page views. A standalone
+  `RoomView` opens a connection on mount and closes it on unmount; it reopens
   only when the room's id changes, so re-rendering a parent never resets a
   room. Until the snapshot arrives it shows the room's background only.
 - The adapter turns messages into store operations. A patch is applied as one

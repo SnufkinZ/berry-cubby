@@ -121,7 +121,7 @@ function InputNode({ node, props }: { node: RenderNode; props: Resolved }) {
 }
 
 function NodeBody({ node, fill }: { node: RenderNode; fill?: boolean }) {
-  const { channel, report, kind } = useRoom();
+  const { channel, report, kind, meTap } = useRoom();
   const seg = useSegments();
   const spec = VOCABULARY[node.type];
   const resolved = useMemo(() => (spec ? resolveProps(node, spec) : null), [node, spec]);
@@ -204,7 +204,20 @@ function NodeBody({ node, fill }: { node: RenderNode; fill?: boolean }) {
     case 'bubble':
       return <Bubble>{node.children?.length ? <Children node={node} /> : <Text>{seg(node.text)}</Text>}</Bubble>;
     case 'me':
-      return <Me size={p.size as 's'} />;
+      // Platform behavior: tapping her opens the dialog; scripts cannot handle or block it.
+      if (!meTap) return <Me size={p.size as 's'} />;
+      return (
+        <Pressable role="button" aria-label={meTap.label} onPress={meTap.onPress} style={{ alignSelf: 'flex-start', minWidth: 44, minHeight: 44 }}>
+          <Me size={p.size as 's'} />
+        </Pressable>
+      );
+    case 'page':
+      // Its title is drawn by the shell's header row, not here.
+      return (
+        <View style={{ gap: space[p.gap as Space], padding: space[p.padding as Space], ...fillStyle }}>
+          <Children node={node} />
+        </View>
+      );
     case 'stack':
       return (
         <View

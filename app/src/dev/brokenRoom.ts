@@ -24,7 +24,7 @@ export const brokenLogic: LogicLayer = {
     let rev = 0;
     let resyncs = 0;
     const emit = (m: LogicMessage) => queueMicrotask(() => listeners.forEach((l) => l(m)));
-    emit({ type: 'snapshot', protocol: 0, rev, root: 'root', nodes: nodes(resyncs) });
+    emit({ type: 'snapshot', protocol: 0, rev, roots: { p1: 'root' }, nodes: nodes(resyncs) });
     return {
       subscribe(l) {
         listeners.add(l);
@@ -38,7 +38,7 @@ export const brokenLogic: LogicLayer = {
         if (msg.type === 'resync') {
           resyncs += 1;
           rev += 5;
-          emit({ type: 'snapshot', protocol: 0, rev, root: 'root', nodes: nodes(resyncs) });
+          emit({ type: 'snapshot', protocol: 0, rev, roots: { p1: 'root' }, nodes: nodes(resyncs) });
         }
       },
       close() {

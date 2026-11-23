@@ -1,9 +1,11 @@
 /**
  * Content column (docs/ui/design_renderer.md §5.3): a room is laid out in a
  * column `min(available width, 480)` wide, centered; the room's background
- * fills the space around it.
+ * fills the space around it. Insets from the shell's chrome pad the scrolling
+ * content, so it scrolls under the chrome but never ends under it
+ * (docs/ui/design_navigation.md §4.6).
  */
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { useTheme } from '../../design/theme';
@@ -12,6 +14,11 @@ import type { RoomKind } from '../../protocol/index.ts';
 export const CONTENT_MAX_WIDTH = 480;
 /** Width-dependent rules are checked at this column width. */
 export const CONTENT_MIN_WIDTH = 320;
+
+export interface Insets {
+  top: number;
+  bottom: number;
+}
 
 export function columnWidth(available: number): number {
   return Math.min(available, CONTENT_MAX_WIDTH);
@@ -28,12 +35,35 @@ export function useRoomBackground(kind: RoomKind): string {
   return isNight(theme.herRoom.nightHours) ? theme.herRoom.night.bg : theme.herRoom.day.bg;
 }
 
-export function RoomFrame({ kind, scroll, children }: { kind: RoomKind; scroll: boolean; children: ReactNode }) {
+/** How long scrolling must be quiet before it counts as stopped. */
+const SCROLL_SETTLE_MS = 250;
+
+export function RoomFrame({
+  kind,
+  scroll,
+  insets,
+  onScrollActivity,
+  children,
+}: {
+  kind: RoomKind;
+  scroll: boolean;
+  insets?: Insets;
+  onScrollActivity?: (active: boolean) => void;
+  children: ReactNode;
+}) {
   const background = useRoomBackground(kind);
   const [available, setAvailable] = useState(0);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const column = (
     <View
-      style={{ width: '100%', alignItems: 'center', backgroundColor: background }}
+      style={{
+        width: '100%',
+        alignItems: 'center',
+        backgroundColor: background,
+        paddingTop: insets?.top ?? 0,
+        paddingBottom: insets?.bottom ?? 0,
+        flexGrow: 1,
+      }}
       onLayout={(e) => setAvailable(e.nativeEvent.layout.width)}
       testID="room-frame"
     >
@@ -41,8 +71,23 @@ export function RoomFrame({ kind, scroll, children }: { kind: RoomKind; scroll: 
     </View>
   );
   if (!scroll) return column;
+  const onScroll = onScrollActivity
+    ? () => {
+        if (!settle.current) onScrollActivity(true);
+        else clearTimeout(settle.current);
+        settle.current = setTimeout(() => {
+          settle.current = null;
+          onScrollActivity(false);
+        }, SCROLL_SETTLE_MS);
+      }
+    : undefined;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: background }} contentContainerStyle={{ flexGrow: 1 }}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: background }}
+      contentContainerStyle={{ flexGrow: 1 }}
+      onScroll={onScroll}
+      scrollEventThrottle={100}
+    >
       {column}
     </ScrollView>
   );

@@ -10,14 +10,20 @@ import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import type { Cell, Json } from '../protocol/index.ts';
 import { checkValue, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
-import { EVENT_VALUE, HELPERS, type Expr, type TextPart, type TreeNode } from './ast.ts';
+import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
 
 export class CompileError extends Error {}
 
+export interface CompiledPage {
+  name: string;
+  tree: TreeNode;
+}
+
 export interface CompiledSource {
   id: string;
-  tree: TreeNode;
+  /** In template order; the first is the root page. */
+  pages: CompiledPage[];
   /** Names the script declares at the top level (returned by `setup`). */
   bindings: string[];
   /** The script body with `defineProps(...)` replaced by `__props`. */
@@ -36,6 +42,7 @@ type VNode = { type: number; [k: string]: any };
 
 const FOR_RE = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([A-Za-z_$][\w$]*)\s*)?\)|([A-Za-z_$][\w$]*))\s+(?:in|of)\s+([\s\S]+)$/;
 const CELL_KEYS = ['x', 'y', 'w', 'h'] as const;
+const PAGE_NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 function staticValue(spec: PropSpec, raw: string | undefined, where: string): Json {
   let v: Json;
@@ -131,6 +138,7 @@ class TreeBuilder {
     const spec: ComponentSpec | undefined = VOCABULARY[el.tag];
     if (!spec) this.err(`<${el.tag}> is not a component. Available: ${Object.keys(VOCABULARY).join(', ')}`);
     const where = `<${el.tag}>`;
+    if (el.tag === 'page' && parentType !== null) this.err('<page> is only allowed at the top level of the template');
     const idAttr = el.props.find((p: VNode) => p.type === ATTRIBUTE && p.name === 'id');
     const node: TreeNode = { type: el.tag, id: this.nextId(idAttr?.value?.content) };
 
@@ -285,11 +293,35 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
 
   const roots = (tpl.ast.children as VNode[]).filter((c) => c.type === ELEMENT);
   const strayText = (tpl.ast.children as VNode[]).some((c) => (c.type === TEXT && c.content.trim()) || c.type === INTERPOLATION);
-  if (roots.length !== 1 || strayText) throw new CompileError(`${file}: the template needs exactly one root component`);
+  if (strayText) throw new CompileError(`${file}: text must be inside a component`);
   const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]));
-  const tree = builder.element(roots[0], new Set(), null);
-  if (tree.for || tree.if !== undefined) throw new CompileError(`${file}: the root cannot use v-if or v-for`);
-  return { id, tree, bindings, setupBody: body };
+  const scope = new Set([PAGE_PARAMS]);
+  const checkRoot = (tree: TreeNode, what: string) => {
+    if (tree.for || tree.if !== undefined) throw new CompileError(`${file}: ${what} cannot use v-if or v-for`);
+  };
+
+  if (!roots.some((r) => r.tag === 'page')) {
+    if (roots.length !== 1) throw new CompileError(`${file}: the template needs exactly one root component, or only <page> elements`);
+    const tree = builder.element(roots[0], scope, null);
+    checkRoot(tree, 'the root');
+    return { id, pages: [{ name: MAIN_PAGE, tree }], bindings, setupBody: body };
+  }
+
+  // docs/ui/design_navigation.md §4.4: only <page name="…"> at the top level.
+  const pages: CompiledPage[] = [];
+  for (const el of roots) {
+    if (el.tag !== 'page') throw new CompileError(`${file}: <${el.tag}> must be inside a <page> when the template has pages`);
+    const nameAttr = (el.props as VNode[]).find((p) => p.type === ATTRIBUTE && p.name === 'name');
+    const name = nameAttr?.value?.content;
+    if (!name || !PAGE_NAME_RE.test(name)) {
+      throw new CompileError(`${file}: <page> needs a name of lowercase letters, digits and dashes, got "${name ?? ''}"`);
+    }
+    if (pages.some((p) => p.name === name)) throw new CompileError(`${file}: two pages are named "${name}"`);
+    const tree = builder.element({ ...el, props: (el.props as VNode[]).filter((p) => p !== nameAttr) }, scope, null);
+    checkRoot(tree, `<page name="${name}">`);
+    pages.push({ name, tree });
+  }
+  return { id, pages, bindings, setupBody: body };
 }
 
 /** The generated TypeScript module for one room. */
@@ -305,9 +337,9 @@ export function emitModule(c: CompiledSource, sourcePath: string): string {
     '/* eslint-disable */',
     'export const room = {',
     `  id: ${JSON.stringify(c.id)},`,
-    `  tree: ${JSON.stringify(c.tree)},`,
+    `  pages: ${JSON.stringify(c.pages)},`,
     '  setup(__api, __props) {',
-    `    const { ${['useState', 'computed', 'watch', ...HELPERS].join(', ')} } = __api;`,
+    `    const { ${[...SCRIPT_APIS, ...HELPERS].join(', ')} } = __api;`,
     indent(c.setupBody),
     `    return { ${c.bindings.join(', ')} };`,
     '  },',
