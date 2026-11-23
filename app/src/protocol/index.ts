@@ -1,8 +1,7 @@
 /**
  * Protocol v0 between the logic layer and the render layer
  * (docs/ui/design_renderer.md §4.2–4.3). Types only: both layers depend on
- * this module and neither depends on the other. Version 0 is provisional and
- * will be revised by the isolated engine's validation.
+ * this module. Shared snapshot and patch transitions live in tree.ts.
  */
 
 export type NodeId = string;
@@ -100,6 +99,8 @@ export interface Problem {
 }
 
 export interface LogicConnection {
+  /** Platform-owned action available on a suspended room's placeholder. */
+  retry?(): void;
   send(msg: RenderMessage): void;
   subscribe(listener: (msg: LogicMessage) => void): () => void;
   close(): void;

@@ -1,0 +1,12 @@
+quickjs-ng v0.12.1 (58bdcf0ce35594df30bf5cfbba3be8b454799cc0).
+Amalgamation from quickjs-emscripten v0.32.0 (df4efb9ef2cb25c417ecb57986da462d11b244ed).
+Local changes: Emscripten dlmalloc block-size accounting, fixed UTC timezone,
+sticky OOM and stack failure notifications, and permanent per-context compiler
+shutdown after the guest and setup function have been compiled. LICENSE applies.
+The WebAssembly interpreter also reserves machine-stack space per call to keep
+recursion inside the room before the browser exhausts its own Wasm call stack.
+
+patches/room-runtime.patch is the complete delta against the pinned
+quickjs-emscripten vendor/quickjs-ng directory. Source files use LF.
+From the repository root, verify the patch and the unchanged headers/version:
+  python app/scripts/verify-engine-vendor.py <quickjs-emscripten-git-clone>

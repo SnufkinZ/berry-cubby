@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Pressable, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
-import { createInterimLogicLayer, type CompiledRoom } from '../../logic/interim';
+import { createInterimLogicLayer, type CompiledRoom } from '../../logic/__tests__/fixtures/interim';
 import type { LogicConnection, LogicLayer, LogicMessage, RenderMessage, RenderNode } from '../../protocol';
 import { compileRoom } from '../../template/compile';
 import { cellBox } from '../layout/Canvas';

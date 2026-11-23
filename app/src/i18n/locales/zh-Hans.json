@@ -60,13 +60,14 @@
     "tab_rooms": "房间",
     "room_width": "房间宽度",
     "width_wide": "宽屏",
-    "room_flash": "单词卡（临时逻辑层）",
+    "room_flash": "单词卡",
     "room_remind": "每日提醒",
     "room_score": "游戏积分榜",
     "room_scene": "画布场景（她的房间）",
     "room_broken": "故意写坏的房间（出错被隔离）",
     "problems": "上报的问题",
-    "no_problems": "无"
+    "no_problems": "无",
+    "engine_faults": "引擎恢复"
   },
   "tint": {
     "lavender": "薰衣草",
@@ -111,6 +112,12 @@
       "plant_other": "已浇水 {{count}} 次",
       "wave": "挥手",
       "tiny": "嗨"
-    }
+    },
+    "suspended": "这个房间已暂停。",
+    "retry": "重试",
+    "fault_throw": "测试回滚",
+    "fault_timeout": "测试时间上限",
+    "fault_memory": "测试内存上限",
+    "fault_stack": "测试栈上限"
   }
 }

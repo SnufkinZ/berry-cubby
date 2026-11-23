@@ -1,25 +1,9 @@
-/**
- * Interim logic layer (docs/ui/design_renderer.md §5.5): runs rooms compiled
- * into the app, speaking protocol v0, until the isolated engine exists. It
- * has no way to accept source text, a tree from the network or a module path
- * at run time: the only rooms it knows are the ones passed in at build time.
- *
- * Reuses @vue/reactivity's primitives, not the Vue runtime; scheduling is
- * defined here. Per render message: run the handler (or write the model),
- * run changed watchers until quiet (depth-limited), then send one patch.
- *
- * Pages (docs/ui/design_navigation.md §4.4): nothing is sent before the
- * render side's first `pages`, which is answered by the first snapshot
- * covering the open instances; later `pages` are answered by patches. A
- * script's navigation calls become `navigate` requests, sent after the
- * message's patch and dropped if the message fails.
- */
-import { computed as vueComputed, effectScope, ReactiveEffect, isRef, ref, shallowRef, toRaw, unref, type EffectScope, type Ref } from '@vue/reactivity';
+/** Synchronous room state machine. Only the engine invokes its lifecycle methods. */
+import { limits } from '../limits';
+import { computed as vueComputed, effectScope, ReactiveEffect, isRef, reactive, ref, shallowRef, unref, type EffectScope, type Ref } from '@vue/reactivity';
 
 import type {
   Json,
-  LogicConnection,
-  LogicLayer,
   LogicMessage,
   NavigateRequest,
   NodeId,
@@ -28,12 +12,11 @@ import type {
   Problem,
   RenderMessage,
   RenderNode,
-  RoomRef,
-} from '../protocol/index.ts';
-import type { CompiledPage } from '../template/compile.ts';
-import { EVENT_VALUE } from '../template/ast.ts';
-import { evaluate, EvalError, HELPER_IMPLS, readProperty } from './evaluate.ts';
-import { expandTree, type NodeHandlers, type RoomExpansion } from './expand.ts';
+} from '../../protocol/index.ts';
+import type { CompiledPage } from '../../template/compile.ts';
+import { EVENT_VALUE } from '../../template/ast.ts';
+import { evaluate, EvalError, HELPER_IMPLS, readProperty } from '../../logic/evaluate.ts';
+import { expandTree, type NodeHandlers, type RoomExpansion } from '../../logic/expand.ts';
 
 /** The navigation part of the `room` API (design_navigation §4.3). Every call is a request. */
 export interface RoomNavigation {
@@ -60,7 +43,7 @@ export interface CompiledRoom {
 }
 
 /** Most rounds of watchers one message may trigger before it is stopped. */
-export const WATCH_DEPTH_LIMIT = 20;
+const WATCH_DEPTH_LIMIT = limits.watcherRounds;
 
 type Runner<T> = () => T;
 
@@ -79,31 +62,46 @@ function traverse(v: unknown, seen = new Set<unknown>()): unknown {
   return v;
 }
 
-/** A deep copy of plain state (arrays, objects, dates), without reactive proxies. */
-function cloneRaw(v: unknown): unknown {
-  v = toRaw(v);
-  if (Array.isArray(v)) return v.map(cloneRaw);
-  if (v instanceof Date) return new Date(v.getTime());
-  if (v && typeof v === 'object') {
-    const o: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) o[k] = cloneRaw(x);
-    return o;
-  }
-  return v;
-}
 
 function sameNode(a: RenderNode, b: RenderNode): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-class RoomInstance implements LogicConnection {
-  private listeners = new Set<(m: LogicMessage) => void>();
-  private outbox: LogicMessage[] = [];
-  private inbox: RenderMessage[] = [];
-  private draining = false;
-  private closed = false;
+/** Keep references captured by setup attached to the restored state. */
+function copyState(saved: unknown, targets: WeakMap<object, object>): unknown {
+  if (!saved || typeof saved !== 'object') return saved;
+  const live = saved instanceof Date ? new Date(saved.getTime()) : Array.isArray(saved) ? [] : Object.create(Object.getPrototypeOf(saved));
+  targets.set(saved, live);
+  for (const [key, child] of Object.entries(saved)) {
+    Object.defineProperty(live, key, { value: copyState(child, targets), enumerable: true, writable: true, configurable: true });
+  }
+  return live;
+}
+
+function restoreValue(saved: unknown, targets: WeakMap<object, object>): unknown {
+  if (!saved || typeof saved !== 'object') return saved;
+  // Each checkpoint path owns the object created for it before setup. If setup
+  // cross-links two paths, restoring one cannot overwrite the other's contents.
+  const live = reactive(targets.get(saved)!);
+  if (live instanceof Date && saved instanceof Date) {
+    if (!Object.is(live.getTime(), saved.getTime())) live.setTime(saved.getTime());
+    return live;
+  }
+  for (const key of Object.keys(live)) if (!Object.hasOwn(saved, key)) Reflect.deleteProperty(live, key);
+  for (const [key, value] of Object.entries(saved)) {
+    const restored = restoreValue(value, targets);
+    if (!Object.hasOwn(live, key) && key === '__proto__')
+      Object.defineProperty(live, key, { value: restored, configurable: true, enumerable: true, writable: true });
+    else if (!Object.hasOwn(live, key) || !Object.is(Reflect.get(live, key), restored)) Reflect.set(live, key, restored);
+  }
+  if (Array.isArray(live) && Array.isArray(saved)) live.length = saved.length;
+  return live;
+}
+
+export class GuestRoom {
+  readonly out: LogicMessage[] = [];
+  readonly state = new Map<string, Ref<unknown>>();
   private rev = 0;
-  private state = new Map<string, Ref<unknown>>();
   private watchers: { runner: Runner<unknown>; cb: (v: unknown, o: unknown) => void; old: unknown; dirty: boolean; deep: boolean }[] = [];
   /** Owns every effect the room creates, so closing stops them all. */
   private scope: EffectScope = effectScope(true);
@@ -116,57 +114,27 @@ class RoomInstance implements LogicConnection {
   private currentInstance = '';
   /** Navigation requests of the message being handled; sent after its patch. */
   private pendingNav: NavigateRequest[] = [];
+  private navigationOverflow = false;
   private renderDirty = true;
   private bindings: Record<string, unknown> = {};
   private last: RoomExpansion | null = null;
   /** The latest input sequence handled per field; snapshots carry it. */
   private handledInputs: Record<NodeId, number> = {};
-  private room: CompiledRoom | undefined;
 
-  constructor(room: CompiledRoom | undefined, ref: RoomRef, props: Record<string, Json>) {
-    this.room = room;
-    queueMicrotask(() => this.start(ref, props));
+  private restored: Record<string, unknown>;
+  private targets = new WeakMap<object, object>();
+  constructor(private room: CompiledRoom, private saved: Record<string, unknown>, acks: Record<string, number>) {
+    this.restored = copyState(saved, this.targets) as Record<string, unknown>;
+    this.handledInputs = { ...acks };
   }
 
-  // ── connection ─────────────────────────────────────────────────────────
-  send(msg: RenderMessage): void {
-    if (this.closed) return;
-    this.inbox.push(msg);
-    if (!this.draining) {
-      this.draining = true;
-      queueMicrotask(() => this.drain());
-    }
-  }
-
-  subscribe(listener: (m: LogicMessage) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
-  close(): void {
-    this.closed = true;
-    this.listeners.clear();
-    this.scope.stop();
-  }
-
-  private emit(m: LogicMessage) {
-    this.outbox.push(m);
-    queueMicrotask(() => {
-      const next = this.outbox.shift();
-      if (!next || this.closed) return;
-      for (const l of [...this.listeners]) l(next);
-    });
-  }
-
-  private problem(p: Problem) {
-    this.emit({ type: 'problem', problem: p });
-  }
-
+  private emit(m: LogicMessage) { this.out.push(m); }
+  private problem(p: Problem): never { throw new Error(p.code + ': ' + p.detail); }
   // ── script API ─────────────────────────────────────────────────────────
   private api(): ScriptApi {
     return {
       useState: <T,>(name: string, initial: T) => {
-        if (!this.state.has(name)) this.state.set(name, ref(initial) as Ref<unknown>);
+        if (!this.state.has(name)) this.state.set(name, ref(Object.hasOwn(this.restored, name) ? this.restored[name] : initial) as Ref<unknown>);
         return this.state.get(name) as Ref<T>;
       },
       computed: <T,>(getter: () => T) => vueComputed(getter),
@@ -203,6 +171,10 @@ class RoomInstance implements LogicConnection {
   }
 
   private navigate(r: Omit<NavigateRequest, 'type' | 'from'>) {
+    if (this.pendingNav.length >= limits.navigation) {
+      this.navigationOverflow = true;
+      throw new Error('navigation limit');
+    }
     this.pendingNav.push({ type: 'navigate', from: this.currentInstance, ...r });
   }
 
@@ -212,32 +184,48 @@ class RoomInstance implements LogicConnection {
     for (const r of out) this.emit(r);
   }
 
-  // ── lifecycle ──────────────────────────────────────────────────────────
-  private start(ref: RoomRef, props: Record<string, Json>) {
-    if (this.closed) return;
-    const room = this.room;
-    if (!room) {
-      this.problem({ code: 'unknown_room', detail: `no bundled room "${ref.id}"` });
-      return;
-    }
-    try {
-      this.bindings = this.scope.run(() => room.setup(this.api(), props)) ?? {};
-    } catch (e) {
-      this.problem({ code: 'setup_failed', detail: (e as Error).message });
-      return;
-    }
-    this.renderRunner = this.scope.run(
-      () =>
-        lazyEffect(
-          () => this.expandPages(room),
-          () => {
-            this.renderDirty = true;
-          },
-        ),
-    )!;
-    // Navigation calls made while setting up answer nothing the user did.
+
+  start(props: Record<string, Json>) {
+    this.bindings = this.scope.run(() => this.room.setup(this.api(), props)) ?? {};
+    this.renderRunner = this.scope.run(() => lazyEffect(() => this.expandPages(this.room), () => {
+      this.renderDirty = true;
+    }))!;
     this.pendingNav = [];
   }
+
+  restore() {
+    for (const [name, v] of Object.entries(this.saved)) {
+      const slot = this.state.get(name);
+      const restored = restoreValue(v, this.targets);
+      if (slot) slot.value = restored;
+      else this.state.set(name, ref(restored));
+    }
+    this.targets = new WeakMap();
+    this.saved = Object.create(null);
+    this.restored = Object.create(null);
+    for (const w of this.watchers) { w.dirty = false; w.old = w.runner(); }
+  }
+
+  private acks: Record<string, number> = {};
+  private watcherRounds = 0;
+  begin(msg: RenderMessage) {
+    this.watcherRounds = 0;
+    this.currentInstance = '';
+    this.acks = {};
+    if (msg.type === 'pages') this.setPages(msg.open);
+    else if (msg.type !== 'resync' && this.described) this.handle(msg, this.acks);
+  }
+
+  finish(msg?: RenderMessage) {
+    if (this.navigationOverflow) throw new Error('navigation limit');
+    if (msg?.type === 'resync' || (msg?.type === 'pages' && !this.described)) this.snapshot();
+    else if (msg && this.described) this.patch(this.acks);
+    if (msg) this.flushNav();
+    else this.pendingNav = [];
+    this.currentInstance = '';
+  }
+
+  exportAcks() { return { ...this.handledInputs }; }
 
   /** Expands every open page instance, each with its params and id prefix. */
   private expandPages(room: CompiledRoom): RoomExpansion {
@@ -307,61 +295,13 @@ class RoomInstance implements LogicConnection {
     });
   }
 
-  private drain() {
-    while (this.inbox.length && !this.closed) {
-      const msg = this.inbox.shift()!;
-      if (!this.renderRunner) continue; // the room failed to start; already reported
-      if (msg.type === 'pages') {
-        this.setPages(msg.open);
-        if (!this.described) this.snapshot();
-        else this.patch({});
-        continue;
-      }
-      if (!this.described) continue; // nothing is on screen before the first pages
-      if (msg.type === 'resync') {
-        if (this.renderDirty) this.flushWatchers();
-        this.snapshot();
-        continue;
-      }
-      // One message is all or nothing: if its handler or a watcher fails, state
-      // goes back to how it was before the message, and the screen keeps the
-      // last good description.
-      const checkpoint = this.checkpoint();
-      const acks: Record<NodeId, number> = {};
-      const ok = this.handle(msg, acks) && this.flushWatchers();
-      if (!ok) {
-        this.restore(checkpoint);
-        this.pendingNav = [];
-      }
-      this.patch(acks);
-      this.flushNav();
-    }
-    this.draining = false;
-  }
-
-  private checkpoint(): Map<string, unknown> {
-    return new Map([...this.state].map(([name, r]) => [name, cloneRaw(r.value)]));
-  }
-
-  private restore(checkpoint: Map<string, unknown>) {
-    for (const [name, v] of checkpoint) this.state.get(name)!.value = v;
-    // Re-baseline watchers without calling them: the message never happened.
-    for (const w of this.watchers) {
-      w.dirty = false;
-      try {
-        w.old = w.runner();
-      } catch {
-        // already reported
-      }
-    }
-  }
 
   /** Returns false if the handler failed. */
   private handle(msg: Extract<RenderMessage, { type: 'event' | 'input' }>, acks: Record<NodeId, number>): boolean {
     const h = this.last?.handlers.get(msg.node);
     if (msg.type === 'input') {
       acks[msg.node] = msg.seq;
-      this.handledInputs[msg.node] = msg.seq;
+      this.handledInputs[msg.node] = Math.max(this.handledInputs[msg.node] ?? 0, msg.seq);
     }
     if (!h) return true; // the node no longer exists
     this.currentInstance = h.instance;
@@ -377,12 +317,10 @@ class RoomInstance implements LogicConnection {
     } catch (e) {
       this.problem({ node: msg.node, code: 'handler_failed', detail: (e as Error).message });
       return false;
-    } finally {
-      this.currentInstance = '';
     }
   }
 
-  private call(h: { f: string; args: import('../template/ast.ts').Expr[] | null }, value: unknown, locals: Record<string, unknown>) {
+  private call(h: { f: string; args: import('../../template/ast.ts').Expr[] | null }, value: unknown, locals: Record<string, unknown>) {
     const env = { locals: { ...locals, [EVENT_VALUE]: value }, bindings: this.bindings, helpers: HELPER_IMPLS };
     const fn = unref(this.bindings[h.f]);
     if (typeof fn !== 'function') throw new EvalError(`"${h.f}" is not a function`);
@@ -390,7 +328,7 @@ class RoomInstance implements LogicConnection {
     fn(...args);
   }
 
-  private assign(target: import('../template/ast.ts').Expr, value: string, locals: Record<string, unknown>) {
+  private assign(target: import('../../template/ast.ts').Expr, value: string, locals: Record<string, unknown>) {
     const env = { locals, bindings: this.bindings, helpers: HELPER_IMPLS };
     if (target.t === 'id') {
       const b = this.bindings[target.n];
@@ -408,11 +346,11 @@ class RoomInstance implements LogicConnection {
   }
 
   /** Returns false if a watcher failed (reading its source or in its callback) or the chain ran away. */
-  private flushWatchers(): boolean {
-    for (let depth = 0; ; depth++) {
+  flushWatchers(): boolean {
+    for (;;) {
       const dirty = this.watchers.filter((w) => w.dirty);
       if (!dirty.length) return true;
-      if (depth >= WATCH_DEPTH_LIMIT) {
+      if (++this.watcherRounds > WATCH_DEPTH_LIMIT) {
         for (const w of dirty) w.dirty = false;
         this.problem({ code: 'watch_depth', detail: `watchers kept changing state after ${WATCH_DEPTH_LIMIT} rounds` });
         return false;
@@ -447,7 +385,7 @@ class RoomInstance implements LogicConnection {
         const p = prev.nodes.get(id);
         if (!p || !sameNode(p, n)) upsert.push(n);
       }
-      for (const id of prev.nodes.keys()) if (!next.nodes.has(id)) remove.push(id);
+      for (const id of prev.nodes.keys()) if (!next.nodes.has(id)) { remove.push(id); delete this.handledInputs[id]; }
       const before = Object.entries(prev.roots);
       if (before.length !== Object.keys(next.roots).length || before.some(([k, v]) => next.roots[k] !== v)) {
         roots = { ...next.roots };
@@ -465,13 +403,4 @@ class RoomInstance implements LogicConnection {
       ...(hasAcks ? { acks } : {}),
     });
   }
-}
-
-/** A logic layer for the given bundled rooms only. */
-export function createInterimLogicLayer(rooms: Record<string, CompiledRoom>): LogicLayer {
-  return {
-    open(room: RoomRef, props: Record<string, Json> = {}) {
-      return new RoomInstance(Object.prototype.hasOwnProperty.call(rooms, room.id) ? rooms[room.id] : undefined, room, props);
-    },
-  };
 }

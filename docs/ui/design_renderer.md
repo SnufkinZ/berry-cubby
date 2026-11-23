@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
-> **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and an interim logic layer that runs bundled official blueprints until the isolated engine exists.
-> **Version:** 0.3.0
+> **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
+> **Version:** 0.3.1
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -15,12 +15,7 @@ already computed and maps every node to a component we wrote and reviewed. It
 evaluates none of her code, so no description, however strange, can make the
 app do anything our components cannot do.
 
-The isolated engine that will run her scripts is not built or validated yet.
-This doc therefore fixes a **version 0** protocol, builds the renderer against
-it, and supplies an interim logic layer for our own bundled blueprints. The
-protocol is expected to change with the engine's validation; the renderer
-reaches it through one adapter so that such changes stay in one place. Nothing
-here promises the renderer will need no change.
+The renderer receives computed nodes from the [isolated engine](../design_isolated_engine.md) through protocol v0. Its adapter applies updates and sends user input through the room connection.
 
 ## 1. Overview
 
@@ -28,11 +23,11 @@ here promises the renderer will need no change.
  bundled room source (.room)                          phone
  ───────────────────────────                          ─────
  template + script                 ┌──────────── logic layer ────────────┐
-   │ app/scripts/compile-rooms.mjs │ interim: runs bundled rooms only    │
-   ▼ (build time)                  │ later:   isolated engine (§8)       │
+   │ app/scripts/compile-rooms.mjs │ QuickJS guest runtime               │
+   ▼ (build time)                  │ one runtime per open room           │
  component tree (JSON)  ─────────▶ │ evaluates expressions, v-if, v-for, │
  + parsed expressions              │ v-model, blueprint instances         │
- + setup module                    └──────┬───────────────────▲──────────┘
+ + script text                     └──────┬───────────────────▲──────────┘
                                           │ snapshot / patch  │ event / input
                                           ▼  (protocol v0)    │
                                    ┌──────────── render layer ────────────┐
@@ -65,12 +60,10 @@ here promises the renderer will need no change.
   every container, including the canvas.
 - A bad node degrades locally to a placeholder and is reported; the room keeps
   working.
-- Our official rooms run before the isolated engine exists, through the same
-  protocol.
+- Official rooms use the same protocol as other room packages.
 
 **Non-Goals (this version)**
-- The isolated engine, resource limits and running her scripts (technical
-  prototype, plan_roadmap).
+- Execution, resource limits and recovery belong to the isolated engine.
 - The server checker. This doc defines what the renderer itself validates;
   the checker's rules stay in the building system and visual system docs.
 - Sockets (`db`, `time`, `notify`, `me`, …), persisted state, durable events.
@@ -84,7 +77,7 @@ here promises the renderer will need no change.
 
 | Item | Owner |
 |---|---|
-| Protocol v0: render description, messages, value segments | `app/src/protocol/` (types only; both layers depend on it, neither on the other) |
+| Protocol v0: render description, messages, value segments | `app/src/protocol/` (message types in index.ts and pure snapshot/patch transitions in tree.ts) |
 | Adapter from protocol messages to the node store | `app/src/render/adapter.ts` (the one place protocol changes land) |
 | Node store, per-node subscription, ordered patch application, input acknowledgement | `app/src/render/store.ts` |
 | Room context and per-node hooks | `app/src/render/context.ts` |
@@ -95,7 +88,7 @@ here promises the renderer will need no change.
 | Flow containers | `app/src/render/registry.tsx` |
 | The content column and room background; canvas geometry | `app/src/render/layout/RoomFrame.tsx`; `app/src/render/layout/Canvas.tsx` |
 | Template parsing: `.room` source → component tree; expression parsing to a restricted AST | `app/src/template/` (build time now; reused by the checker later) |
-| Interim logic layer: reactivity, expression evaluation, tree expansion, patch production | `app/src/logic/` |
+| Guest reactivity and patch production, shared evaluation and expansion | `app/src/engine/guest/` and `app/src/logic/` |
 | Compiling bundled rooms | `app/scripts/compile-rooms.mjs` (`npm run rooms`; `--check` for tests) |
 | Development sample rooms and the gallery's Rooms tab | `app/src/dev/rooms/*.room` (generated modules in `generated/`, never edited by hand); `app/src/dev/RoomsDemo.tsx`; `app/src/dev/brokenRoom.ts` (a hand-written broken description) |
 | Base components, tokens, text roles, motion | Visual system ([design_visual_system.md](design_visual_system.md)); this module only uses them |
@@ -198,6 +191,7 @@ type RenderMessage =
 interface LogicConnection {
   send(msg: RenderMessage): void
   subscribe(listener: (msg: LogicMessage) => void): () => void
+  retry?(): void     // request recovery on the same suspended connection
   close(): void
 }
 
@@ -213,8 +207,7 @@ interface Problem { node?: NodeId; code: string; detail: string }
   entry to a non-root page. Later lists update the tree in one patch. Each
   node id includes its page instance prefix. The shell owns navigation
   decisions and sends a new list when the stack changes (navigation §4.4).
-- Delivery is **asynchronous** in both directions, including in the interim
-  layer, so no code may rely on an answer arriving in the same tick.
+- Delivery is **asynchronous** in both directions, so no code may rely on an answer arriving in the same tick.
 - Delivery is **ordered** in both directions: the logic layer handles render
   messages in the order they were sent, and the renderer applies logic
   messages in the order they were sent.
@@ -269,9 +262,8 @@ function RoomView(props: {
 Official blueprints and development rooms are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
-component tree, the parsed expressions, and the script wrapped as a `setup`
-function that receives the provided APIs and returns the script's top-level
-names. Generated modules live in a `generated/` folder beside their sources,
+compiled pages, parsed expressions, setup source text and a package hash.
+The guest compiles the setup function inside the room runtime. Generated modules live in a `generated/` folder beside their sources,
 are committed, and are written by `npm run rooms`; a `--check` mode and a test
 keep them equal to their sources. Scripts cannot import or export.
 
@@ -368,35 +360,14 @@ sample (§7) and settles the open question in plan_roadmap.
 colors resolve only there. All other room-kind rules (snap, rotation,
 overlap, quotas) are the checker's.
 
-### 5.5 Interim logic layer
+### 5.5 Room logic
 
-- Runs only rooms compiled into the app. It has no API that accepts source
-  text, a tree from the network, or a module path at runtime.
-- It reuses the primitives of `@vue/reactivity` (`ref`, `computed`, `effect`)
-  but not the Vue runtime, so scheduling is defined here, not inherited from
-  Vue. The script API it provides: `useState` (in memory, per room instance
-  and name), `computed`, `watch`. `defineProps` is a compiler macro, handled
-  by `compile-rooms.mjs`, which passes props to `setup`. Provided helpers: `t`
-  (returns a translation segment) and `fmt.date` (returns a date segment).
-  Numbers interpolated into text become number segments.
-- **Scheduling.** Render messages are handled one at a time, in order. For
-  each: run the handler (or write the model); then run the `watch` callbacks
-  whose sources changed, each once, repeating while callbacks cause further
-  changes (up to 20 rounds); then recompute the render description, compare
-  it with the last one per node, and send one patch carrying the acks for
-  that message. Script code never observes a half-applied batch.
-- **All or nothing.** Before each message, the values of every `useState` are
-  copied. If the handler throws, a watcher's source or callback throws, or the
-  watcher chain exceeds its rounds, the failure is reported as a `problem`,
-  every `useState` value returns to its copy, watchers are re-baselined
-  without being called, and no changed node is sent (only the message's
-  acks). Plain variables a script keeps outside `useState` are not restored.
-- An `event` calls the node's handler with the given value; an `input` writes
-  the model. Messages for a node that no longer exists are dropped. `resync`
-  is answered with a snapshot.
-- An exception while computing the render description is reported as a
-  `problem`, and the last good description stays on screen.
-- No resource limits: it only runs our code.
+The [isolated engine](../design_isolated_engine.md) owns script scheduling,
+transactional turns, resource limits and restoration. The host validates the
+candidate tree before publishing a successful turn. The renderer independently
+applies the same pure transition to its last accepted tree. It owns node
+subscriptions and input drafts. A suspended room exposes Retry through its
+existing session. Closing a session releases its tree and drafts.
 
 ## 6. Invariants
 
@@ -418,8 +389,7 @@ overlap, quotas) are the checker's.
 8. Text on a canvas wraps and grows; it is cut only by its own `maxLines`.
 9. Every tappable node's box is at least 44×44 at every supported width; the
    touch area equals the box.
-10. The interim logic layer runs only rooms bundled with the app, and a
-    failed message leaves its `useState` values as they were.
+10. A failed turn keeps the committed room state and render tree.
 11. The renderer depends on the logic layer only through `protocol/`; the
     logic layer never imports from `render/`.
 12. Re-rendering a parent with an equal room ref does not reopen the room.
@@ -446,7 +416,7 @@ Placeholders are quiet in production and labeled in development builds.
 
 **Automated tests** (`app/src/render/__tests__/`, `app/src/logic/__tests__/`,
 `app/src/template/__tests__/`), driven by a scripted fake logic layer where
-interaction matters, or by the interim layer end to end:
+interaction matters, or against the test-only reference layer:
 - a tap and a checkbox change send the right `event` messages;
 - a patch that changes one value re-renders only that node (render counts);
 - reordering a list keeps each item's input text and focus;
@@ -455,14 +425,14 @@ interaction matters, or by the interim layer end to end:
   text; typing then tapping a button that clears the field ends with the
   cleared value; an acknowledged normalized value is adopted;
 - a patch with an unexpected `rev` leads to `resync` and a correct screen,
-  without losing unacknowledged input; with the real interim layer, an
+  without losing unacknowledged input; with the reference layer, an
   acknowledgement lost with a discarded patch is restored by the snapshot, so
   a field cleared afterwards shows empty;
 - a parent re-render with an equal room ref does not reopen the room;
 - a handler that changes state and then throws sends no patch and leaves
   state unchanged; a watcher whose source throws is reported and the room
   keeps answering; snapshots carry handled input sequences;
-- the interim layer's scheduling: several state changes in one handler give
+- the room scheduling contract: several state changes in one handler give
   one patch; `watch` callbacks run once per change before the patch; a
   runaway `watch` chain stops at the depth limit with a `problem`;
 - unknown types, invalid props and a throwing component degrade as in the
@@ -475,14 +445,14 @@ interaction matters, or by the interim layer end to end:
   grow them (growth at text size ×2 and in the pseudo-locale is checked in
   the gallery);
 - a language switch re-renders formatted segments without a logic message;
-- the interim layer: the expression subset rejects assignment, function
+- the test-only reference layer: the expression subset rejects assignment, function
   literals, method calls and prototype names; unknown names fail; `v-if`
   chains, `v-for` with keys and `v-model` expand correctly; patches are
   minimal and asynchronous; only bundled rooms open;
 - generated room modules match their sources.
 
 **Interactive acceptance** in the component gallery, each room running on the
-interim logic layer:
+isolated engine:
 - a flashcard review room (flip, answer, progress);
 - a daily reminder list (add with an input, tick, toggle);
 - a game scoreboard (add players, add points, reorder by score);
@@ -495,8 +465,6 @@ interim logic layer:
 
 ## 8. Deferred Scope
 
-- The isolated engine replaces the interim logic layer; protocol v0 is revised
-  by its validation (plan_roadmap, technical prototype).
 - Persisted state, sockets, durable events, blueprint props/events/slots
   across rooms.
 - `page`, `tabs`, `sheet` and room navigation (navigation shell design).

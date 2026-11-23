@@ -6,6 +6,8 @@
  */
 import type { NodeId, PageInstanceId, RenderNode } from '../protocol/index.ts';
 
+import { patchTree, snapshotTree, type PatchData, type ProtocolTree, type Roots, type SnapshotData } from '../protocol/tree';
+
 export interface InputView {
   /** The latest local text. */
   local: string;
@@ -17,54 +19,31 @@ type Listener = () => void;
 
 export type ApplyResult = { ok: true } | { ok: false; reason: string };
 
-type Roots = Record<PageInstanceId, NodeId>;
-
-function validate(nodes: Map<NodeId, RenderNode>, roots: Roots): ApplyResult {
-  const rootIds = new Set(Object.values(roots));
-  for (const [inst, root] of Object.entries(roots)) {
-    if (!nodes.has(root)) return { ok: false, reason: `root "${root}" of "${inst}" is missing` };
-  }
-  const parentOf = new Map<NodeId, NodeId>();
-  for (const n of nodes.values()) {
-    for (const c of n.children ?? []) {
-      if (!nodes.has(c)) return { ok: false, reason: `"${n.id}" names a missing child "${c}"` };
-      if (parentOf.has(c)) return { ok: false, reason: `"${c}" has two parents` };
-      if (rootIds.has(c)) return { ok: false, reason: `the root "${c}" cannot be a child` };
-      parentOf.set(c, n.id);
-    }
-  }
-  return { ok: true };
-}
-
 function sameRoots(a: Roots, b: Roots): boolean {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
 
-function duplicates(list: RenderNode[]): string | null {
-  const seen = new Set<NodeId>();
-  for (const n of list) {
-    if (seen.has(n.id)) return n.id;
-    seen.add(n.id);
-  }
-  return null;
-}
-
 export class NodeStore {
-  private nodes = new Map<NodeId, RenderNode>();
-  private roots: Roots = {};
-  private rev: number | null = null;
+  private tree?: ProtocolTree;
   private nodeListeners = new Map<NodeId, Set<Listener>>();
   private rootListeners = new Set<Listener>();
   private inputs = new Map<NodeId, { local: string; sent: number; acked: number; view: InputView }>();
 
   get ready(): boolean {
-    return this.rev !== null;
+    return this.tree !== undefined;
   }
 
-  getNode = (id: NodeId): RenderNode | undefined => this.nodes.get(id);
+  reset() {
+    const touched = this.tree?.nodes.keys() ?? [];
+    this.tree = undefined;
+    this.inputs.clear();
+    this.notify(touched, true);
+  }
+
+  getNode = (id: NodeId): RenderNode | undefined => this.tree?.nodes.get(id);
   /** The root node of a page instance, if it is open. */
-  getRoot = (instance: PageInstanceId): NodeId | null => this.roots[instance] ?? null;
+  getRoot = (instance: PageInstanceId): NodeId | null => this.tree?.roots[instance] ?? null;
 
   subscribeNode(id: NodeId, l: Listener): () => void {
     let set = this.nodeListeners.get(id);
@@ -83,38 +62,24 @@ export class NodeStore {
     if (rootChanged) for (const l of [...this.rootListeners]) l();
   }
 
-  applySnapshot(m: { rev: number; roots: Roots; nodes: RenderNode[]; acks?: Record<NodeId, number> }): ApplyResult {
-    const dup = duplicates(m.nodes);
-    if (dup) return { ok: false, reason: `duplicate id "${dup}"` };
-    const next = new Map(m.nodes.map((n) => [n.id, n]));
-    const v = validate(next, m.roots);
-    if (!v.ok) return v;
-    const touched = new Set([...this.nodes.keys(), ...next.keys()]);
-    const rootChanged = !sameRoots(this.roots, m.roots);
-    this.nodes = next;
-    this.roots = { ...m.roots };
-    this.rev = m.rev;
-    for (const id of [...this.inputs.keys()]) if (!next.has(id)) this.inputs.delete(id);
+  applySnapshot(m: SnapshotData): ApplyResult {
+    const result = snapshotTree(m);
+    if (!result.ok) return result;
+    const next = result.tree;
+    const touched = new Set([...(this.tree?.nodes.keys() ?? []), ...next.nodes.keys()]);
+    const rootChanged = !sameRoots(this.tree?.roots ?? {}, next.roots);
+    this.tree = next;
+    for (const id of this.inputs.keys()) if (!next.nodes.has(id)) this.inputs.delete(id);
     this.applyAcks(m.acks, touched);
     this.notify(touched, rootChanged);
     return { ok: true };
   }
 
-  applyPatch(m: { rev: number; upsert: RenderNode[]; remove: NodeId[]; roots?: Roots; acks?: Record<NodeId, number> }): ApplyResult {
-    if (this.rev === null) return { ok: false, reason: 'patch before snapshot' };
-    if (m.rev !== this.rev + 1) return { ok: false, reason: `expected rev ${this.rev + 1}, got ${m.rev}` };
-    const dup = duplicates(m.upsert);
-    if (dup) return { ok: false, reason: `duplicate id "${dup}"` };
-    const next = new Map(this.nodes);
-    for (const id of m.remove) next.delete(id);
-    for (const n of m.upsert) next.set(n.id, n);
-    const roots = m.roots ?? this.roots;
-    const v = validate(next, roots);
-    if (!v.ok) return v;
-    const rootChanged = !sameRoots(roots, this.roots);
-    this.nodes = next;
-    this.roots = { ...roots };
-    this.rev = m.rev;
+  applyPatch(m: PatchData): ApplyResult {
+    const result = patchTree(this.tree, m);
+    if (!result.ok) return result;
+    const rootChanged = !sameRoots(this.tree?.roots ?? {}, result.tree.roots);
+    this.tree = result.tree;
     const touched = new Set<NodeId>([...m.remove, ...m.upsert.map((n) => n.id)]);
     this.applyAcks(m.acks, touched);
     for (const id of m.remove) this.inputs.delete(id);

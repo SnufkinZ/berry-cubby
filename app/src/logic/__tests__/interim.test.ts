@@ -1,7 +1,7 @@
 import type { LogicMessage, RenderMessage, RenderNode } from '../../protocol';
 import { compileRoom } from '../../template/compile';
 import { evaluate, EvalError } from '../evaluate';
-import { createInterimLogicLayer, WATCH_DEPTH_LIMIT, type CompiledRoom } from '../interim';
+import { createInterimLogicLayer, WATCH_DEPTH_LIMIT, type CompiledRoom } from './fixtures/interim';
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 

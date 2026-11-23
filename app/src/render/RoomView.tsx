@@ -14,6 +14,8 @@ import { RoomContext, type RoomContextValue } from './context';
 import { RoomFrame, type Insets } from './layout/RoomFrame';
 import { NodeView } from './registry';
 import { RoomSession } from './session';
+import { Button, Text } from '../design/components';
+import { useT } from '../i18n';
 
 export interface PageViewProps {
   session: RoomSession;
@@ -30,6 +32,8 @@ export interface PageViewProps {
 
 export function PageView({ session, instance, kind, scroll = true, insets, header, meTap, onScrollActivity }: PageViewProps) {
   const { store } = session;
+  const suspended = useSyncExternalStore(session.subscribeStatus, session.isSuspended);
+  const t = useT();
   const ctx = useMemo<RoomContextValue>(
     () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.channel, meTap }),
     [store, kind, session, meTap],
@@ -44,7 +48,10 @@ export function PageView({ session, instance, kind, scroll = true, insets, heade
     <RoomContext.Provider value={ctx}>
       <RoomFrame kind={kind} scroll={scroll} insets={insets} onScrollActivity={onScrollActivity}>
         {header?.(title)}
-        {root ? <NodeView id={root} parentType="room" /> : null}
+        {suspended ? <>
+          <Text>{t('rooms.suspended')}</Text>
+          <Button onPress={session.retry}>{t('rooms.retry')}</Button>
+        </> : root ? <NodeView id={root} parentType="room" /> : null}
       </RoomFrame>
     </RoomContext.Provider>
   );
@@ -65,7 +72,7 @@ const STANDALONE_INSTANCE = 'p1';
 export function RoomView({ room, kind, logic, onProblem, scroll = true, page = 'main' }: RoomViewProps) {
   const [session] = useState(() => new RoomSession());
   useEffect(() => {
-    session.onProblem = onProblem;
+    session.setProblemListener(onProblem);
   }, [session, onProblem]);
 
   // Reopen only when the room itself changes, not when a parent passes an equal ref.

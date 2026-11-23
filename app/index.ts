@@ -1,4 +1,5 @@
 import { registerRootComponent } from 'expo';
+import './src/i18n/intl';
 
 import App from './App';
 

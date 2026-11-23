@@ -1,0 +1,17 @@
+# Isolated Engine Changelog
+
+Source: [design_isolated_engine.md](../design_isolated_engine.md)
+
+## 0.1.2
+
+- Specify shared protocol tree validation, same-connection Retry and the test-only parity reference. Document UTC calendar getters and the local-date requirement for the future time socket.
+
+## 0.1.1
+
+- Define failed-input settlement, atomic recovery through the first valid snapshot, and Retry on a suspended connection. Explicit close releases its volatile checkpoint.
+- Give render/navigation output and checkpoint JSON independent UTF-8 budgets. Separate logical replay from checkpoint restoration and recoverable core loss from host process termination.
+- Add acceptance cases for these contracts and the physical-device measurements needed to finalize provisional limits.
+
+## 0.1.0
+
+- First draft for review: every room runs in the engine (official rooms included, the interim layer retires); room packages from a bundled source and an external source behind the ADR-0001 switch; one QuickJS runtime per open room on one engine thread (a Worker on the web); turns that are all or nothing, including `navigate` requests; checkpoints after each successful turn, generations, rebuild with `pages` replay, suspension after repeated failure; provisional limits; one engine version, guest bundle and limits shared by phone, web and server; deterministic `now` and random seed.

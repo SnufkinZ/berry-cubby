@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": ["expo.modules.quickjsengine.QuickJSEngineModule"] },
+  "apple": { "modules": ["QuickJSEngineModule"], "podspecPath": "QuickJSEngine.podspec" }
+}

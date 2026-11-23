@@ -61,13 +61,14 @@
     "tab_rooms": "Rooms",
     "room_width": "Room width",
     "width_wide": "Wide",
-    "room_flash": "Flashcards (interim logic layer)",
+    "room_flash": "Flashcards",
     "room_remind": "Daily reminders",
     "room_score": "Game scoreboard",
     "room_scene": "Canvas scene (her room)",
     "room_broken": "Broken room (contained failures)",
     "problems": "Problems reported",
-    "no_problems": "None"
+    "no_problems": "None",
+    "engine_faults": "Engine recovery"
   },
   "tint": {
     "lavender": "Lavender",
@@ -115,6 +116,12 @@
       "plant_other": "Watered {{count}} times",
       "wave": "Wave",
       "tiny": "Hi"
-    }
+    },
+    "suspended": "This room is paused.",
+    "retry": "Retry",
+    "fault_throw": "Test rollback",
+    "fault_timeout": "Test time limit",
+    "fault_memory": "Test memory limit",
+    "fault_stack": "Test stack limit"
   }
 }

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(room_engine LANGUAGES C CXX)
+add_library(room_engine SHARED ../core/engine.c ../vendor/quickjs-amalgam.c src/main/cpp/bridge.cpp)
+target_compile_definitions(room_engine PRIVATE _GNU_SOURCE)
+target_include_directories(room_engine PRIVATE ../core)
+target_link_libraries(room_engine PRIVATE m)

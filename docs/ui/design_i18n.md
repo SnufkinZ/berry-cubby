@@ -1,7 +1,7 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.2.1
+> **Version:** 0.2.2
 > **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
@@ -174,6 +174,7 @@ interface MoneyAmount { readonly currency: string; readonly amount: string }
   `'system'`, walk the device's preferred-language list and take the first
   entry whose `matches` fits; if none fits, use `en`. Build the
   `FormatContext` from the device region, time zone and hour cycle.
+- The native entry point loads Intl list-formatting support and the bundled locale data before initializing the app. Web uses the browser implementation. When adding a supported locale, include its list-format data for Hermes.
 - **Switching is atomic:** load the target language's messages first; only
   when they are ready do the UI language, script (fonts, line heights) and
   direction change together, in one update. The UI never shows a mix of old

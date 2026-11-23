@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.1
+
+- Share pure tree transitions with the engine host while keeping input drafts and subscriptions in the renderer. Room sessions forward Retry and the guest runs compiled room packages.
+
 ## 0.3.0
 
 - Render all open instances from one room connection. Document instance-prefixed ids, per-instance roots, full page lists and shell-owned navigation requests.

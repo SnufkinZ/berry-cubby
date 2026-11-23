@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.2
+
+- Document native Intl list formatting and its locale data requirement. Add localized room failure and Retry labels.
+
 ## 0.2.1
 
 - Development sample rooms keep their fixed text under the `rooms.` namespace.

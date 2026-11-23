@@ -1,0 +1,98 @@
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -109,7 +109,7 @@
+ #endif
+ #if defined(__APPLE__)
+ #include <malloc/malloc.h>
+-#elif defined(__linux__) || defined(__ANDROID__) || defined(__CYGWIN__) || defined(__GLIBC__)
++#elif defined(__linux__) || defined(__ANDROID__) || defined(__CYGWIN__) || defined(__GLIBC__) || defined(__EMSCRIPTEN__)
+ #include <malloc.h>
+ #elif defined(__FreeBSD__)
+ #include <malloc_np.h>
+@@ -658,7 +658,7 @@
+     return malloc_size(ptr);
+ #elif defined(_WIN32)
+     return _msize((void *)ptr);
+-#elif defined(__linux__) || defined(__ANDROID__) || defined(__CYGWIN__) || defined(__FreeBSD__) || defined(__GLIBC__)
++#elif defined(__linux__) || defined(__ANDROID__) || defined(__CYGWIN__) || defined(__FreeBSD__) || defined(__GLIBC__) || defined(__EMSCRIPTEN__)
+     return malloc_usable_size((void *)ptr);
+ #else
+     return 0;
+@@ -8876,6 +8876,9 @@
+     uintptr_t stack_size; /* in bytes, 0 if no limit */
+     uintptr_t stack_top;
+     uintptr_t stack_limit; /* lower stack limit */
++#ifdef __EMSCRIPTEN__
++    unsigned wasm_call_depth; /* VM frames also consume the browser's separate call stack. */
++#endif
+ 
+     JSValue current_exception;
+     /* true if inside an out of memory error, to avoid recursing */
+@@ -18208,6 +18211,8 @@
+ JSValue JS_ThrowOutOfMemory(JSContext *ctx)
+ {
+     JSRuntime *rt = ctx->rt;
++    extern void room_resource_fault(JSRuntime *, const char *);
++    room_resource_fault(rt, "memory");
+     if (!rt->in_out_of_memory) {
+         rt->in_out_of_memory = true;
+         JS_ThrowInternalError(ctx, "out of memory");
+@@ -18218,6 +18223,8 @@
+ 
+ static JSValue JS_ThrowStackOverflow(JSContext *ctx)
+ {
++    extern void room_resource_fault(JSRuntime *, const char *);
++    room_resource_fault(ctx->rt, "stack");
+     return JS_ThrowRangeError(ctx, "Maximum call stack size exceeded");
+ }
+ 
+@@ -28254,7 +28261,26 @@
+ }
+ 
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
++#ifdef __EMSCRIPTEN__
++static JSValue room_call_internal(JSContext *, JSValueConst, JSValueConst, JSValueConst,
++                                  int, JSValueConst *, int);
++static JSValue JS_CallInternal(JSContext *ctx, JSValueConst fn, JSValueConst self,
++                               JSValueConst target, int argc, JSValueConst *argv, int flags)
++{
++    JSRuntime *rt = ctx->rt;
++    /* Reserve 2 KiB per interpreter activation for the machine stack in addition
++       to QuickJS's existing byte-accurate check on the Wasm linear stack. */
++    if (rt->stack_size && rt->wasm_call_depth >= rt->stack_size / 2048)
++        return JS_ThrowStackOverflow(ctx);
++    rt->wasm_call_depth++;
++    JSValue result = room_call_internal(ctx, fn, self, target, argc, argv, flags);
++    rt->wasm_call_depth--;
++    return result;
++}
++static JSValue room_call_internal(JSContext *caller_ctx, JSValueConst func_obj,
++#else
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
++#endif
+                                JSValueConst this_obj, JSValueConst new_target,
+                                int argc, JSValueConst *argv, int flags)
+ {
+@@ -58560,7 +58586,9 @@
+ /* OS dependent. d = argv[0] is in ms from 1970. Return the difference
+    between UTC time and local time 'd' in minutes */
+ static int getTimezoneOffset(int64_t time) {
+-#if defined(_WIN32)
++#if 1 /* Room scripts share UTC regardless of the host timezone. */
++    return 0;
++#elif defined(_WIN32)
+     DWORD r;
+     TIME_ZONE_INFORMATION t;
+     r = GetTimeZoneInformation(&t);
+@@ -66619,6 +66647,11 @@
+ }
+ 
+ /* eval */
++
++void room_disable_compiler(JSContext *ctx)
++{
++    ctx->eval_internal = NULL;
++}
+ 
+ void JS_AddIntrinsicEval(JSContext *ctx)
+ {

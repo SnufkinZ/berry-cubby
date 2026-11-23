@@ -1,0 +1,128 @@
+{
+  "design": "Isolated engine 0.1.1",
+  "date": "2026-11-23",
+  "engine": {
+    "quickjsNg": "v0.12.1",
+    "upstreamCommit": "58bdcf0ce35594df30bf5cfbba3be8b454799cc0",
+    "guestSha256": "b221830eee7359768b6d09058f90c65de783ce89282d272e200a784694918aa7",
+    "flashcardPackageSha256": "6504211b98e8f191b5375a4b632620b37ec569495e605d03307758bb9e991663",
+    "artifacts": [
+      {
+        "file": "app/android/app/build/outputs/apk/debug/app-debug.apk",
+        "sha256": "aa48174731782bc6bc118e976fbd97290c9722f6294c77aca68039356f3401e2"
+      },
+      {
+        "file": "app/public/engine/quickjs.wasm",
+        "sha256": "5da8aef4b7d9c8e1b82701b28a9da0620bb77d00926afd466065e5a39ce79b46"
+      },
+      {
+        "file": "app/modules/quickjs-engine/core/engine.c",
+        "sha256": "231d339d8a284ad7a0fa02b506d42ea69e90af3e78a2c26f9d071e30bcac10f0"
+      },
+      {
+        "file": "app/modules/quickjs-engine/vendor/quickjs-amalgam.c",
+        "sha256": "2cfdfa6c12465e46d41feb90c1c208550c90eb4bb1532904ae980f1e773fcd12"
+      }
+    ]
+  },
+  "limits": {
+    "status": "provisional until physical Android measurements",
+    "messageMs": 50,
+    "loadMs": 250,
+    "heapMiB": 8,
+    "stackKiB": 512
+  },
+  "automated": {
+    "suites": 15,
+    "testsPassed": 147,
+    "documentationTestsPassed": 40,
+    "typecheck": "passed",
+    "lint": "passed",
+    "generatedGuestAndRooms": "match sources",
+    "parity": [
+      "flashcards",
+      "reminders",
+      "scoreboard",
+      "scene"
+    ],
+    "baseline": "Flashcard snapshot and patch transcript against the interim layer, including two missed cards, their review order, resync and deck restart."
+  },
+  "web": {
+    "build": "Expo web export, desktop Windows, headless Google Chrome",
+    "runner": "app/scripts/accept-engine-chrome.mjs",
+    "browser": "157.0.8103.79",
+    "cards": 4,
+    "forgotten": "meticulous",
+    "practiced": true,
+    "restarted": true,
+    "neighborFlipped": true,
+    "faults": [
+      "error",
+      "timeout",
+      "memory",
+      "stack"
+    ],
+    "retry": true,
+    "workerRestarted": true,
+    "pageErrors": [],
+    "flipDomMs": [
+      3.599999999627471,
+      3.300000000745058,
+      3.599999999627471,
+      7.2000000001862645,
+      2.599999999627471,
+      4.6000000005587935,
+      2.8999999994412065,
+      3.7999999998137355,
+      4.599999999627471,
+      3.7000000001862645,
+      3.400000000372529,
+      4.8999999994412065,
+      4.2999999998137355,
+      4.8999999994412065,
+      4.800000000745058,
+      4.699999999254942,
+      3.2999999998137355,
+      3.900000000372529,
+      5.2999999998137355,
+      4.400000000372529,
+      4.8999999994412065,
+      5.099999999627471,
+      4.800000000745058,
+      4.599999999627471
+    ],
+    "workerRecovery": "The second card remained on its back at 1/4 after the shared Worker exited. Answering it advanced to the third card at 2/4.",
+    "timing": {
+      "measure": "DOM click capture to MutationObserver seeing the opposite card face on a warm room after Worker recovery. Both readings use performance.now() in the browser. Display presentation and physical-device frame times are unmeasured.",
+      "samples": 24,
+      "medianMs": 4.5,
+      "nearestRankP95Ms": 5.3
+    }
+  },
+  "android": {
+    "build": "Expo development client, debug APK with final JavaScript served by Metro",
+    "appId": "com.anonymous.strawberry",
+    "emulator": "Medium_Phone_API_36.1",
+    "api": 36,
+    "abi": "x86_64",
+    "runner": "app/scripts/accept-engine-android.py",
+    "serial": "emulator-5582",
+    "cards": 4,
+    "forgotten": "meticulous",
+    "practiced": true,
+    "restarted": true,
+    "neighborFlipped": true,
+    "faults": [
+      "engine_error",
+      "engine_memory",
+      "engine_stack",
+      "engine_timeout"
+    ],
+    "retry": true,
+    "coldStartVerified": true
+  },
+  "pending": [
+    "Physical Android timing, process memory and selection of production budgets",
+    "iOS build and device acceptance"
+  ]
+}

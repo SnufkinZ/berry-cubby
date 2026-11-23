@@ -6,6 +6,7 @@
  * values, unknown names and a `v-for` without `:key` fail the build.
  */
 import { parse as parseScript } from '@babel/parser';
+import { createHash } from 'node:crypto';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import type { Cell, Json } from '../protocol/index.ts';
@@ -326,24 +327,14 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
 
 /** The generated TypeScript module for one room. */
 export function emitModule(c: CompiledSource, sourcePath: string): string {
-  const indent = (s: string) =>
-    s
-      .split('\n')
-      .map((l) => (l ? `    ${l}` : l))
-      .join('\n');
+  const script = [`const { ${[...SCRIPT_APIS, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
+    `return { ${c.bindings.join(', ')} };`].join('\n');
+  const content = { format: 1, id: c.id, pages: c.pages, script };
+  const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex');
   return [
     `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,
-    '// @ts-nocheck',
-    '/* eslint-disable */',
-    'export const room = {',
-    `  id: ${JSON.stringify(c.id)},`,
-    `  pages: ${JSON.stringify(c.pages)},`,
-    '  setup(__api, __props) {',
-    `    const { ${[...SCRIPT_APIS, ...HELPERS].join(', ')} } = __api;`,
-    indent(c.setupBody),
-    `    return { ${c.bindings.join(', ')} };`,
-    '  },',
-    '};',
+    `import type { RoomPackage } from '../../../engine/types';`,
+    `export const room: RoomPackage = ${JSON.stringify({ ...content, hash })};`,
     '',
   ].join('\n');
 }

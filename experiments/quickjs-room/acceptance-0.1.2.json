@@ -1,0 +1,152 @@
+{
+  "design": "Isolated engine 0.1.2 (review of 0.1.1)",
+  "date": "2026-11-23",
+  "navigationBaseline": {
+    "commit": "f1527a4",
+    "tests": 118
+  },
+  "engineVerification": {
+    "appTests": 148,
+    "suites": 16,
+    "documentationTests": 40,
+    "typecheck": "passed",
+    "lint": "passed"
+  },
+  "vendorReplay": {
+    "source": "quickjs-emscripten",
+    "commit": "df4efb9ef2cb25c417ecb57986da462d11b244ed",
+    "filesVerified": [
+      "quickjs-amalgam.c",
+      "quickjs.h",
+      "quickjs-libc.h",
+      "VERSION"
+    ],
+    "patchedSourceSha256": "2f200824c3156c7d2b19aa2c49f96f153708b5efec558b85347506856b62d5d9",
+    "normalization": "Canonical LF source. The previous record preserves the byte hash of the CRLF Windows checkout used for that build."
+  },
+  "web": [
+    {
+      "exportedBundleSha256": "32538a54d535307640efe8d99bf79b1a54eb1338481a891f72fdf9390e58ec37",
+      "verifiedHttpAssets": [
+        "/engine/worker.mjs",
+        "/engine/quickjs.wasm"
+      ],
+      "browser": "157.0.8103.79",
+      "mount": "/",
+      "cards": 4,
+      "forgotten": "meticulous",
+      "practiced": true,
+      "restarted": true,
+      "neighborFlipped": true,
+      "faults": [
+        "error",
+        "timeout",
+        "memory",
+        "stack"
+      ],
+      "retry": true,
+      "workerRestarted": true,
+      "pageErrors": [],
+      "flipDomMs": [
+        3.899999998509884,
+        2.699999999254942,
+        5,
+        6.300000000745058,
+        4.699999999254942,
+        6.099999999627471,
+        4.5,
+        3.5,
+        3.099999999627471,
+        2.799999998882413,
+        4.599999999627471,
+        5.599999999627471,
+        3.100000001490116,
+        2.799999998882413,
+        4.199999999254942,
+        2.099999999627471,
+        3.400000000372529,
+        2.5,
+        5,
+        2.699999999254942,
+        5.800000000745058,
+        5.600000001490116,
+        4.800000000745058,
+        2.800000000745058
+      ]
+    },
+    {
+      "exportedBundleSha256": "be58f7694fef16ef408e7278bf0e7ff81578fbb75d15031459016e843cd076ee",
+      "verifiedHttpAssets": [
+        "/demo/engine/worker.mjs",
+        "/demo/engine/quickjs.wasm"
+      ],
+      "browser": "157.0.8103.79",
+      "mount": "/demo/",
+      "cards": 4,
+      "forgotten": "meticulous",
+      "practiced": true,
+      "restarted": true,
+      "neighborFlipped": true,
+      "faults": [
+        "error",
+        "timeout",
+        "memory",
+        "stack"
+      ],
+      "retry": true,
+      "workerRestarted": true,
+      "pageErrors": [],
+      "flipDomMs": [
+        3,
+        3.5,
+        5.700000001117587,
+        5.100000001490116,
+        4.299999998882413,
+        3.400000000372529,
+        5.099999999627471,
+        4.299999998882413,
+        4.900000000372529,
+        4.799999998882413,
+        3.699999999254942,
+        5.300000000745058,
+        2.599999999627471,
+        2.699999999254942,
+        4.400000000372529,
+        2.900000000372529,
+        3,
+        2.799999998882413,
+        3.299999998882413,
+        2.600000001490116,
+        3.200000001117587,
+        2.799999998882413,
+        3.299999998882413,
+        3.200000001117587
+      ]
+    }
+  ],
+  "limits": "Provisional until physical Android measurements.",
+  "priorAndroidAttempts": [
+    "First install displayed the Expo developer menu. The runner now dismisses the onboarding prompt when looking for the gallery.",
+    "Android stopped the foreground application during a WebView package update (ApplicationExitInfo: PACKAGE UPDATED). The interrupted run was excluded.",
+    "On the fresh emulator, the stack-test button scrolled below the viewport after Retry. The click runner now finds it by scrolling before tapping it."
+  ],
+  "android": {
+    "device": "Medium_Phone_API_36.1, x86_64 (read-only)",
+    "build": "Previously accepted debug native APK with the reviewed JavaScript from Metro. Wi-Fi and cellular data were disabled on this emulator; Metro used adb reverse.",
+    "apkSha256": "aa48174731782bc6bc118e976fbd97290c9722f6294c77aca68039356f3401e2",
+    "serial": "emulator-5586",
+    "cards": 4,
+    "forgotten": "meticulous",
+    "practiced": true,
+    "restarted": true,
+    "neighborFlipped": true,
+    "faults": [
+      "engine_error",
+      "engine_memory",
+      "engine_stack",
+      "engine_timeout"
+    ],
+    "retry": true,
+    "coldStartVerified": true
+  }
+}

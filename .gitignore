@@ -14,3 +14,4 @@ __pycache__/
 
 # Personal Chinese drafts (originals of the English specs in docs/)
 local_notes/
+.engine-build/

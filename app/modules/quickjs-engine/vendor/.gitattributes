@@ -1,0 +1,6 @@
+# Preserve upstream formatting and the context lines of the replayable patch.
+*.c text eol=lf -whitespace
+*.h text eol=lf -whitespace
+LICENSE -whitespace
+VERSION text eol=lf
+*.patch -text -whitespace

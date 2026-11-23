@@ -1,6 +1,6 @@
 /**
  * Interactive acceptance for the renderer (docs/ui/design_renderer.md §7):
- * sample rooms running on the interim logic layer, a broken room, and a
+ * sample rooms running in QuickJS, a renderer fault fixture, and a
  * room-width switch (320, 390, 480, wide).
  */
 import { useCallback, useState, type ReactNode } from 'react';
@@ -10,17 +10,19 @@ import { Button, Card, Text } from '../design/components';
 import { useTheme } from '../design/theme';
 import { space } from '../design/tokens';
 import { useT } from '../i18n';
-import { createInterimLogicLayer, type CompiledRoom } from '../logic/interim';
+import { createEngine } from '../engine/host/layer';
+import { platform } from '../engine/platform';
 import type { Problem, RoomKind, RoomRef } from '../protocol/index.ts';
 import { RoomView } from '../render/RoomView';
 import { brokenLogic } from './brokenRoom';
 import { rooms } from './rooms/generated';
 
-const logic = createInterimLogicLayer(rooms as unknown as Record<string, CompiledRoom>);
+const logic = createEngine(platform, rooms);
 const WIDTHS = [320, 390, 480, 0] as const; // 0 = the full available width
 
 const SAMPLES: { ref: RoomRef; kind: RoomKind; title: string }[] = [
   { ref: { id: 'flashcards' }, kind: 'app', title: 'gallery.room_flash' },
+  { ref: { id: 'faults' }, kind: 'app', title: 'gallery.engine_faults' },
   { ref: { id: 'reminders' }, kind: 'app', title: 'gallery.room_remind' },
   { ref: { id: 'scoreboard' }, kind: 'app', title: 'gallery.room_score' },
   { ref: { id: 'scene' }, kind: 'her', title: 'gallery.room_scene' },

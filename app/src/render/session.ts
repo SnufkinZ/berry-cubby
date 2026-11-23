@@ -9,18 +9,37 @@ import { connectStore, type RoomChannel, type RoomConnection } from './adapter';
 import { NodeStore } from './store';
 
 export class RoomSession {
+  private paused = false;
+  private statusListeners = new Set<() => void>();
+  private detachStatus?: () => void;
+  isSuspended = () => this.paused;
+  subscribeStatus = (fn: () => void) => {
+    this.statusListeners.add(fn);
+    return () => { this.statusListeners.delete(fn); };
+  };
+  retry = () => this.conn?.retry?.();
+  private setPaused(value: boolean) {
+    if (value === this.paused) return;
+    this.paused = value;
+    this.statusListeners.forEach(fn => fn());
+  }
   readonly store = new NodeStore();
   private seen = new Set<string>();
   private conn: LogicConnection | null = null;
   private rc: RoomConnection | null = null;
   private sentPages: string | null = null;
   onProblem: ((p: Problem) => void) | undefined;
+  setProblemListener(listener: ((p: Problem) => void) | undefined) { this.onProblem = listener; }
   onNavigate: ((r: NavigateRequest) => void) | undefined;
 
   /** Opens the room in the logic layer. Nothing is drawn until `setPages` names the open instances. */
   open(logic: LogicLayer, roomId: string) {
     this.close();
     this.conn = logic.open({ id: roomId });
+    this.detachStatus = this.conn.subscribe(m => {
+      if (m.type === 'problem' && m.problem.code === 'room_suspended') this.setPaused(true);
+      if (m.type === 'snapshot') this.setPaused(false);
+    });
     this.rc = connectStore(this.conn, this.store, this.report, (r) => {
       if (this.onNavigate) this.onNavigate(r);
       else this.report({ code: 'nav_refused', detail: `${r.action}: navigation is not available here` });
@@ -41,10 +60,13 @@ export class RoomSession {
   }
 
   close() {
+    this.detachStatus?.();
+    this.setPaused(false);
     this.rc?.disconnect();
     this.conn?.close();
     this.rc = null;
     this.conn = null;
+    this.store.reset();
   }
 
   /** Reports each distinct problem once. */

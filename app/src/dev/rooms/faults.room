@@ -1,0 +1,16 @@
+<template>
+  <stack gap="s" padding="m">
+    <text>{{ count }}</text>
+    <button @click="fail">{{ t('rooms.fault_throw') }}</button>
+    <button @click="work">{{ t('rooms.fault_timeout') }}</button>
+    <button @click="allocate">{{ t('rooms.fault_memory') }}</button>
+    <button @click="recurse">{{ t('rooms.fault_stack') }}</button>
+  </stack>
+</template>
+<script setup>
+const count = useState('count', 0)
+function fail() { count.value++; room.back(); throw new Error('sample failed turn') }
+function work() { while (true) { count.value++ } }
+function allocate() { const blocks = []; for (let i = 0; i < 192; i++) blocks.push(new ArrayBuffer(65536)) }
+function recurse() { return 1 + recurse() }
+</script>

@@ -15,16 +15,20 @@ app/
 |-- tsconfig.json      # TypeScript config (extends expo/tsconfig.base)
 |-- eslint.config.js   # eslint-config-expo (run via `npx expo lint`)
 |-- LICENSE            # MIT license shipped with the Expo template
+|-- modules/           # local QuickJS Expo module
+|-- public/            # browser worker and WebAssembly build
 |-- assets/            # icons, splash, favicon
 |-- scripts/           # generate-showcase-tokens.mjs: writes design/showcase.html's token block from tokens.ts
 `-- src/
     |-- design/        # tokens.ts (single token source), contrast, fonts, theme context, components/
     |-- i18n/          # locale registry, locales/*.json, store (switching, preference), hooks, formatting
-    |-- protocol/      # room protocol types
+    |-- engine/        # host, sandbox runtime and platform adapters
+    |-- protocol/      # room protocol types and pure tree validation
     |-- logic/         # room logic, expression evaluation and tree expansion
     |-- template/      # room compiler and syntax tree
     |-- render/        # room renderer and page sessions
     `-- dev/           # development-only screens (component gallery)
+...
 ```
 
 Tests sit in `__tests__/` beside the code (`npm test`). Never hand-edit the

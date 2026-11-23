@@ -1,0 +1,2123 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`preserves the wire description through a mixed round, missed-card practice and a fresh deck 1`] = `
+[
+  {
+    "nodes": [
+      {
+        "id": "p1/n3",
+        "props": {
+          "role": "title",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.title",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 0,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n3",
+          "p1/n4",
+        ],
+        "id": "p1/n2",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 0,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "serendipity",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+    "protocol": 0,
+    "rev": 0,
+    "roots": {
+      "p1": "p1/n1",
+    },
+    "type": "snapshot",
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 1,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "finding something good by chance",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 2,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "serendipity",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 3,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "finding something good by chance",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 4,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 1,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 1,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "meticulous",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 5,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "very careful about small details",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "nodes": [
+      {
+        "id": "p1/n3",
+        "props": {
+          "role": "title",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.title",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 1,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n3",
+          "p1/n4",
+        ],
+        "id": "p1/n2",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 1,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "very careful about small details",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+    "protocol": 0,
+    "rev": 5,
+    "roots": {
+      "p1": "p1/n1",
+    },
+    "type": "snapshot",
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 6,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 2,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 2,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "resilient",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 7,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "able to recover quickly",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 8,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 3,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 3,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "candid",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 9,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "honest and direct",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n6",
+      "p1/card",
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 10,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 4,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 4,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n12",
+        "props": {
+          "size": "s",
+        },
+        "type": "me",
+      },
+      {
+        "id": "p1/n14",
+        "props": {},
+        "text": [
+          {
+            "key": "rooms.flash.finished",
+            "kind": "t",
+            "vars": {
+              "count": {
+                "kind": "number",
+                "value": 2,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n14",
+        ],
+        "id": "p1/n13",
+        "props": {},
+        "type": "bubble",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n15",
+        "props": {},
+        "text": [
+          {
+            "key": "rooms.flash.again",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n12",
+          "p1/n13",
+          "p1/n15",
+        ],
+        "id": "p1/n11",
+        "props": {
+          "align": "center",
+          "gap": "s",
+        },
+        "type": "stack",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/n11",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n12",
+      "p1/n14",
+      "p1/n13",
+      "p1/n15",
+      "p1/n11",
+    ],
+    "rev": 11,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 0,
+              },
+              "total": {
+                "kind": "number",
+                "value": 2,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 2,
+          "value": 0,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "meticulous",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 12,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "very careful about small details",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 13,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 1,
+              },
+              "total": {
+                "kind": "number",
+                "value": 2,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 2,
+          "value": 1,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "candid",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 14,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "honest and direct",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n6",
+      "p1/card",
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 15,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 2,
+              },
+              "total": {
+                "kind": "number",
+                "value": 2,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 2,
+          "value": 2,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n12",
+        "props": {
+          "size": "s",
+        },
+        "type": "me",
+      },
+      {
+        "id": "p1/n14",
+        "props": {},
+        "text": [
+          {
+            "key": "rooms.flash.finished",
+            "kind": "t",
+            "vars": {
+              "count": {
+                "kind": "number",
+                "value": 0,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n14",
+        ],
+        "id": "p1/n13",
+        "props": {},
+        "type": "bubble",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n15",
+        "props": {},
+        "text": [
+          {
+            "key": "rooms.flash.again",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n12",
+          "p1/n13",
+          "p1/n15",
+        ],
+        "id": "p1/n11",
+        "props": {
+          "align": "center",
+          "gap": "s",
+        },
+        "type": "stack",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/n11",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n12",
+      "p1/n14",
+      "p1/n13",
+      "p1/n15",
+      "p1/n11",
+    ],
+    "rev": 16,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 0,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 0,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "serendipity",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "nodes": [
+      {
+        "id": "p1/n3",
+        "props": {
+          "role": "title",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.title",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 0,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n3",
+          "p1/n4",
+        ],
+        "id": "p1/n2",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 0,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "serendipity",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+    "protocol": 0,
+    "rev": 16,
+    "roots": {
+      "p1": "p1/n1",
+    },
+    "type": "snapshot",
+  },
+  {
+    "remove": [
+      "p1/n7",
+    ],
+    "rev": 17,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "finding something good by chance",
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n9",
+        "props": {
+          "tone": "soft",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.forgot",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "events": [
+          "click",
+        ],
+        "id": "p1/n10",
+        "props": {
+          "tone": "primary",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.got",
+            "kind": "t",
+          },
+        ],
+        "type": "button",
+      },
+      {
+        "children": [
+          "p1/n9",
+          "p1/n10",
+        ],
+        "id": "p1/n8",
+        "props": {
+          "gap": "s",
+        },
+        "type": "row",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+          "p1/n8",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+  {
+    "remove": [
+      "p1/n9",
+      "p1/n10",
+      "p1/n8",
+    ],
+    "rev": 18,
+    "type": "patch",
+    "upsert": [
+      {
+        "id": "p1/n4",
+        "props": {
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.count",
+            "kind": "t",
+            "vars": {
+              "done": {
+                "kind": "number",
+                "value": 1,
+              },
+              "total": {
+                "kind": "number",
+                "value": 4,
+              },
+            },
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n5",
+        "props": {
+          "max": 4,
+          "value": 1,
+        },
+        "type": "progress",
+      },
+      {
+        "id": "p1/n6",
+        "props": {
+          "align": "center",
+          "role": "display",
+        },
+        "text": [
+          "meticulous",
+        ],
+        "type": "text",
+      },
+      {
+        "id": "p1/n7",
+        "props": {
+          "align": "center",
+          "color": "muted",
+          "role": "caption",
+        },
+        "text": [
+          {
+            "key": "rooms.flash.tap",
+            "kind": "t",
+          },
+        ],
+        "type": "text",
+      },
+      {
+        "children": [
+          "p1/n6",
+          "p1/n7",
+        ],
+        "events": [
+          "click",
+        ],
+        "id": "p1/card",
+        "props": {
+          "color": "cream",
+          "padding": "l",
+          "radius": "l",
+        },
+        "type": "card",
+      },
+      {
+        "children": [
+          "p1/n2",
+          "p1/n5",
+          "p1/card",
+        ],
+        "id": "p1/n1",
+        "props": {
+          "gap": "m",
+          "padding": "m",
+        },
+        "type": "stack",
+      },
+    ],
+  },
+]
+`;

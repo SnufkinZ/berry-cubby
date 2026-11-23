@@ -1,0 +1,525 @@
+# Isolated Engine (the Logic Layer That Runs Room Scripts)
+
+> **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
+> **Version:** 0.1.2
+> **Status:** Approved for implementation
+> **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
+> **Location:** `docs/design_isolated_engine.md`
+> **Code:** `app/src/engine/**`, `app/modules/quickjs-engine/**`, `app/public/engine/**`, `app/scripts/build-guest.mjs`, `app/scripts/build-engine-web.py`, `app/scripts/verify-engine-vendor.py`, `app/scripts/engine-test-worker.mjs`, `app/scripts/accept-engine-*`, `app/scripts/with-windows-cmake.js`, `app/scripts/windows-object-paths.cmake`
+
+## 0. Design Intent
+
+Her code will have bugs: loops that never end, lists that grow forever,
+handlers that throw halfway. The app's promises (it does not crash, does not
+freeze, does not lose or half-write what you see) are platform mechanism
+(PRINCIPLES.md §2), so they must hold **whatever her code does**. The engine
+is the box that makes that true: her code runs only inside it, sees only what
+we put there, and is stopped and rolled back by limits she cannot change.
+
+Every room runs through this one path, our official rooms included, so the
+path is exercised daily before her own scripts are ever enabled. To the
+render layer and the shell the engine is just another `LogicLayer`; nothing
+above protocol v0 learns that a box exists.
+
+## 1. Overview
+
+```
+ app JS thread (Hermes)                engine thread (one per app process)
+ ──────────────────────                ─────────────────────────────────────
+ shell ─┐                              ┌─ runtime: room "today"   (gen 3) ─┐
+ RoomView ── LogicConnection ──┐       │   guest runtime + room script     │
+                               ▼       ├─ runtime: room "flashcards" (gen 1)┤
+                    host adapter ──── turns (JSON) ───▶ one turn at a time │
+                    (app/src/engine)◀── results (JSON) ─ …                 │
+                    · room sources                     └───────────────────┘
+                    · generations, checkpoints, latest `pages`
+                    · limits config, problem reporting
+```
+
+- **Host adapter:** TypeScript on the app's JS thread. Implements
+  `LogicLayer`, owns everything that must survive a runtime being thrown away,
+  and talks to the engine only by sending turns and receiving results.
+- **Engine core:** native (Android, iOS) or WebAssembly in a Worker (web).
+  Creates, runs and destroys QuickJS runtimes; enforces memory, stack and time
+  limits; knows nothing about rooms, pages or protocol.
+- **Guest runtime:** our JavaScript, loaded into every runtime before the
+  room's script: reactivity, expression evaluation, tree expansion, patch
+  production and scheduling, i.e. today's interim logic layer moved inside.
+- **Room package:** a compiled room (component trees and script text). The
+  room's script runs on top of the guest runtime and sees only the script API.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- The platform contains script exceptions and resource failures in their
+  room. Scripts have no access to other rooms, the app's JavaScript engine,
+  the network or the device. Host process loss has the boundary in §5.4.
+- A failed turn leaves the room showing its last successful state, or a
+  suspended placeholder; never a half-applied change.
+- One failing room never stops or resets another room.
+- Successful full-session replays produce the same logical outputs across
+  supported platforms under the conditions in §5.8.
+- All existing rooms (the sample rooms, Today and other official rooms) run in
+  the engine, and the interim logic layer is retired.
+- The renderer uses protocol v0 with navigation §4.4. The platform
+  placeholder exposes a host-owned Retry action (§5.4).
+
+**Non-Goals (this version)**
+- Sockets other than state and navigation: `db`, `time`, `notify`, `me`,
+  `ai`, `random`, `signal`, `events`, device capabilities (§8).
+- State that survives closing a room or restarting the app; durable events;
+  waking closed rooms.
+- The server checker itself. This doc fixes only what the server must share
+  with the phone (§5.7).
+- Final limit values: they are provisional until measured on physical devices
+  (plan_roadmap gate).
+- Running more than one engine thread, or preempting a turn to let another
+  room run.
+
+## 3. Boundary and Ownership
+
+| Item | Owner |
+|---|---|
+| `EngineLogicLayer` (implements `LogicLayer`), room sources, generations, checkpoints, input settlement, latest `pages`, suspension and the platform Retry action | `app/src/engine/host/` |
+| Limits configuration | `app/src/engine/limits.ts` (platform-owned; not readable or writable from a room) |
+| Guest runtime source: script API, scheduling, all-or-nothing turns, checkpoint export and import | `app/src/engine/guest/`, reusing `app/src/logic/` (evaluation, expansion) and `@vue/reactivity` |
+| Guest bundle: one self-contained JavaScript file built from the guest source; committed, with its SHA-256 | `app/scripts/build-guest.mjs` → `app/src/engine/generated/` |
+| Engine core on Android and iOS: runtimes, limits, the engine thread; vendored quickjs-ng | `app/modules/quickjs-engine/` (Expo Module; Kotlin + JNI, Swift, C) |
+| Engine core on the web: one module Worker, the patched WebAssembly build of the same quickjs-ng | `app/public/engine/`; platform adapter in `app/src/engine/platform.web.ts` and reproducible patch under `app/modules/quickjs-engine/vendor/patches/` |
+| Room package format | This doc (§4.1). Bundled packages are produced by `compile-rooms.mjs`; external packages by the checker (deferred) |
+| Whether external packages may load on a platform | The platform switch of ADR-0001, read by the host's room source |
+| Protocol v0 and its navigation extension | Renderer §4 and navigation §4.4. The engine adds problem codes (§4.5) and the optional host connection method described below |
+| When a room opens and closes, which pages are open | The shell (navigation §5.3); the engine follows `open`, `pages` and `close` |
+
+The host and renderer both validate snapshot and patch transitions through
+`protocol/tree.ts`. Each holds its own tree and publishes a transition only
+after validation succeeds. Draft text and subscriptions belong to the renderer.
+The engine runs `evaluate.ts` and `expand.ts` in the guest. The former interim
+connection lives only in `app/src/logic/__tests__/fixtures/` as a reference for
+parity tests. The suspended-room control calls `LogicConnection.retry?()` on
+the existing host connection. Duplicate calls during recovery coalesce. This
+method is local to the connection and generates no new protocol v0 message.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 Room package
+
+```ts
+interface RoomPackage {
+  format: 1
+  id: string
+  pages: { name: string; tree: TreeNode }[]   // navigation §4.4; a room without <page> has one page, "main"
+  script: string        // the body of setup(api, props): plain JavaScript, no import, no export
+  hash: string          // SHA-256 of the canonical JSON of the fields above
+}
+```
+
+- `TreeNode` and the expression subset are renderer §4.1. Templates are
+  compiled and checked before they reach the phone; the app contains no
+  template or expression parser, and the engine does not parse templates.
+- `script` is compiled by the engine inside the room's own runtime, never by
+  the host.
+- A package is data. Loading one never runs code outside its runtime.
+
+### 4.2 Room sources
+
+```ts
+interface RoomSource {
+  resolve(room: RoomRef): RoomPackage | undefined
+}
+```
+
+The host combines two sources, in order:
+1. **Bundled:** packages compiled into the app. Always available.
+2. **External:** packages from her (delivered after the checker passes them).
+   Consulted only when the ADR-0001 switch for the current platform is on.
+   Off by default on every platform; development builds may turn it on.
+
+An unknown room, or an external room while the switch is off, opens as a
+placeholder with problem `room_unavailable`.
+
+### 4.3 Engine core interface
+
+The host reaches the engine core only through this interface. Every value
+crossing it is a JSON string; no object, function or handle of a runtime
+ever leaves the engine core.
+
+```ts
+interface EngineCore {
+  create(limits: RuntimeLimits): Promise<RuntimeId>
+  run(rt: RuntimeId, turn: string /* Turn as JSON */): Promise<string /* TurnResult as JSON */>
+  destroy(rt: RuntimeId): void
+}
+
+interface RuntimeLimits { memoryBytes: number; stackBytes: number }
+
+type Turn =
+  | { kind: 'load'; guest: string; pkg: RoomPackage; props: Record<string, Json>;
+      checkpoint?: Checkpoint; now: string; seed: number; budgetMs: number }
+  | { kind: 'message'; msg: RenderMessage | PagesMessage; now: string; budgetMs: number }
+
+type TurnResult =
+  | { ok: true; out: LogicMessage[]; navigate: NavigateMessage[]; checkpoint: Checkpoint }
+  | { ok: false; reason: 'timeout' | 'memory' | 'stack' | 'error' | 'output'; detail: string }
+```
+
+`PagesMessage` and `NavigateMessage` are navigation §4.4's `pages` and
+`navigate`. `now` is the host's wall clock as ISO 8601; `seed` seeds the
+runtime's random numbers (§5.8).
+
+### 4.4 What a room's script sees
+
+The script runs as `setup(api, props)` and sees exactly:
+- the script API of renderer §5.5: `useState`, `computed`, `watch`, `t`,
+  `fmt`;
+- the navigation calls of navigation §4.3 (`room.push`, `room.sheet`,
+  `room.back`, `room.go`);
+- the language built-ins of building system §7 (objects, arrays, `Math`,
+  `JSON`, `Date`, `Map`, classes, closures, …).
+
+It does not see: `eval`, the `Function` constructor or any constructor that
+compiles source (including those reachable as `.constructor` of a function),
+module loading, timers, `fetch`, workers, or any host object. These are
+removed from the runtime after the guest bundle and the package's script are
+compiled and before the script runs.
+
+### 4.5 Problems added by the engine
+
+Reported through the existing `problem` message and `RoomView`'s `onProblem`:
+
+| Code | When |
+|---|---|
+| `engine_timeout` | A turn exceeded its time budget |
+| `engine_memory` | A runtime exceeded its memory cap |
+| `engine_stack` | A turn exceeded the stack limit |
+| `engine_error` | A turn threw (handler, watcher, `setup`, or the render description) |
+| `engine_output` | A turn's result exceeded the output limit |
+| `engine_crash` | The host survived loss of the shared engine core and invalidates the affected runtimes (§5.4) |
+| `room_unavailable` | No source has the room, or its source is switched off |
+| `room_suspended` | The room failed too often, or could not be rebuilt from its checkpoint (§5.4) |
+
+`engine_error` keeps the detail the guest gave (the interim layer's
+`handler_failed` and friends become its detail). The problem log for her
+(building system §12) records the room, package hash, turn kind and reason.
+
+## 5. Runtime / Lifecycle Semantics
+
+### 5.1 Threads and order
+
+- Android and iOS run one engine thread per app process; the web runs one
+  module Worker. Her code never runs on the app's JavaScript thread.
+- Turns from all rooms enter one queue in arrival order and run one at a
+  time, each to completion or to its budget. Turns of one room keep the order
+  in which their messages were sent (renderer §4.3).
+- A queued turn waits for earlier turns to finish or be interrupted. The
+  deadline is checked cooperatively. Time to the next interrupt check and
+  engine cleanup can extend that wait beyond the nominal budgets (§5.5).
+
+### 5.2 Turns
+
+A **turn** is one unit of work in one runtime: loading a room, or handling
+one message (`event`, `input`, `resync`, or `pages`). Inside a turn the guest
+uses the following scheduling order: run the
+handler or write the model, run changed watchers (at most 20 rounds),
+recompute the render description, diff it, produce one patch with the
+message's acks. A `pages` message adds and removes page instances' nodes
+(navigation §4.4); `resync` produces a snapshot.
+
+Navigation calls made during the turn are collected, not sent; any
+microtasks the turn queues run before the turn ends, within its budget.
+
+**All or nothing.** When the turn succeeds, its result carries everything it
+produced: render messages, `navigate` requests and the new checkpoint. The
+host applies them together. When the turn fails for any reason, **nothing it
+produced is sent**, including `navigate` requests made before the failure,
+and the runtime is discarded (§5.4). The guest still rolls `useState` back
+itself for errors it catches (renderer §5.5), but correctness never relies
+on that: a discarded runtime cannot leak a half-done turn.
+
+### 5.3 Opening and closing
+
+1. The shell calls `open(room, props)`. The host resolves the package (§4.2),
+   creates a runtime with the configured limits, and runs a `load` turn: the
+   guest bundle is evaluated, the package's script is compiled, the runtime's
+   dangerous built-ins are removed (§4.4), and `setup` runs.
+2. The host buffers the shell's first `pages` if it arrives during load. It
+   stages load and that first page expansion until it has a valid snapshot
+   covering the actual instances, including a detail-only entry. Only then
+   does it publish the initial state. Failure shows the platform placeholder.
+3. Every later `pages` replaces the remembered list before its turn runs.
+4. An actual `close()` ends the connection in every state, including
+   suspension or recovery. Invalidate outstanding work and release the
+   checkpoint, pages, input records and failure history. A later `open()`
+   starts fresh. Switching dock rooms keeps the existing connection alive.
+
+### 5.4 Checkpoints, generations and rebuild
+
+**What the host retains.** A committed checkpoint contains the named
+`useState` values, the random generator's state for the next draw and the
+latest successfully handled input sequence per field. It belongs to one
+connection and package hash. The host also owns the shell's latest full
+`pages` list and the terminal input sequences described below. Ordinary
+local variables and closures are created again by `setup`.
+
+State uses JSON values plus `Date`. For the JSON checkpoint, encode dates
+as UTC epoch milliseconds (null for an invalid date) and record their paths
+separately as arrays of object keys or array indices. Decode only the
+recorded paths before handing state to the guest. A number, an ISO-looking
+string and an ordinary object retain their original types.
+
+**Input settlement.** The host keeps a per-field high-water mark for input
+sequences whose handling has ended, including rejected inputs. On a failed
+`input`, report the failure and mark exactly its sequence as handled. Carry
+the maximum of this mark and the checkpoint's ack for that field in the
+recovery snapshot, alongside the restored field value. The existing store
+then clears the failed edit's pending flag. A newer, still-queued edit
+keeps its local text and pending flag until its own turn ends. The host
+never replays the failed input. Marks belong to the connection and page
+instance and are released when the field is retired.
+
+**Atomic recovery.** Invalidate the failed generation before disposing of
+it. Only results for the live connection and current generation may commit.
+Keep the last committed checkpoint throughout these steps:
+
+1. Create a candidate runtime and load the same package and props using
+   the checkpoint. Stage all candidate results privately.
+2. Replay the latest full page list. Validate the resulting snapshot against
+   the requested instance roots, node store rules and byte budgets. If the
+   shell changes the list meanwhile, reconcile the newest list before
+   publication. Keep surviving user messages in order.
+3. Publish one recovery snapshot with settled input acks. Resume queued
+   turns only after this succeeds. Recovery setup and rendering must retain
+   the restored state and RNG position and must produce no navigation effects.
+
+A failure in creation, load, page replay or snapshot validation discards
+the candidate and suspends the room immediately. The prior checkpoint
+remains available. The host also suspends on the provisional rolling
+failure threshold or queue limit (§5.5).
+
+**Suspension and Retry.** The platform placeholder owns Retry, available
+even for an already-open dock room. Suspension preserves the checkpoint
+and current pages in host memory, invalidates in-flight work and discards
+queued interactions. Settle discarded input sequences so their drafts
+cannot reappear on Retry. Continue tracking shell page changes. One explicit
+Retry starts one recovery attempt on the same connection (a fresh load if
+initial opening never committed). Concurrent taps share that attempt.
+Success resumes the room and resets the failure window. Failure leaves it
+suspended with the same checkpoint. A dock switch alone does not retry.
+An explicit shell close still follows §5.3.
+
+**Loss of the shared core.** If the host adapter and its memory survive a
+Worker exit or a recoverable native core failure, invalidate outstanding
+results, discard the lost turns, settle their inputs and recreate the core.
+Rebuild previously active rooms in opening order from their own checkpoints
+and page lists. Previously suspended rooms stay suspended. A failed room
+rebuild leaves that room suspended and recovery continues for its neighbors.
+If the core cannot restart, expose Retry for the affected rooms. If the
+native process, browser tab or host process dies, its in-memory checkpoints
+are gone. The next launch follows normal cold start.
+
+### 5.5 Limits
+
+Limits come from `limits.ts`, one table for every platform. Nothing in a
+package, a script or a turn can raise them. The values below are
+**provisional**. The flashcard trial exercised an 8 MiB heap, a 512 KiB stack
+setting and a 25 ms interrupt deadline on an emulator and in Chrome. The
+50 ms message and 250 ms load deadlines below are candidates for the next
+measurements. Final budgets require physical-device results.
+
+| Limit | Provisional value | Enforced by | On breach |
+|---|---|---|---|
+| Memory per runtime | 8 MiB | The engine's own allocation accounting (cumulative, per runtime) | Turn fails, `engine_memory` |
+| Stack per runtime | 512 KiB | The engine's stack check | Turn fails, `engine_stack` |
+| Time per message turn | 50 ms | Interrupt handler checking a monotonic deadline | Turn fails, `engine_timeout` |
+| Time per load turn | 250 ms | Same | Rebuild fails → suspended; first open → placeholder |
+| Watcher rounds per turn | 20 | Guest runtime | Turn fails, `engine_error` |
+| Render and navigation output per turn | 512 KiB | Engine core during encoding | Turn fails, `engine_output` |
+| Encoded checkpoint per turn | 1 MiB | Engine core during encoding | Turn fails, `engine_output` |
+| `navigate` requests per turn | 8 | Guest runtime | Turn fails, `engine_error` |
+| Queued messages per room | 256 | Host | Room suspended |
+| Failures before suspension | 3 within 60 s | Host | Room suspended |
+
+**Wire size.** Charge two independent sections of a successful result. Count
+the UTF-8 bytes of compact JSON for `{out,navigate}` and, separately, the
+complete encoded `checkpoint` value including date metadata. Include keys,
+punctuation and escaped characters as transmitted. Exactly the cap is
+allowed. The fixed outer framing adds a constant overhead to the sum of the
+two bounds. Serialize each section once, stopping on the first excess byte
+before transfer or host decoding. Either breach discards both sections and
+all effects and returns a bounded `engine_output` diagnostic. Failure details
+also fit within the output budget.
+
+**Time.** Measure wall-clock time on the engine thread from the turn's start.
+Record when the deadline expires, when control returns and how long the
+neighboring room waits. The deadline requests interruption. Observed return
+latency includes interrupt-check granularity and cleanup.
+
+Memory is the runtime's own accounting, which differs slightly between
+platforms because each platform's allocator sizes blocks differently
+(ADR-0002). The checker therefore warns her when a trial run uses more than
+half of any cap, and never passes a room that only just fits.
+
+### 5.6 Platforms
+
+| Platform | Engine core | Notes |
+|---|---|---|
+| Android | Native quickjs-ng, vendored and pinned, built with the app | Development build required (`expo-dev-client`); Expo Go cannot load it |
+| iOS | The same, built with the app | An interpreter, no JIT. External packages stay off until Apple answers (ADR-0001) |
+| Web | The same quickjs-ng version as WebAssembly, built by us with the block-size accounting patch, in one module Worker | The stock npm build is not used: its cumulative memory cap does not hold (ADR-0002) |
+| Server and tests | The web build's WebAssembly, run in Node | Engine semantics are tested in Node in CI (§7) |
+
+The web adapter resolves the Worker under the Expo export's configured base
+path. Its module and WebAssembly imports resolve relative to the Worker. For
+a subpath release, use the same mount path for the export and HTTP server.
+
+### 5.7 What every platform shares
+
+Phone, web and server run, for one app version:
+- the same quickjs-ng version (one pin, upgraded everywhere at once);
+- the same guest bundle (identified by its SHA-256);
+- the same `limits.ts` values;
+- the same `Turn` and `TurnResult` shapes.
+
+A replay fixture records the engine version, guest bundle hash, limits
+version and package hash together with the ordered inputs in §5.8.
+
+### 5.8 Determinism
+
+**Full replay** starts from the same initial state, package, props, guest
+bundle and initial random seed. Feed the same ordered messages including
+`pages`, per-turn `now`, and any recorded lifecycle or injected failure
+events. Guest Date operations use UTC, including getDate() and other
+calendar getters. At 01:00 in UTC+8 these return the previous UTC date.
+User-facing dates are formatted in the host time zone. The future time
+socket must expose local calendar dates to room authors and document them in
+the script guide. A replay using that socket must record its civil-time input. For turns that complete on both targets, compare logical render
+messages, navigation requests and committed state. Compare timings, memory
+use and resource-limit outcomes separately on each target.
+
+**Recovery** starts at the last commit. `Date.now()` and zero-argument
+`new Date()` use the supplied turn time. Normal execution starts the
+versioned guest generator at the initial seed and commits its position with
+state. Failed turns and reconstruction may use a scratch copy. The first
+ordinary turn after recovery starts at the committed next draw. Recreate
+watchers, functions and plain variables through setup. State that must
+survive a fault belongs in `useState`. Rebuilding from a checkpoint
+guarantees the state and platform metadata listed in §5.4.
+
+### 5.9 Future sockets
+
+Sockets (§8) will be host functions injected into the runtime. Two seats are
+kept so they fit without changing the turn model:
+- every turn will carry its trigger (`user`, `room`, `her`), which decides on
+  whose behalf socket calls run (building system §10); this version has only
+  `user` turns;
+- socket effects will be collected like `navigate` requests and applied by
+  the host only when the turn succeeds.
+
+## 6. Invariants
+
+1. Room scripts and template expressions run only inside an engine runtime,
+   never on the app's JavaScript thread or in its JavaScript engine.
+2. Each open room has its own runtime. Nothing crosses between runtimes or
+   between a runtime and the host except JSON strings.
+3. A runtime contains only the guest bundle, the room's package and the APIs
+   in §4.4. Its code cannot compile new code.
+4. A turn is all or nothing: its render messages, `navigate` requests and
+   checkpoint take effect together, or none of them do.
+5. Recovery publishes the last committed room state with settled input
+   sequences, or shows the suspended placeholder. A later pending local edit
+   may still overlay its committed field value.
+6. No result from an older generation reaches the render layer or the shell.
+7. Limits come only from `limits.ts`; no package, script or message can
+   change them.
+8. One room's failure, rebuild or suspension never changes another room's
+   state or rebuilds it (except a whole-engine crash, which rebuilds each room
+   from its own checkpoint).
+9. External packages load only while the platform's ADR-0001 switch is on;
+   bundled packages always load.
+10. While the host and connection survive, failure and suspension preserve
+    the last committed checkpoint. Closing the connection or losing the
+    host process ends that guarantee.
+11. Phone, web and server share the engine version, guest bundle, limits and
+    turn shapes of one app version.
+12. The engine implements `LogicLayer`; the render layer and the shell depend
+    on it only through `protocol/`.
+
+## 7. Failure Modes and Validation
+
+| Failure | Result |
+|---|---|
+| Infinite loop in a handler, watcher, `setup` or template expression | `engine_timeout`; recover from the last commit, or show the placeholder if initial opening failed |
+| Runaway allocation, at once or accumulated | `engine_memory`; rebuild |
+| Deep recursion | `engine_stack`; rebuild |
+| Exception anywhere in a turn | `engine_error`; rebuild |
+| Huge render description or checkpoint | `engine_output`; rebuild |
+| Navigation call followed by any of the above in the same turn | The `navigate` request is dropped with the rest of the turn |
+| Candidate creation, checkpoint load, page replay or snapshot validation fails | Candidate discarded, room suspended, previous checkpoint retained for Retry |
+| A room keeps failing | Room suspended after 3 failures in 60 s |
+| Late result from a discarded runtime | Dropped by generation |
+| Shared core is lost while host survives | `engine_crash`; restart the core and recover previously active rooms independently |
+| Host process or tab terminates | In-memory checkpoints expire and next launch starts fresh |
+| Unknown room or external room while switched off | Placeholder, `room_unavailable` |
+
+**Automated tests** (Node, against the WebAssembly build, in CI):
+- every sample room gives the same snapshots and patches in the engine as in
+  the test-only reference layer for scripted sessions;
+- timeout, single and cumulative over-allocation, deep recursion, throw and
+  oversized output each fail the turn, send nothing from it, and rebuild to
+  the last checkpoint, with the room answering afterwards;
+- a handler that calls `room.push` and then loops sends no `navigate`;
+- after a rebuild the remembered `pages` is replayed before the first
+  snapshot, and page instances and their params are restored;
+- a result tagged with an old generation is dropped;
+- exercise the configured failure threshold and same-connection Retry as
+  specified in the acceptance cases below;
+- one room failing leaves a second room's state and responses unchanged;
+- `eval`, `Function`, `(function(){}).constructor` and the async and
+  generator function constructors cannot compile code; changing
+  `Object.prototype` in one room is not visible in another;
+- compare logical results of full replays and restored state separately (§5.8);
+- bundled packages always load; external packages load only with the switch
+  on.
+
+### Contract acceptance cases
+
+| Case | Exercise and pass condition |
+|---|---|
+| Failed input and a newer edit | Commit field value `12`. Time out input seq 7 (`123`). The recovery snapshot contains `12` and ack 7. With no later input, the field displays `12` with pending cleared. Repeat with seq 8 (`1234`) already queued. The same snapshot leaves `1234` visible and pending until seq 8 succeeds. Seq 7 runs once. |
+| Atomic rebuild and suspension | Start with a committed detail page and params. Inject failure separately at create, load, page replay and snapshot validation. Each leaves the same checkpoint and a placeholder, with zero candidate patches or navigation requests. A successful Retry publishes exactly one snapshot of the current pages before processing a queued event. A late result from the discarded generation has no effect. |
+| Retry and close | Using a test clock, reach the provisional threshold of three failed turns within 60 s. Switching away from the suspended dock room and back preserves the placeholder. Retry twice while recovery is in flight and observe one attempt. A failed Retry retains state. A successful Retry restores it. Repeat with a real close while suspended or recovering; the next open starts from initial state and ignores late results. |
+| Independent output budgets | A 600 KiB checkpoint with a small patch commits. For each section, keep its peer valid and exercise exactly its byte cap and one UTF-8 byte over, including multibyte text and JSON escapes. Both sections exactly at their caps commit together. Any excess yields only the failure diagnostic, keeps the prior checkpoint, and delivers zero candidate render or navigation messages. |
+| Replay and recovery | Replay the same complete fixture twice with fixed inputs, time and seed. Compare logical outputs. Include a nested Date, its ISO text as a string, a plain local counter and a seeded draw. After a successful commit, draw again in a turn that fails. On recovery, assert the Date type and instant, unchanged string, reset local counter, and next draw identical to the successful control path that skipped the failed turn. |
+| Core loss and cold start | Terminate the Worker with A in flight and B committed. A drops the stale result; both recover their own commits. Repeat with A's recovery forced to fail; B can still flip its card. Exercise the surviving-host path with a recoverable native core failure. Separately terminate the native app process and reopen it; the initial room opens with fresh volatile state. |
+| Provisional deadlines on hardware | On a physical Android phone, exercise ordinary input, opening a room and a turn that exceeds the candidate deadline while B receives a click. Record submission, enqueue, engine start and return, host receipt and visible frame. Report deadline overrun and B's observed wait alongside frame time and process memory before choosing production limits. |
+
+**On Android (development build, emulator in CI where available):** the
+gallery's rooms run through the native engine core; a timeout and a memory
+breach are contained, and taps in another room keep working.
+
+**Interactive acceptance in the component gallery:** the four sample rooms
+and Today run in the engine on Android and web; a deliberately misbehaving
+development room (buttons for an infinite loop, a memory hog, deep recursion,
+a throw after a navigation call) shows each failure contained, the room
+restored, and its neighbor unaffected.
+
+## 8. Deferred Scope
+
+- Sockets: `db`, `time` (timers, recurring tasks), `notify`, `me`, `ai`,
+  `random` as a socket, `signal`, `events`, device capabilities; host API
+  call-rate limits that come with them.
+- Persisted state: checkpoints that survive closing a room or restarting the
+  app, and their storage format.
+- Durable events and waking closed rooms (plan_roadmap).
+- The server checker and trial runner, beyond the shared contract of §5.7.
+- Final limit values, measured on physical devices (plan_roadmap gate);
+  iOS measurement once a device is available.
+- Bytecode caching of the guest bundle to shorten room opening.
+- More than one engine thread, or preempting long turns.
+- Web browsers other than Chrome (Safari, Firefox) as validated targets.
+- Offering the block-size accounting patch upstream to quickjs-ng
+  (ADR-0002).
+
+## 9. Changelog
+
+Full history: [Isolated Engine Changelog](changelog/design_isolated_engine.md).
