@@ -62,13 +62,13 @@
     "room_width": "Room width",
     "width_wide": "Wide",
     "room_flash": "Flashcards",
+    "engine_faults": "Engine recovery",
     "room_remind": "Daily reminders",
     "room_score": "Game scoreboard",
     "room_scene": "Canvas scene (her room)",
     "room_broken": "Broken room (contained failures)",
     "problems": "Problems reported",
-    "no_problems": "None",
-    "engine_faults": "Engine recovery"
+    "no_problems": "None"
   },
   "tint": {
     "lavender": "Lavender",
@@ -79,6 +79,12 @@
     "cream": "Cream"
   },
   "rooms": {
+    "suspended": "This room is paused.",
+    "retry": "Retry",
+    "fault_throw": "Test rollback",
+    "fault_timeout": "Test time limit",
+    "fault_memory": "Test memory limit",
+    "fault_stack": "Test stack limit",
     "flash": {
       "title": "Today's words",
       "count": "{{done}} / {{total}}",
@@ -117,11 +123,54 @@
       "wave": "Wave",
       "tiny": "Hi"
     },
-    "suspended": "This room is paused.",
-    "retry": "Retry",
-    "fault_throw": "Test rollback",
-    "fault_timeout": "Test time limit",
-    "fault_memory": "Test memory limit",
-    "fault_stack": "Test stack limit"
+    "today": {
+      "focus_title": "Right now",
+      "focus_body_one": "{{count}} thing left today. One at a time.",
+      "focus_body_other": "{{count}} things left today. One at a time.",
+      "done": "Done",
+      "add": "Add a task",
+      "hint": "Tap a task to see it. I keep the list tidy for you.",
+      "mark_done": "Done",
+      "back_to_list": "Back to the list",
+      "add_title": "New task",
+      "add_label": "Task",
+      "add_placeholder": "e.g. Buy milk",
+      "save": "Save",
+      "seed_walk": "Morning walk",
+      "seed_words": "Review today's words",
+      "seed_call": "Call home"
+    },
+    "her": {
+      "bubble": "This is my room. It's a bit plain for now!",
+      "plant_one": "Watered {{count}} time",
+      "plant_other": "Watered {{count}} times"
+    }
+  },
+  "companion": {
+    "placeholder_name": "Momo"
+  },
+  "shell": {
+    "dock": "Rooms",
+    "today": "Today",
+    "her_room": "{{name}}'s room",
+    "chat": "Chat",
+    "back": "Back",
+    "profile": "Profile and settings",
+    "talk_to_her": "Talk to {{name}}",
+    "dialog_close": "Close",
+    "dialog_open_chat": "Open Chat",
+    "message_label": "Message",
+    "message_placeholder": "Say something…",
+    "send": "Send",
+    "voice": "Voice input (coming later)",
+    "placeholder_reply": "I heard you! (I can't really answer yet — that comes with the chat design.)",
+    "chat_empty": "Nothing here yet. Say hi!",
+    "profile_title": "Profile",
+    "profile_you": "You",
+    "settings": "Settings",
+    "settings_title": "Settings",
+    "settings_language": "Language",
+    "settings_dev": "Component gallery (development)",
+    "room_failed": "This room couldn't open."
   }
 }

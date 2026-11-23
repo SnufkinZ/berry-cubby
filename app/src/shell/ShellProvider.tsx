@@ -1,0 +1,246 @@
+/**
+ * The navigation shell's state (docs/ui/design_navigation.md §3, §5): reads
+ * the page stack from the router, keeps the room host in line with it,
+ * decides script requests, dock taps and system back with the stack rules,
+ * and holds the dialog, the conversation and the problem log.
+ */
+import { router, useRootNavigationState } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BackHandler, Keyboard, Platform } from 'react-native';
+
+import { createEngine } from '../engine/host/layer';
+import { platform } from '../engine/platform';
+import { useT } from '../i18n';
+import type { NavigateRequest, Problem } from '../protocol/index.ts';
+import type { RoomSession } from '../render/session';
+import { ROOM_PACKAGES, WORLD, type Text } from './config';
+import { createConversation } from './conversation';
+import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
+import { RoomHost, type HostedEntry } from './RoomHost';
+import { entryFromRoute, hrefFor, ROUTE } from './routes';
+
+const logic = createEngine(platform, ROOM_PACKAGES);
+
+export type StackItem = HostedEntry;
+
+export interface LoggedProblem {
+  room: string;
+  problem: Problem;
+}
+
+interface ShellValue {
+  stack: StackItem[];
+  top: StackItem | undefined;
+  /** The dock shows: a base is the only entry. */
+  onBase: boolean;
+  sessionFor(room: string): RoomSession | null;
+  instanceFor(routeKey: string): string | null;
+  dockTap(target: string): void;
+  back(): void;
+  openProfile(): void;
+  openChat(): void;
+  dialogOpen: boolean;
+  showDialog(): void;
+  hideDialog(): void;
+  conversation: ReturnType<typeof createConversation>;
+  herName: string;
+  text(t: Text): string;
+  scrolling: boolean;
+  setScrolling(routeKey: string, active: boolean): void;
+  keyboardUp: boolean;
+  scrollTopToken: number;
+  problems: LoggedProblem[];
+}
+
+const ShellContext = createContext<ShellValue | null>(null);
+
+export function useShell(): ShellValue {
+  const v = useContext(ShellContext);
+  if (!v) throw new Error('useShell outside ShellProvider');
+  return v;
+}
+
+type NavRoute = { key: string; name: string; params?: Record<string, unknown>; state?: NavState };
+type NavState = { routes: NavRoute[]; index?: number };
+
+const KNOWN = new Set<string>([...Object.values(ROUTE), 'index']);
+
+/** The routes of the navigator that holds our screens (the router may wrap it). */
+function ourRoutes(state: NavState | undefined): NavRoute[] {
+  let s = state;
+  for (let depth = 0; s && depth < 4; depth++) {
+    if (s.routes.some((r) => KNOWN.has(r.name))) return s.routes;
+    s = s.routes[s.index ?? s.routes.length - 1]?.state;
+  }
+  return [];
+}
+
+function readStack(state: NavState | undefined): StackItem[] {
+  const out: StackItem[] = [];
+  for (const r of ourRoutes(state)) {
+    const entry = entryFromRoute(r.name, r.params as Record<string, string>);
+    if (entry) out.push({ key: r.key, entry });
+  }
+  return out;
+}
+
+export function ShellProvider({ children }: { children: ReactNode }) {
+  const t = useT();
+  const navState = useRootNavigationState() as unknown as NavState | undefined;
+  const stack = useMemo(() => readStack(navState), [navState]);
+  const stackRef = useRef(stack);
+  const topKey = stack[stack.length - 1]?.key;
+
+  const herName = t('companion.placeholder_name');
+  const [conversation] = useState(() => createConversation(() => t('shell.placeholder_reply')));
+  // The dialog and the ducking belong to the page they started on, so they end when it changes.
+  const [dialogFor, setDialogFor] = useState<string | null>(null);
+  const [scrollingFor, setScrollingFor] = useState<string | null>(null);
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  const [scrollTopToken, setScrollTopToken] = useState(0);
+  const [problems, setProblems] = useState<LoggedProblem[]>([]);
+  const dialogOpen = dialogFor !== null && dialogFor === topKey;
+
+  const log = useCallback((room: string, problem: Problem) => {
+    if (__DEV__) console.warn(`[room ${room}] ${problem.code}: ${problem.detail}`);
+    setProblems((p) => [...p.slice(-49), { room, problem }]);
+  }, []);
+
+  // ── carrying out decisions ───────────────────────────────────────────────
+  const execute = useCallback((op: Op) => {
+    setDialogFor(null);
+    switch (op.type) {
+      case 'push':
+        router.push(hrefFor(op.entry) as never);
+        return;
+      case 'pop':
+        router.back();
+        return;
+      case 'replaceBase':
+        router.replace(hrefFor(op.entry) as never);
+        return;
+      case 'scrollTop':
+        setScrollTopToken((n) => n + 1);
+        return;
+      case 'exitApp':
+        if (Platform.OS === 'android') BackHandler.exitApp();
+        return;
+      case 'none':
+        return;
+    }
+  }, []);
+
+  const apply = useCallback(
+    (room: string, d: Decision, what: string) => {
+      if (d.ok) execute(d.op);
+      else log(room, { code: 'nav_refused', detail: `${what}: ${d.reason}` });
+    },
+    [execute, log],
+  );
+
+  // ── rooms (§4.4, §5.3) ───────────────────────────────────────────────────
+  const [host] = useState(() => new RoomHost(logic, WORLD, (room, p) => log(room, p)));
+  const hostVersion = useSyncExternalStore(host.subscribe, host.getVersion);
+
+  useEffect(() => {
+    stackRef.current = stack;
+    host.sync(stack);
+  }, [stack, host]);
+
+  useEffect(() => () => host.close(), [host]);
+
+  useEffect(() => {
+    host.setRequestHandler((room: string, r: NavigateRequest) => {
+      const st = stackRef.current;
+      const top = st[st.length - 1];
+      const fromIsTop = !!top && top.entry.kind === 'room' && top.entry.room === room && host.instance(top.key) === r.from;
+      apply(
+        room,
+        scriptRequest(
+          st.map((x) => x.entry),
+          WORLD,
+          room,
+          r,
+          fromIsTop,
+        ),
+        r.action,
+      );
+    });
+  }, [apply, host]);
+
+  // ── launch (§5.1): Today is beneath anything that is not a base ─────────
+  const launched = useRef(false);
+  useEffect(() => {
+    if (launched.current || !stack.length) return;
+    launched.current = true;
+    if (stack.length !== 1 || isBase(WORLD, stack[0].entry)) return;
+    const [home, target] = coldStart(WORLD, stack[0].entry);
+    // The router accepts navigation only after its first render has finished.
+    setTimeout(() => {
+      router.replace(hrefFor(home) as never);
+      if (target) router.push(hrefFor(target) as never);
+    }, 0);
+  }, [stack]);
+
+  // ── Android back (§5.2): the dialog first, then the stack rules at a base ─
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (dialogOpen) {
+        setDialogFor(null);
+        return true;
+      }
+      const st = stackRef.current;
+      if (st.length !== 1) return false; // the native stack pops
+      const d = systemBack(
+        st.map((x) => x.entry),
+        WORLD,
+      );
+      if (d.ok && d.op.type === 'replaceBase') {
+        execute(d.op);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [dialogOpen, execute]);
+
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
+
+  const value = useMemo<ShellValue>(() => {
+    const entries: Entry[] = stack.map((x) => x.entry);
+    return {
+      stack,
+      top: stack[stack.length - 1],
+      onBase: stack.length === 1 && isBase(WORLD, stack[0].entry),
+      sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
+      instanceFor: (key) => host.instance(key),
+      dockTap: (target) => apply(target, dockTap(entries, WORLD, target), 'dock'),
+      back: () => {
+        if (entries.length > 1) execute({ type: 'pop' });
+        else apply('', systemBack(entries, WORLD), 'back');
+      },
+      openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
+      openChat: () => apply('', openChat(entries), 'chat'),
+      dialogOpen,
+      showDialog: () => setDialogFor(topKey ?? null),
+      hideDialog: () => setDialogFor(null),
+      conversation,
+      herName,
+      text: (x) => ('text' in x ? x.text : t(x.key, x.vars === 'herName' ? { name: herName } : undefined)),
+      scrolling: scrollingFor !== null && scrollingFor === topKey,
+      setScrolling: (key, active) => setScrollingFor((cur) => (active ? key : cur === key ? null : cur)),
+      keyboardUp,
+      scrollTopToken,
+      problems,
+    };
+  }, [stack, host, hostVersion, apply, execute, dialogOpen, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, problems]);
+
+  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+}

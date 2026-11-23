@@ -1,0 +1,91 @@
+<template>
+  <page name="main" gap="m">
+    <card color="lavender" padding="l">
+      <text role="headline">{{ t('rooms.today.focus_title') }}</text>
+      <text>{{ t('rooms.today.focus_body', { count: left }) }}</text>
+    </card>
+    <list gap="s">
+      <card v-for="task in tasks" :key="task.id" padding="m" @click="open(task.id)">
+        <row gap="s">
+          <text role="label" :color="task.done ? 'muted' : 'ink'">{{ task.key ? t(task.key) : task.name }}</text>
+          <text v-if="task.done" role="caption" color="success">{{ t('rooms.today.done') }}</text>
+        </row>
+      </card>
+    </list>
+    <button tone="primary" @click="startAdd">{{ t('rooms.today.add') }}</button>
+    <row gap="s" align="center">
+      <me size="s" />
+      <bubble>
+        <text>{{ t('rooms.today.hint') }}</text>
+      </bubble>
+    </row>
+  </page>
+
+  <page name="detail" gap="m" :title="label(params.id)">
+    <card padding="l">
+      <checkbox id="done" :label="t('rooms.today.mark_done')" :checked="isDone(params.id)" @change="setDone(params.id, $event)" />
+    </card>
+    <button tone="soft" @click="close">{{ t('rooms.today.back_to_list') }}</button>
+  </page>
+
+  <page name="add" gap="m" :title="t('rooms.today.add_title')">
+    <input id="draft" :label="t('rooms.today.add_label')" :placeholder="t('rooms.today.add_placeholder')" v-model="draft" @submit="save" />
+    <button tone="primary" :disabled="!canSave" @click="save">{{ t('rooms.today.save') }}</button>
+  </page>
+</template>
+
+<script setup>
+// The first service room: a placeholder for the Today blueprint that also
+// exercises pages (push, sheet, back) in the navigation shell.
+const tasks = useState('tasks', [
+  { id: '1', key: 'rooms.today.seed_walk', done: false },
+  { id: '2', key: 'rooms.today.seed_words', done: true },
+  { id: '3', key: 'rooms.today.seed_call', done: false },
+])
+const next = useState('next', 4)
+const draft = useState('draft', '')
+
+const left = computed(() => tasks.value.filter((x) => !x.done).length)
+const canSave = computed(() => draft.value.trim().length > 0)
+
+function find(id) {
+  return tasks.value.find((x) => x.id === id)
+}
+
+function label(id) {
+  const task = find(id)
+  if (!task) return ''
+  return task.key ? t(task.key) : task.name
+}
+
+function isDone(id) {
+  const task = find(id)
+  return !!(task && task.done)
+}
+
+function setDone(id, done) {
+  tasks.value = tasks.value.map((x) => (x.id === id ? { ...x, done } : x))
+}
+
+function open(id) {
+  room.push('detail', { id })
+}
+
+function close() {
+  room.back()
+}
+
+function startAdd() {
+  draft.value = ''
+  room.sheet('add')
+}
+
+function save() {
+  const name = draft.value.trim()
+  if (!name) return
+  tasks.value = [...tasks.value, { id: String(next.value), name, done: false }]
+  next.value = next.value + 1
+  draft.value = ''
+  room.back()
+}
+</script>

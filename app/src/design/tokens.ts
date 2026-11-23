@@ -207,6 +207,28 @@ export const motion = {
   spring: [0.34, 1.56, 0.64, 1] as const,
 } as const;
 
+/**
+ * Navigation chrome (docs/ui/design_navigation.md §5.4–5.7): each fill is a
+ * semantic color of the theme drawn at an opacity. `dock` sits over a
+ * background blur; `dockSolid` replaces it where blur is unavailable or the
+ * system asks for less transparency.
+ */
+export const chrome = {
+  scrim: { color: 'ink', opacity: 0.72 },
+  dock: { color: 'surface-raised', opacity: 0.78 },
+  dockSolid: { color: 'surface-raised', opacity: 0.94 },
+  button: { color: 'surface-raised', opacity: 0.88 },
+} as const satisfies Record<string, { color: SemanticToken; opacity: number }>;
+export type ChromeFill = keyof typeof chrome;
+
+/** `#RRGGBB` at an opacity, as `rgba(...)`. */
+export function withAlpha(hex: string, opacity: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  return `rgba(${r},${g},${b},${opacity})`;
+}
+
 /** Animation presets and where they may be used (§5). */
 export const animate = { pop: 'all', sparkle: 'all', wiggle: 'her-room', float: 'her-room' } as const;
 export type AnimatePreset = keyof typeof animate;

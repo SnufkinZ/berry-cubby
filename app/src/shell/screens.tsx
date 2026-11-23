@@ -1,0 +1,162 @@
+/**
+ * The shell's screens (docs/ui/design_navigation.md §4.1, §5.5, §5.8): a
+ * room page (root, sub-page or sheet), Chat, profile and settings.
+ */
+import { router, useRoute } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useMemo, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button, Card, Me, Text } from '../design/components';
+import { useTheme } from '../design/theme';
+import { space } from '../design/tokens';
+import { useT } from '../i18n';
+import type { Segment } from '../protocol/index.ts';
+import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
+import { PageView } from '../render/RoomView';
+import { useSegments } from '../render/segments';
+import { BackButton, HeaderRow, useBottomInset } from './chrome';
+import { ROOMS, WORLD } from './config';
+import { useMessages } from './conversation';
+import { Composer, MessageBubble } from './her';
+import { entryFromRoute } from './routes';
+import { useShell } from './ShellProvider';
+
+/** Background, header row and back button around a screen's content. */
+function ScreenFrame({ title, kind = 'service', children }: { title?: string; kind?: 'service' | 'her'; children?: ReactNode }) {
+  const shell = useShell();
+  const route = useRoute();
+  const safe = useSafeAreaInsets();
+  const isBase = shell.onBase && shell.top?.key === route.key;
+  const bottom = useBottomInset(isBase);
+  return (
+    <View style={{ flex: 1 }}>
+      <RoomFrame kind={kind} scroll insets={{ top: safe.top, bottom }}>
+        <HeaderRow title={title} profile={isBase} reserveBack={!isBase} />
+        <View style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
+      </RoomFrame>
+      {!isBase ? <BackButton /> : null}
+    </View>
+  );
+}
+
+export function RoomScreen() {
+  const shell = useShell();
+  const route = useRoute();
+  const t = useT();
+  const seg = useSegments();
+  const safe = useSafeAreaInsets();
+  const entry = entryFromRoute(route.name, route.params as Record<string, string>);
+  const room = entry?.kind === 'room' ? entry.room : '';
+  const config = ROOMS[room];
+  const exists = !!config && !!WORLD.rooms[room];
+  const sheet = entry?.kind === 'room' && !!entry.sheet;
+  const isBase = shell.onBase && shell.top?.key === route.key;
+  const isTop = shell.top?.key === route.key;
+  const bottom = useBottomInset(isBase);
+  const session = exists ? shell.sessionFor(room) : null;
+  const instance = shell.instanceFor(route.key);
+  const background = useRoomBackground(config?.kind ?? 'service');
+  const rootPage = entry?.kind === 'room' && entry.page === null;
+  const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
+  const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
+  const theme = useTheme();
+  const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
+
+  if (!exists) {
+    return (
+      <ScreenFrame>
+        <Text>{t('shell.room_failed')}</Text>
+      </ScreenFrame>
+    );
+  }
+
+  // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
+  const nativeSheet = sheet && Platform.OS !== 'web';
+  const header = nativeSheet
+    ? undefined
+    : (title: Segment[] | string | undefined) => (
+        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={isBase} reserveBack={!isBase} />
+      );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: background }}>
+      {isTop ? <StatusBar style={herRoomAtNight ? 'light' : 'dark'} /> : null}
+      {session && instance ? (
+        <PageView
+          session={session}
+          instance={instance}
+          kind={config.kind}
+          insets={{ top: nativeSheet ? space.l : safe.top, bottom }}
+          header={header}
+          meTap={meTap}
+          onScrollActivity={(active) => shell.setScrolling(route.key, active)}
+          scrollTopToken={isBase ? shell.scrollTopToken : undefined}
+        />
+      ) : null}
+      {!isBase && !nativeSheet ? <BackButton /> : null}
+    </View>
+  );
+}
+
+export function ChatScreen() {
+  const shell = useShell();
+  const t = useT();
+  const route = useRoute();
+  const safe = useSafeAreaInsets();
+  const messages = useMessages(shell.conversation);
+  const isBase = shell.onBase && shell.top?.key === route.key;
+  const bottom = useBottomInset(isBase);
+  const s = useTheme().semantic;
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ paddingTop: safe.top }}>
+        <HeaderRow title={t('shell.chat')} profile={isBase} reserveBack={!isBase} />
+      </View>
+      <ScrollView contentContainerStyle={{ padding: space.m, gap: space.s, flexGrow: 1, justifyContent: 'flex-end' }}>
+        {messages.length ? (
+          messages.map((m) => <MessageBubble key={m.id} m={m} />)
+        ) : (
+          <View style={{ alignItems: 'center', gap: space.s }}>
+            <Me size="m" />
+            <Text role="caption" color="muted" align="center">
+              {t('shell.chat_empty')}
+            </Text>
+          </View>
+        )}
+      </ScrollView>
+      <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: bottom }}>
+        <Composer onSend={(text) => shell.conversation.send(text, { room: 'chat', page: '' })} />
+      </View>
+      {!isBase ? <BackButton /> : null}
+    </KeyboardAvoidingView>
+  );
+}
+
+export function ProfileScreen() {
+  const t = useT();
+  return (
+    <ScreenFrame title={t('shell.profile_title')}>
+      <Card padding="l">
+        <Text role="headline">{t('shell.profile_you')}</Text>
+      </Card>
+      <Button tone="soft" onPress={() => router.push('/settings')}>
+        {t('shell.settings')}
+      </Button>
+    </ScreenFrame>
+  );
+}
+
+export function SettingsScreen() {
+  const t = useT();
+  return (
+    <ScreenFrame title={t('shell.settings_title')}>
+      {__DEV__ ? (
+        <Button tone="soft" onPress={() => router.push('/dev')}>
+          {t('shell.settings_dev')}
+        </Button>
+      ) : null}
+    </ScreenFrame>
+  );
+}

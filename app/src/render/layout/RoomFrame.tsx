@@ -5,8 +5,8 @@
  * content, so it scrolls under the chrome but never ends under it
  * (docs/ui/design_navigation.md §4.6).
  */
-import { useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import { useTheme } from '../../design/theme';
 import type { RoomKind } from '../../protocol/index.ts';
@@ -43,17 +43,29 @@ export function RoomFrame({
   scroll,
   insets,
   onScrollActivity,
+  scrollTopToken,
   children,
 }: {
   kind: RoomKind;
   scroll: boolean;
   insets?: Insets;
   onScrollActivity?: (active: boolean) => void;
+  scrollTopToken?: number;
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    if (scrollTopToken) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [scrollTopToken]);
+  useEffect(
+    () => () => {
+      if (settle.current) clearTimeout(settle.current);
+    },
+    [],
+  );
   const column = (
     <View
       style={{
@@ -83,6 +95,7 @@ export function RoomFrame({
     : undefined;
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
       onScroll={onScroll}

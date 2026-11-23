@@ -1,9 +1,4 @@
-import { registerRootComponent } from 'expo';
+// The Intl polyfills load before anything formats text; then Expo Router
+// mounts the routes in src/app (docs/ui/design_navigation.md §4.1).
 import './src/i18n/intl';
-
-import App from './App';
-
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
-registerRootComponent(App);
+import 'expo-router/entry';

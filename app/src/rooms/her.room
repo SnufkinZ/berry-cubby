@@ -1,0 +1,21 @@
+<template>
+  <canvas rows="64">
+    <card x="0" y="0" w="48" h="64" color="lavender" radius="l" shadow="none" />
+    <me x="4" y="30" w="16" h="16" size="l" />
+    <bubble x="20" y="18" w="26" h="12">
+      <text>{{ t('rooms.her.bubble') }}</text>
+    </bubble>
+    <card x="22" y="40" w="24" h="12" color="sky" padding="s" @click="water">
+      <text role="label">{{ t('rooms.her.plant', { count: watered }) }}</text>
+    </card>
+  </canvas>
+</template>
+
+<script setup>
+// Her room until the art direction exists: her, a bubble and a plant.
+const watered = useState('watered', 0)
+
+function water() {
+  watered.value++
+}
+</script>

@@ -1,0 +1,186 @@
+/**
+ * The page stack rules (docs/ui/design_navigation.md §5.1–5.2) as pure
+ * functions: given the current stack and an action, decide what happens.
+ * The shell carries out the decision through the router; nothing here
+ * touches React or the router.
+ */
+import type { NavigateRequest, Params } from '../protocol/index.ts';
+
+/** One entry of the global page stack. `page: null` is the room's root page. */
+export type Entry =
+  | { kind: 'room'; room: string; page: string | null; params: Params; sheet?: true; visitStart?: true }
+  | { kind: 'chat' }
+  | { kind: 'screen'; name: 'profile' | 'settings' | 'dev' };
+
+export interface World {
+  /** Every room that exists, with its page names (the first is the root page). */
+  rooms: Record<string, { pages: string[] }>;
+  /** Her dock slots, in order (Chat is always added at the end). */
+  dock: string[];
+  /** The room cold start opens. */
+  home: string;
+}
+
+export type Op =
+  | { type: 'replaceBase'; entry: Entry }
+  | { type: 'push'; entry: Entry }
+  | { type: 'pop' }
+  | { type: 'scrollTop' }
+  | { type: 'exitApp' }
+  | { type: 'none' };
+
+export type RefusalReason =
+  | 'not_on_top'
+  | 'unknown_room'
+  | 'unknown_page'
+  | 'depth'
+  | 'stack_full'
+  | 'sheet'
+  | 'bad_params'
+  | 'nothing_to_close'
+  | 'not_base';
+
+export type Decision = { ok: true; op: Op } | { ok: false; reason: RefusalReason };
+
+/** Pages of one room in one visit, root page included, sheets not counted (§5.2). */
+export const MAX_VISIT_DEPTH = 4;
+export const MAX_STACK = 12;
+export const MAX_PARAM_LENGTH = 200;
+
+const ok = (op: Op): Decision => ({ ok: true, op });
+const refuse = (reason: RefusalReason): Decision => ({ ok: false, reason });
+
+export const roomRoot = (room: string): Entry => ({ kind: 'room', room, page: null, params: {} });
+
+/** The page an entry shows: its own page, or the room's root page. */
+export function pageOf(world: World, e: Extract<Entry, { kind: 'room' }>): string | undefined {
+  return e.page ?? world.rooms[e.room]?.pages[0];
+}
+
+/** A base is the root page of a dock room, or Chat. */
+export function isBase(world: World, e: Entry): boolean {
+  if (e.kind === 'chat') return true;
+  return e.kind === 'room' && e.page === null && !e.sheet && !e.visitStart && world.dock.includes(e.room);
+}
+
+export function sameEntry(a: Entry, b: Entry): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'chat') return true;
+  if (a.kind === 'screen') return a.name === (b as typeof a).name;
+  const x = b as typeof a;
+  return a.room === x.room && a.page === x.page && !!a.sheet === !!x.sheet && JSON.stringify(a.params) === JSON.stringify(x.params);
+}
+
+/** Params are flat values meant for ids; keys starting with `_` are the platform's. */
+export function validParams(p: unknown): p is Params {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  for (const [k, v] of Object.entries(p)) {
+    if (k.startsWith('_') || !k) return false;
+    if (typeof v === 'string') {
+      if (v.length > MAX_PARAM_LENGTH) return false;
+    } else if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return false;
+    } else if (typeof v !== 'boolean') return false;
+  }
+  return true;
+}
+
+/** How many pages the visit on top of the stack already has (sheets not counted). */
+export function visitDepth(stack: Entry[]): number {
+  let n = 0;
+  const top = [...stack].reverse().find((e) => !(e.kind === 'room' && e.sheet));
+  if (!top || top.kind !== 'room') return 0;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const e = stack[i];
+    if (e.kind !== 'room' || e.room !== top.room) break;
+    if (e.sheet) continue;
+    n++;
+    if (e.visitStart || isBaseLike(e)) break;
+  }
+  return n;
+}
+
+/** A root page that starts a visit by being at the bottom of a run. */
+const isBaseLike = (e: Extract<Entry, { kind: 'room' }>) => e.page === null;
+
+const top = (stack: Entry[]) => stack[stack.length - 1];
+
+/** Tapping a dock entry (`'chat'` or a room id). */
+export function dockTap(stack: Entry[], world: World, target: string): Decision {
+  if (stack.length !== 1) return refuse('not_base');
+  const entry: Entry = target === 'chat' ? { kind: 'chat' } : roomRoot(target);
+  if (entry.kind === 'room' && !world.rooms[entry.room]) return refuse('unknown_room');
+  return ok(sameEntry(stack[0], entry) ? { type: 'scrollTop' } : { type: 'replaceBase', entry });
+}
+
+/** The back button, an edge swipe or Android back (the dialog is closed by the shell first). */
+export function systemBack(stack: Entry[], world: World): Decision {
+  if (stack.length > 1) return ok({ type: 'pop' });
+  const base = stack[0];
+  if (base && !(base.kind === 'room' && base.room === world.home && base.page === null)) {
+    return ok({ type: 'replaceBase', entry: roomRoot(world.home) });
+  }
+  return ok({ type: 'exitApp' });
+}
+
+/**
+ * A script's request. `fromIsTop` says whether the requesting page instance
+ * is the one on top; a room may navigate only from what the user sees.
+ */
+export function scriptRequest(stack: Entry[], world: World, room: string, req: NavigateRequest, fromIsTop: boolean): Decision {
+  if (!fromIsTop) return refuse('not_on_top');
+  const t = top(stack);
+  const inSheet = t?.kind === 'room' && !!t.sheet;
+  const params = req.params ?? {};
+  if (req.action === 'back') return stack.length > 1 ? ok({ type: 'pop' }) : refuse('nothing_to_close');
+  if (!validParams(params)) return refuse('bad_params');
+  if (inSheet) return refuse('sheet');
+  if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
+  if (req.action === 'go') {
+    const target = req.room ?? '';
+    const r = world.rooms[target];
+    if (!r) return refuse('unknown_room');
+    if (req.page !== undefined && !r.pages.includes(req.page)) return refuse('unknown_page');
+    const page = req.page === undefined || req.page === r.pages[0] ? null : req.page;
+    return ok({ type: 'push', entry: { kind: 'room', room: target, page, params, visitStart: true } });
+  }
+  const pages = world.rooms[room]?.pages ?? [];
+  if (!req.page || !pages.includes(req.page)) return refuse('unknown_page');
+  if (req.action === 'sheet') {
+    return ok({ type: 'push', entry: { kind: 'room', room, page: req.page, params, sheet: true } });
+  }
+  if (visitDepth(stack) + 1 > MAX_VISIT_DEPTH) return refuse('depth');
+  return ok({ type: 'push', entry: { kind: 'room', room, page: req.page, params } });
+}
+
+/** "Open Chat" in the dialog pushes Chat above the current page (§5.7). */
+export function openChat(stack: Entry[]): Decision {
+  const t = top(stack);
+  if (t?.kind === 'chat') return ok({ type: 'none' });
+  if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
+  return ok({ type: 'push', entry: { kind: 'chat' } });
+}
+
+/** The stack to start with for a cold-start link: the target, with the home room beneath unless it is a base. */
+export function coldStart(world: World, target: Entry | null): Entry[] {
+  const home = roomRoot(world.home);
+  if (!target || !valid(world, target)) return [home];
+  return isBase(world, target) ? [target] : [home, target];
+}
+
+/** A link while running: pushed on the current stack, unless that very page is already on top. */
+export function runningLink(stack: Entry[], world: World, target: Entry | null): Decision {
+  if (!target || !valid(world, target)) return refuse(target?.kind === 'room' && !world.rooms[target.room] ? 'unknown_room' : 'unknown_page');
+  const t = top(stack);
+  if (t && sameEntry(t, target)) return ok({ type: 'none' });
+  if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
+  return ok({ type: 'push', entry: target });
+}
+
+export function valid(world: World, e: Entry): boolean {
+  if (e.kind !== 'room') return true;
+  const r = world.rooms[e.room];
+  if (!r) return false;
+  if (e.page !== null && !r.pages.includes(e.page)) return false;
+  return validParams(e.params);
+}

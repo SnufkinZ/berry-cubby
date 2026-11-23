@@ -326,14 +326,15 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
 }
 
 /** The generated TypeScript module for one room. */
-export function emitModule(c: CompiledSource, sourcePath: string): string {
+/** `typesPath`: the import path of the engine's types from the generated folder. */
+export function emitModule(c: CompiledSource, sourcePath: string, typesPath = '../../../engine/types'): string {
   const script = [`const { ${[...SCRIPT_APIS, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
     `return { ${c.bindings.join(', ')} };`].join('\n');
   const content = { format: 1, id: c.id, pages: c.pages, script };
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex');
   return [
     `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,
-    `import type { RoomPackage } from '../../../engine/types';`,
+    `import type { RoomPackage } from '${typesPath}';`,
     `export const room: RoomPackage = ${JSON.stringify({ ...content, hash })};`,
     '',
   ].join('\n');

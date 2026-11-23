@@ -1,0 +1,54 @@
+/**
+ * Root layout (docs/ui/design_navigation.md §1, §4.1): providers, the one
+ * global page stack, and the shell's overlays above it — the dock, her
+ * peeking figure and the floating dialog.
+ */
+import { Stack } from 'expo-router';
+import { Platform, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { useAppFonts } from '../design/fonts';
+import { DesignProvider } from '../design/theme';
+import { I18nProvider, useDirection } from '../i18n';
+import { Dock } from '../shell/chrome';
+import { FloatingDialog, PeekingFigure } from '../shell/her';
+import { ROUTE } from '../shell/routes';
+import { ShellProvider } from '../shell/ShellProvider';
+
+/** Everything in the shell follows the reading direction (§5.9). */
+function ShellRoot({ children }: { children: React.ReactNode }) {
+  const direction = useDirection();
+  return <View style={{ flex: 1, direction }}>{children}</View>;
+}
+
+export default function RootLayout() {
+  const fontsReady = useAppFonts();
+  if (!fontsReady) return null;
+  return (
+    <SafeAreaProvider>
+      <I18nProvider>
+        <DesignProvider>
+          <ShellProvider>
+            <ShellRoot>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen
+                  name={ROUTE.root}
+                  // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
+                  options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
+                />
+                <Stack.Screen
+                  name={ROUTE.sheet}
+                  options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
+                />
+                <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
+              </Stack>
+              <PeekingFigure />
+              <Dock />
+              <FloatingDialog />
+            </ShellRoot>
+          </ShellProvider>
+        </DesignProvider>
+      </I18nProvider>
+    </SafeAreaProvider>
+  );
+}

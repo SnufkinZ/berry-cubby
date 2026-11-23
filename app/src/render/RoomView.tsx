@@ -28,9 +28,11 @@ export interface PageViewProps {
   header?: (title: Segment[] | string | undefined) => ReactNode;
   meTap?: RoomContextValue['meTap'];
   onScrollActivity?: (active: boolean) => void;
+  /** Each change scrolls the page back to the top. */
+  scrollTopToken?: number;
 }
 
-export function PageView({ session, instance, kind, scroll = true, insets, header, meTap, onScrollActivity }: PageViewProps) {
+export function PageView({ session, instance, kind, scroll = true, insets, header, meTap, onScrollActivity, scrollTopToken }: PageViewProps) {
   const { store } = session;
   const suspended = useSyncExternalStore(session.subscribeStatus, session.isSuspended);
   const t = useT();
@@ -46,7 +48,7 @@ export function PageView({ session, instance, kind, scroll = true, insets, heade
   const title = rootNode?.type === 'page' ? (rootNode.props.title as Segment[] | string | undefined) ?? undefined : undefined;
   return (
     <RoomContext.Provider value={ctx}>
-      <RoomFrame kind={kind} scroll={scroll} insets={insets} onScrollActivity={onScrollActivity}>
+      <RoomFrame kind={kind} scroll={scroll} insets={insets} onScrollActivity={onScrollActivity} scrollTopToken={scrollTopToken}>
         {header?.(title)}
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>

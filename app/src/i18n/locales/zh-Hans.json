@@ -61,13 +61,13 @@
     "room_width": "房间宽度",
     "width_wide": "宽屏",
     "room_flash": "单词卡",
+    "engine_faults": "引擎恢复",
     "room_remind": "每日提醒",
     "room_score": "游戏积分榜",
     "room_scene": "画布场景（她的房间）",
     "room_broken": "故意写坏的房间（出错被隔离）",
     "problems": "上报的问题",
-    "no_problems": "无",
-    "engine_faults": "引擎恢复"
+    "no_problems": "无"
   },
   "tint": {
     "lavender": "薰衣草",
@@ -78,6 +78,12 @@
     "cream": "奶油"
   },
   "rooms": {
+    "suspended": "这个房间已暂停。",
+    "retry": "重试",
+    "fault_throw": "测试回滚",
+    "fault_timeout": "测试时间上限",
+    "fault_memory": "测试内存上限",
+    "fault_stack": "测试栈上限",
     "flash": {
       "title": "今日单词",
       "count": "{{done}} / {{total}}",
@@ -113,11 +119,52 @@
       "wave": "挥手",
       "tiny": "嗨"
     },
-    "suspended": "这个房间已暂停。",
-    "retry": "重试",
-    "fault_throw": "测试回滚",
-    "fault_timeout": "测试时间上限",
-    "fault_memory": "测试内存上限",
-    "fault_stack": "测试栈上限"
+    "today": {
+      "focus_title": "现在",
+      "done": "已完成",
+      "add": "添加任务",
+      "hint": "点一下任务就能查看。清单我帮你整理好。",
+      "mark_done": "已完成",
+      "back_to_list": "回到清单",
+      "add_title": "新任务",
+      "add_label": "任务",
+      "add_placeholder": "例如：买牛奶",
+      "save": "保存",
+      "seed_walk": "晨间散步",
+      "seed_words": "复习今天的单词",
+      "seed_call": "给家里打电话",
+      "focus_body_other": "今天还剩 {{count}} 件事，一件一件来。"
+    },
+    "her": {
+      "bubble": "这是我的房间，现在还有点空！",
+      "plant_other": "浇过 {{count}} 次水"
+    }
+  },
+  "companion": {
+    "placeholder_name": "桃桃"
+  },
+  "shell": {
+    "dock": "房间",
+    "today": "今天",
+    "her_room": "{{name}}的房间",
+    "chat": "聊天",
+    "back": "返回",
+    "profile": "个人资料和设置",
+    "talk_to_her": "和{{name}}说话",
+    "dialog_close": "关闭",
+    "dialog_open_chat": "打开聊天",
+    "message_label": "消息",
+    "message_placeholder": "想说点什么…",
+    "send": "发送",
+    "voice": "语音输入（之后提供）",
+    "placeholder_reply": "我听到啦！（我现在还不能真正回答，要等聊天设计完成。）",
+    "chat_empty": "这里还没有消息，打个招呼吧！",
+    "profile_title": "个人资料",
+    "profile_you": "你",
+    "settings": "设置",
+    "settings_title": "设置",
+    "settings_language": "语言",
+    "settings_dev": "组件展示页（开发用）",
+    "room_failed": "这个房间打不开。"
   }
 }

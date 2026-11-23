@@ -1,0 +1,163 @@
+import { contrastRatio } from '../../design/contrast';
+import { chrome, resolveTheme, themes } from '../../design/tokens';
+import type { LogicConnection, LogicLayer, LogicMessage, RenderMessage } from '../../protocol';
+import type { Entry, World } from '../navigation';
+import { RoomHost } from '../RoomHost';
+import { entryFromRoute, hrefFor, ROUTE } from '../routes';
+
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'en-US', regionCode: 'US' }],
+  getCalendars: () => [{ timeZone: 'UTC', uses24hourClock: false }],
+}));
+
+const world: World = {
+  rooms: { today: { pages: ['main', 'detail'] }, her: { pages: ['main'] }, budget: { pages: ['list', 'detail'] } },
+  dock: ['today', 'her'],
+  home: 'today',
+};
+
+/** Records what each opened room was sent. */
+function recordingLogic() {
+  const opened: { room: string; sent: RenderMessage[]; closed: boolean }[] = [];
+  const layer: LogicLayer = {
+    open(ref): LogicConnection {
+      const rec = { room: ref.id, sent: [] as RenderMessage[], closed: false };
+      opened.push(rec);
+      return {
+        send: (m) => rec.sent.push(m),
+        subscribe: (_l: (m: LogicMessage) => void) => () => {},
+        close: () => {
+          rec.closed = true;
+        },
+      };
+    },
+  };
+  return { layer, opened };
+}
+
+const root = (room: string): Entry => ({ kind: 'room', room, page: null, params: {} });
+
+describe('room host (design_navigation §4.4, §5.3)', () => {
+  it('opens a room on its first page instance and lists exactly the instances opening', () => {
+    const { layer, opened } = recordingLogic();
+    const host = new RoomHost(layer, world, () => {});
+    host.sync([
+      { key: 'a', entry: root('today') },
+      { key: 'b', entry: { kind: 'room', room: 'budget', page: 'detail', params: { id: '7' }, visitStart: true } },
+    ]);
+    expect(opened.map((o) => o.room)).toEqual(['today', 'budget']);
+    expect(opened[1].sent).toEqual([{ type: 'pages', open: [{ instance: 'p1', page: 'detail', params: { id: '7' } }] }]);
+    expect(host.instance('a')).toBe('p1');
+  });
+
+  it('gives every page instance of a room one session and keeps instance names stable', () => {
+    const { layer, opened } = recordingLogic();
+    const host = new RoomHost(layer, world, () => {});
+    host.sync([{ key: 'a', entry: root('today') }]);
+    host.sync([
+      { key: 'a', entry: root('today') },
+      { key: 'b', entry: { kind: 'room', room: 'today', page: 'detail', params: { id: '1' } } },
+    ]);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].sent.at(-1)).toEqual({
+      type: 'pages',
+      open: [
+        { instance: 'p1', page: 'main', params: {} },
+        { instance: 'p2', page: 'detail', params: { id: '1' } },
+      ],
+    });
+    expect(host.session('today')).toBe(host.session('today'));
+  });
+
+  it('keeps dock rooms open with no pages, and closes other rooms when they leave the stack', () => {
+    const { layer, opened } = recordingLogic();
+    const host = new RoomHost(layer, world, () => {});
+    host.sync([
+      { key: 'a', entry: root('today') },
+      { key: 'b', entry: { kind: 'room', room: 'budget', page: null, params: {}, visitStart: true } },
+    ]);
+    host.sync([{ key: 'c', entry: root('her') }]);
+    const [today, budget] = opened;
+    expect(today.closed).toBe(false);
+    expect(today.sent.at(-1)).toEqual({ type: 'pages', open: [] });
+    expect(budget.closed).toBe(true);
+    expect(host.session('budget')).toBeNull();
+    expect(host.session('today')).not.toBeNull();
+  });
+
+  it('does not resend an unchanged page list, and notifies listeners when instances change', () => {
+    const { layer, opened } = recordingLogic();
+    const host = new RoomHost(layer, world, () => {});
+    const seen: number[] = [];
+    host.subscribe(() => seen.push(host.getVersion()));
+    host.sync([{ key: 'a', entry: root('today') }]);
+    host.sync([{ key: 'a', entry: root('today') }]);
+    expect(opened[0].sent).toHaveLength(1);
+    expect(seen).toEqual([1]);
+  });
+
+  it('hands navigation requests to the shell with their room', () => {
+    let listener: ((m: LogicMessage) => void) | null = null;
+    const layer: LogicLayer = {
+      open: () => ({
+        send: () => {},
+        subscribe: (l) => {
+          listener = l;
+          return () => {};
+        },
+        close: () => {},
+      }),
+    };
+    const host = new RoomHost(layer, world, () => {});
+    const got: string[] = [];
+    host.setRequestHandler((room, r) => got.push(`${room}:${r.action}:${r.from}`));
+    host.sync([{ key: 'a', entry: root('today') }]);
+    listener!({ type: 'navigate', from: 'p1', action: 'push', page: 'detail', params: {} });
+    expect(got).toEqual(['today:push:p1']);
+  });
+});
+
+describe('routes (§4.1)', () => {
+  it('round-trips entries through hrefs and route params', () => {
+    const cases: [Entry, string][] = [
+      [root('today'), ROUTE.root],
+      [{ kind: 'room', room: 'budget', page: 'detail', params: { id: '7' } }, ROUTE.page],
+      [{ kind: 'room', room: 'budget', page: 'detail', params: { id: '7' }, visitStart: true }, ROUTE.page],
+      [{ kind: 'room', room: 'today', page: 'detail', params: {}, sheet: true }, ROUTE.sheet],
+      [{ kind: 'chat' }, ROUTE.chat],
+      [{ kind: 'screen', name: 'profile' }, ROUTE.profile],
+    ];
+    for (const [entry, name] of cases) {
+      const href = hrefFor(entry);
+      expect(entryFromRoute(name, href.params)).toEqual(entry);
+    }
+  });
+
+  it('ignores platform keys and the launch route', () => {
+    expect(entryFromRoute(ROUTE.root, { roomId: 'today', _x: '1', id: '3' })).toEqual({ kind: 'room', room: 'today', page: null, params: { id: '3' } });
+    expect(entryFromRoute('index', {})).toBeNull();
+  });
+});
+
+describe('chrome contrast (§6 invariant 8, §7)', () => {
+  const theme = resolveTheme(themes.default);
+  const s = theme.semantic;
+  /** `fg` over a fill drawn at an opacity on a backdrop. */
+  const over = (fill: string, opacity: number, backdrop: string) => {
+    const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+    const mix = [0, 1, 2].map((i) => Math.round(ch(fill, i) * opacity + ch(backdrop, i) * (1 - opacity)));
+    return `#${mix.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  };
+
+  it.each(['#000000', '#FFFFFF'])('dock icons reach 3:1 over the dock on %s, blurred or solid', (backdrop) => {
+    for (const fill of [chrome.dock, chrome.dockSolid]) {
+      const bg = over(s[fill.color], fill.opacity, backdrop);
+      expect(contrastRatio(s['ink-muted'], bg)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each(['#000000', '#FFFFFF'])('the back button icon reaches 3:1 on %s', (backdrop) => {
+    const bg = over(s[chrome.button.color], chrome.button.opacity, backdrop);
+    expect(contrastRatio(s.ink, bg)).toBeGreaterThanOrEqual(3);
+  });
+});

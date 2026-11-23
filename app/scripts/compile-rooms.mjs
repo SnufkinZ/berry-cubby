@@ -17,7 +17,7 @@ const app = resolve(here, '..');
 const { compileRoom, emitModule } = await import('../src/template/compile.ts');
 
 /** Directories holding bundled rooms; each gets a generated/ folder beside its sources. */
-const ROOM_DIRS = ['src/dev/rooms'];
+const ROOM_DIRS = ['src/dev/rooms', 'src/rooms'];
 
 export function generate() {
   const files = new Map();
@@ -29,7 +29,8 @@ export function generate() {
       const id = basename(f, '.room');
       const src = readFileSync(join(abs, f), 'utf8').replace(/\r\n/g, '\n');
       const compiled = compileRoom(src, id, `${dir}/${f}`);
-      files.set(join(abs, 'generated', `${id}.ts`), emitModule(compiled, `app/${dir}/${f}`));
+      const types = relative(join(abs, 'generated'), join(app, 'src/engine/types')).split('\\').join('/');
+      files.set(join(abs, 'generated', `${id}.ts`), emitModule(compiled, `app/${dir}/${f}`, types));
       names.push(id);
     }
     const ident = (id) => id.replace(/[^A-Za-z0-9_$]/g, '_');
