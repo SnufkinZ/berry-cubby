@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.8.0
+
+- Her figure is her body (§3, §14, §15): the one thing that moves freely, by her or the user, in use mode and without patches; only a user's pin holds it.
+
 ## 0.7.1
 
 - Align the navigation framework with the shell: four configurable room slots plus Chat, a floating dialog opened from her figure, and page-level headers. Page-local tabs remain deferred.

@@ -140,7 +140,7 @@
       "seed_words": "Review today's words",
       "seed_call": "Call home"
     },
-    "her": {
+    "me": {
       "bubble": "This is my room. It's a bit plain for now!",
       "plant_one": "Watered {{count}} time",
       "plant_other": "Watered {{count}} times"

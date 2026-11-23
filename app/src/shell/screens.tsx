@@ -93,6 +93,8 @@ export function RoomScreen() {
           meTap={meTap}
           onScrollActivity={(active) => shell.setScrolling(route.key, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
+          initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}
+          onScrollY={isBase ? (y) => shell.rememberScroll(room, y) : undefined}
         />
       ) : null}
       {!isBase && !nativeSheet ? <BackButton /> : null}

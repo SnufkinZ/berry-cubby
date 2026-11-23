@@ -135,7 +135,7 @@
       "seed_call": "给家里打电话",
       "focus_body_other": "今天还剩 {{count}} 件事，一件一件来。"
     },
-    "her": {
+    "me": {
       "bubble": "这是我的房间，现在还有点空！",
       "plant_other": "浇过 {{count}} 次水"
     }

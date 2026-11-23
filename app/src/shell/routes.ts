@@ -1,7 +1,8 @@
 /**
  * Stack entries ↔ routes (docs/ui/design_navigation.md §4.1). Route params
- * arrive from URLs as strings; keys starting with `_` are the platform's
- * (`_go` marks a cross-room jump, which starts a new visit).
+ * arrive from URLs as strings; keys starting with `_` are the platform's:
+ * `_go` marks a cross-room jump (a new visit) and `_t` lists the params that
+ * were numbers or booleans (`count:n,done:b`), so their types survive the URL.
  */
 import type { Params } from '../protocol/index.ts';
 import type { Entry } from './navigation';
@@ -19,10 +20,21 @@ export const ROUTE = {
 type RawParams = Record<string, string | string[] | undefined> | undefined;
 
 function pageParams(raw: RawParams): Params {
+  const types = new Map<string, string>();
+  const t = raw?._t;
+  if (typeof t === 'string') {
+    for (const pair of t.split(',')) {
+      const [k, kind] = pair.split(':');
+      if (k && (kind === 'n' || kind === 'b')) types.set(k, kind);
+    }
+  }
   const out: Params = {};
   for (const [k, v] of Object.entries(raw ?? {})) {
     if (k === 'roomId' || k === 'page' || k.startsWith('_') || typeof v !== 'string') continue;
-    out[k] = v;
+    const kind = types.get(k);
+    if (kind === 'n' && v.trim() !== '' && Number.isFinite(Number(v))) out[k] = Number(v);
+    else if (kind === 'b' && (v === 'true' || v === 'false')) out[k] = v === 'true';
+    else out[k] = v;
   }
   return out;
 }
@@ -55,12 +67,24 @@ export interface Href {
   params?: Record<string, string>;
 }
 
-const strings = (p: Params) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)]));
+/** Page params as URL strings, with `_t` naming the ones that were not strings. Reserved names never reach the URL. */
+function encode(p: Params): Record<string, string> {
+  const out: Record<string, string> = {};
+  const types: string[] = [];
+  for (const [k, v] of Object.entries(p)) {
+    if (k === 'roomId' || k === 'page' || k.startsWith('_')) continue;
+    out[k] = String(v);
+    if (typeof v === 'number') types.push(`${k}:n`);
+    if (typeof v === 'boolean') types.push(`${k}:b`);
+  }
+  if (types.length) out._t = types.join(',');
+  return out;
+}
 
 export function hrefFor(e: Entry): Href {
   if (e.kind === 'chat') return { pathname: '/chat' };
   if (e.kind === 'screen') return { pathname: `/${e.name}` };
-  const params = { roomId: e.room, ...strings(e.params), ...(e.visitStart ? { _go: '1' } : {}) };
+  const params = { ...encode(e.params), roomId: e.room, ...(e.visitStart ? { _go: '1' } : {}) };
   if (e.sheet) return { pathname: '/room/[roomId]/sheet/[page]', params: { ...params, page: e.page ?? '' } };
   if (e.page === null) return { pathname: '/room/[roomId]', params };
   return { pathname: '/room/[roomId]/[page]', params: { ...params, page: e.page } };

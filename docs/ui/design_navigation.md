@@ -1,8 +1,8 @@
-# Navigation Shell (Dock, Pages, Her Figure and the Floating Dialog)
+# Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
-> **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her peeking figure and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.2.0
-> **Status:** Implemented
+> **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
+> **Version:** 0.3.0
+> **Status:** In Review
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
 > **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/index.ts`
@@ -13,6 +13,11 @@
 how moving around works, looks and feels, and we guarantee nobody gets lost.
 She decides what goes in the dock, what her rooms' pages contain, and where
 she stands.
+
+**Her figure is her body.** It is the one thing in the app that moves
+freely and live: she walks it wherever she likes, and the user drags it
+wherever they like, at any time, without arrange mode, code or patches. Only
+a pin the user deliberately puts in holds it still (§5.6).
 
 The look follows the author's wireframe (Figma "P2 Strawberry wireframe"): a
 floating pill-shaped dock whose active item rises into a circle, her figure
@@ -51,9 +56,10 @@ What is on screen, back to front:
 - **Rooms.** A room is opened once in the logic layer and may show several
   **page instances** at a time (its root page and pages it pushed), all from
   one script instance and one node store (§4.4).
-- **Her.** On every room page except her room and Chat she peeks in from an
-  edge; tapping her, or any `me` node, opens the floating dialog over the
-  current page.
+- **Her body.** On every room page except her room and Chat her figure is
+  on screen, peeking in from an edge or standing anywhere. She and the user
+  can move it at any time; tapping it, or any `me` node, opens the floating
+  dialog over the current page.
 
 ## 2. Goals and Non-Goals
 
@@ -72,15 +78,17 @@ What is on screen, back to front:
 - The house map, global search and the house's areas (building system §3;
   plan_roadmap defers the house map past the MVP).
 - `tabs` inside a page (§8).
-- Arrange mode: dragging dock entries or her figure, the pin UI (a separate
-  design). This doc only defines the data those actions change.
-- Her changing the dock or figure positions through structural patches, and
-  the frequency limits and notices around dock changes (with patches).
+- Arrange mode: dragging dock entries and the arrange-mode pin for
+  components (a separate design). Her body is not part of arrange mode.
+- Her changing the dock through structural patches, and the frequency limits
+  and notices around dock changes (with patches).
+- Her mind deciding when and where to move her body: this doc defines the
+  call (§4.8); the companion side that makes it is designed with chat.
 - The content of Chat, profile and settings; how she answers; groups and
   friends. This doc places them in the shell and defines the interface the
   dialog uses (§4.7).
-- Persisting dock, room registry and figure positions (data layer); the MVP
-  bundles them.
+- Persisting the dock, the room registry and her body's placements (data
+  layer); the MVP bundles the first two and keeps placements for the session.
 - Wide-screen layouts and phone landscape (renderer §8, plan_roadmap).
 - Her final art; the figure uses placeholder art until the art direction.
 
@@ -93,11 +101,11 @@ What is on screen, back to front:
 | Dock: layout, material, items, active state | `app/src/shell/chrome.tsx` |
 | Page chrome: header row, floating back button, insets | `app/src/shell/chrome.tsx` |
 | Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.ts` |
-| Her peeking figure | `app/src/shell/her.tsx` |
+| Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/shell/her.tsx` (view and gestures) |
 | Floating dialog | `app/src/shell/her.tsx` |
-| Bundled shell configuration: room registry, dock, figure positions | `app/src/shell/config.ts` |
+| Bundled shell configuration: room registry, dock, her default place in each room | `app/src/shell/config.ts` |
 | Interim conversation store (§4.7) | `app/src/shell/conversation.ts` |
-| Bundled official rooms (`today`, `her`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand) |
+| Bundled official rooms (`today`, `me`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand) |
 | Icon set for dock entries | `app/src/design/icons.tsx` (visual system) |
 | Page instances in the render description, `page` in templates, navigation messages | Renderer ([design_renderer.md](design_renderer.md)), extended by §4.4 |
 | Chrome tokens (scrim, dock material) | Visual system ([design_visual_system.md](design_visual_system.md)), extended by §5.6 |
@@ -126,7 +134,10 @@ before any navigation.
 
 **Params** are flat: string, number or boolean values, each at most 200
 characters. They are meant for ids, never for user content, because they
-appear in web URLs and deep links.
+appear in web URLs and deep links. The names `roomId` and `page`, and names
+starting with `_`, are the platform's and are refused. Numbers and booleans
+keep their type through a URL: the platform's `_t` param lists them
+(`count:n,done:b`).
 
 ### 4.2 Shell configuration
 
@@ -134,16 +145,10 @@ appear in web URLs and deep links.
 type Text = { key: string } | { text: string }   // translation key (official rooms) or her own words
 
 interface RoomEntry {
-  id: string                    // 'today', 'her', later her rooms' ids
+  id: string                    // 'today', 'me' (her room), later her rooms' ids
   kind: 'her' | 'service' | 'app'
   title?: Text                  // shown in the root page's header row
-  figure?: FigurePosition       // default: { edge: 'end', at: 0.6 }
-}
-
-interface FigurePosition {
-  edge: 'start' | 'end'         // follows the reading direction
-  at: number                    // 0..1 along the band between the header row and the dock
-  pinnedBy?: 'user'             // set by arrange mode; she may not change a pinned position
+  body?: BodyPlacement          // where her body starts in this room (§4.8); default { edge: 'end', at: 0.6 }
 }
 
 interface DockConfig {
@@ -158,8 +163,9 @@ interface DockSlot {
 }
 ```
 
-MVP configuration: rooms `today` (service) and `her` (her room); dock
-`today`, `her`, then Chat.
+MVP configuration: rooms `today` (service) and `me` (her room); dock
+`today`, `me`, then Chat. Room ids are code names (in code she is `me`); the
+screen shows titles, such as her room titled with her name.
 
 ### 4.3 Script API
 
@@ -234,7 +240,7 @@ These additions are coordinated with the isolated-engine work, which revises
 protocol v0 (plan_roadmap). The renderer's adapter remains the one place
 protocol changes land.
 
-### 4.5 `me` and the figure
+### 4.5 `me` and her body
 
 Tapping a rendered `me` node, in any room, opens the floating dialog. This is
 platform behavior: `me` gains no event a script can handle, and her scripts
@@ -269,6 +275,42 @@ the user was looking at. Until the chat design exists, an in-memory interim
 store holds messages for the session, and she answers with a fixed
 placeholder line.
 
+### 4.8 Her body
+
+```ts
+type BodyPlacement =
+  | { edge: 'start' | 'end'; at: number }   // peeking from an edge; at: 0..1 along the band
+  | { x: number; y: number }                // standing free; 0..1 across and down the band, x from the start edge
+
+interface BodyState {
+  placement: BodyPlacement
+  pinned: boolean               // only the user pins and unpins
+  movedBy: 'default' | 'her' | 'user'
+}
+
+interface HerBody {
+  state(room: string): BodyState
+  /** Her own move: she walks there. No effect, and false, while pinned. */
+  move(room: string, to: BodyPlacement): boolean
+  subscribe(listener: () => void): () => void
+}
+
+/** What she is told, so she can react (records for her side; §5.6). */
+type BodyEvent =
+  | { kind: 'dragged'; room: string; to: BodyPlacement }
+  | { kind: 'pinned' | 'unpinned'; room: string }
+```
+
+- The **band** is the area a body may occupy: below the top safe area and
+  the header row, above the dock (base pages) or the bottom inset, across
+  the window's width.
+- `move` is called by her side (the companion's own decisions), never by
+  room scripts, templates or patches; rooms have no access to her body.
+  Until her side is connected, nothing calls it outside tests and the
+  development gallery.
+- The user's drag, pin and unpin come from gestures (§5.6) and are reported
+  to her as `BodyEvent`s.
+
 ## 5. Runtime / Lifecycle Semantics
 
 ### 5.1 Launch, resume and deep links
@@ -295,7 +337,7 @@ placeholder line.
 | `sheet(page)` | A page instance on top, no sheet open | Present `page` as a sheet over the top page. One sheet at a time |
 | `go(room, …)` | A page instance on top | Push the target room's page (root page if none). Always a push, even to a dock room, so back returns exactly where the user was |
 | `back()` | The calling instance on top | Pop it (or close the sheet) |
-| Back button, edge swipe, Android back | Any | Pop the top entry; close the sheet or the dialog first if open. With Today as base and nothing above, Android back leaves the app; with another base, it switches the base to Today |
+| Back button, edge swipe, Android back, browser Back | Any | Pop the top entry; close the sheet or the dialog first if open (in the browser the dialog holds one history entry, so Back closes it and stays on the page). With Today as base and nothing above, Android back leaves the app; with another base, it switches the base to Today |
 | Profile button | A base or root page | Push `/profile` (settings is pushed from there) |
 
 The shell refuses a request and changes nothing when: the target page or
@@ -367,26 +409,65 @@ the platform's problem log for her (building system §12).
 - Sheets use the platform sheet with a grabber and no header row; their top
   inset is `space.l`.
 
-### 5.6 Her peeking figure
+### 5.6 Her body
 
-- Shown on every page of every room except her room (where `me` stands in
-  the scene) and Chat. Hidden while a sheet, the dialog or the keyboard is up.
-- Placed per room by `FigurePosition`: against the start or end edge of the
-  window (outside the content column when the window is wider), at `at`
-  along the band between the header row and the dock (or the bottom inset).
-  All pages of a room share the position.
-- About 40 of her shows (a head and a shoulder); her touch area is that
-  visible part, at least 44 × 64. Taps elsewhere go to the page.
-- **She ducks while the page scrolls:** she slides back to a sliver
-  (`motion.gentle`) and peeks out again once scrolling stops, so she never
-  sits on content the user is moving. While ducked she takes no touches;
-  taps on the sliver's area go to the page.
-- She chooses each room's position (a small change in building system §14
-  terms). A position pinned by the user may not be changed by her. The
-  checker rejects a position whose box overlaps a control at the top of the
-  page at the narrowest column and the largest text size; at run time the
-  renderer reports such an overlap as a `problem`.
-- Placeholder art until the art direction; `me`'s `mood` will drive it.
+Her figure is her body (§0). It is not part of any room's layout: its place
+is not in a component tree, changing it is not a patch, and neither the
+checker, arrange mode nor the decorating diary is involved.
+
+**Where it shows.** On every page of every room except her room (where `me`
+stands in the scene) and Chat. Hidden while a sheet, the dialog or the
+keyboard is up. Each room keeps its own placement (`RoomEntry.body` until
+she or the user moves her); all pages of a room share it. Placements last
+for the app session until the data layer stores them.
+
+**Two ways of being placed.**
+- *Peeking* (`{ edge, at }`): against the start or end edge of the window
+  (outside the content column when the window is wider), about 44 of her
+  showing (a head and a shoulder); her touch area is that part, at least
+  44 × 64.
+- *Standing* (`{ x, y }`): her whole figure (size `m`) at that point of the
+  band; her touch area is her figure's box.
+
+She may stand over anything in the room: covering room content is allowed.
+She never covers the load-bearing walls: a placement whose box would
+overlap the dock, the floating back button or the profile button slides to
+the nearest place that does not (`motion.base`).
+
+**The user moves her, at any time, in use mode.**
+- Press and move beyond the touch slop (6): she follows the finger. On
+  release within 24 of the window's left or right edge she settles peeking
+  at that edge, at the release height; elsewhere she stands at the release
+  point, kept inside the band. Settling uses the `motion.base` spring.
+- Press and release without moving: the floating dialog opens (§5.7).
+- Press and hold (500) without moving: a small menu with **Pin here** or
+  **Unpin**.
+- Each drag, pin and unpin is reported to her (`BodyEvent`).
+
+**She moves herself, at any time,** by `move` (§4.8): she walks to the new
+place (`motion.gentle`; with reduced motion she appears there). That
+includes moving away from where the user just put her; whether and when she
+does is her personality. To keep her calm on screen, the platform applies at
+most one of her moves per room every 10 seconds; later calls in that window
+have no effect and return false.
+
+**The pin.** Only the user pins and unpins. While pinned, her `move` has no
+effect, dragging is off (unpin first), and a small pin mark shows on her.
+She may grumble about a pin in conversation, as with any pin (building
+system §14).
+
+**While the page scrolls** she gets out of the way: peeking, she slides
+back to a sliver (`motion.gentle`); standing, she fades to 30% opacity.
+Either way she takes no touches until scrolling stops.
+
+**Accessibility.** Her figure is a button ("Talk to {name}"), announced as
+pinned when pinned, with actions *Move to the start edge*, *Move to the end
+edge*, *Move up*, *Move down*, and *Pin* or *Unpin*, since dragging is not
+available to everyone.
+
+Placeholder art until the art direction. Her final art needs the states
+this section uses: peeking, standing, walking, being dragged and pinned;
+`me`'s `mood` will drive her expression.
 
 ### 5.7 The floating dialog
 
@@ -423,8 +504,8 @@ The peeking figure is not shown there. Its content is the chat design's.
 
 ### 5.9 Language, direction and text size
 
-- Dock order, the back button, the header row and the figure's `start`/`end`
-  edge follow the reading direction.
+- Dock order, the back button, the header row, and her body's `start`/`end`
+  edge and `x` follow the reading direction.
 - Dock icons do not scale with text size; header titles and dialog text do,
   and the header row and bubbles grow.
 - Room titles and dock labels of official rooms are translation keys; the
@@ -450,6 +531,11 @@ The peeking figure is not shown there. Its content is the chat design's.
 9. Cold start shows Today; a deep link on cold start has Today beneath it.
 10. The dock holds at most 4 slots of hers plus Chat, and every entry shown
     points to an existing room.
+11. Her body moves only by her own move or the user's drag (or the
+    accessibility actions); rooms cannot move it. While pinned, nothing moves
+    it until the user unpins.
+12. Her body never stays over the dock, the floating back button or the
+    profile button.
 
 ## 7. Failure Modes and Validation
 
@@ -459,7 +545,8 @@ The peeking figure is not shown there. Its content is the chat design's.
 | A room fails to open (unknown room, broken description) | Its page shows the room background with a platform message and the way back; the problem is reported |
 | A dock slot points to a missing room | The slot is omitted and reported |
 | Deep link to a missing target | Today opens; reported |
-| Figure overlaps a control | Rejected by the checker; reported at run time |
+| Her body released or moved over the dock, back button or profile button | Slides to the nearest free place |
+| Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
 
 **Automated tests** (`app/src/shell/__tests__/`):
@@ -483,17 +570,28 @@ The peeking figure is not shown there. Its content is the chat design's.
 - the logic layer expands only open instances, prefixes ids, answers `pages`
   with one patch, and sends `navigate` without changing anything itself;
 - the dock is shown on base pages only; insets change with it;
-- the figure is absent in her room and Chat and hidden while the dialog,
+- her body is absent in her room and Chat and hidden while the dialog,
   a sheet or the keyboard is up; tapping her or a `me` node opens the dialog;
   back closes the dialog before popping;
+- her body: a drag released near an edge peeks there, elsewhere stands at
+  the release point inside the band; a press without movement opens the
+  dialog and a long press opens the pin menu; while pinned, dragging is off
+  and `move` returns false; her move is limited to one per room per 10
+  seconds; a placement over the dock, back button or profile button slides
+  off; each room keeps its own placement; drags, pins and unpins produce
+  `BodyEvent`s; the accessibility actions move and pin her;
+- params keep numbers and booleans through a URL and cannot replace
+  `roomId` or `page`;
 - right-to-left mirrors the dock order, the back button and the figure edge;
 - chrome contrast: dock icons over the dock material composited on pure
   black and pure white, in both the blurred and solid forms, reach 3:1;
   the profile and back buttons likewise.
 
 **Manual browser and phone acceptance cases:** transitions and the edge swipe,
-the dock's material over her room, the dialog's fade, ducking while
-scrolling, text size ×2 and the pseudo-locale.
+the dock's material over her room, the dialog's fade, the browser's Back
+with the dialog open, dragging her (following the finger, settling, the pin
+menu), her walking, ducking and fading while scrolling, text size ×2 and the
+pseudo-locale.
 
 The [renderer](design_renderer.md) owns page rendering and scroll callbacks.
 The [visual system](design_visual_system.md) owns chrome materials and icons.
@@ -504,10 +602,11 @@ and [the building system](../design_building_system.md).
 
 - The house map and global search; the house's areas.
 - `tabs` within a page.
-- Arrange mode: dragging dock entries and her figure, pinning UI.
-- Her changing the dock and figure positions by structural patch, the limits
-  on dock changes, and the notice and diary entry for each.
-- Persisting the room registry, dock and figure positions.
+- Arrange mode: dragging dock entries, pinning components.
+- Her changing the dock by structural patch, the limits on dock changes, and
+  the notice and diary entry for each.
+- Her side calling `move`, and how she reacts to `BodyEvent`s.
+- Persisting the room registry, the dock and her body's placements.
 - Chat's content, groups and friends; her replies.
 - Wide screens: the dock as a side rail, the dialog beside the room.
 - Phone landscape.

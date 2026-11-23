@@ -71,11 +71,14 @@ export function sameEntry(a: Entry, b: Entry): boolean {
   return a.room === x.room && a.page === x.page && !!a.sheet === !!x.sheet && JSON.stringify(a.params) === JSON.stringify(x.params);
 }
 
-/** Params are flat values meant for ids; keys starting with `_` are the platform's. */
+/** Names the routes use for themselves; params cannot take them. */
+export const RESERVED_PARAMS = ['roomId', 'page'] as const;
+
+/** Params are flat values meant for ids; keys starting with `_` and the route's own names are the platform's. */
 export function validParams(p: unknown): p is Params {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
   for (const [k, v] of Object.entries(p)) {
-    if (k.startsWith('_') || !k) return false;
+    if (k.startsWith('_') || !k || (RESERVED_PARAMS as readonly string[]).includes(k)) return false;
     if (typeof v === 'string') {
       if (v.length > MAX_PARAM_LENGTH) return false;
     } else if (typeof v === 'number') {

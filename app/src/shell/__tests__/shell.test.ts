@@ -11,8 +11,8 @@ jest.mock('expo-localization', () => ({
 }));
 
 const world: World = {
-  rooms: { today: { pages: ['main', 'detail'] }, her: { pages: ['main'] }, budget: { pages: ['list', 'detail'] } },
-  dock: ['today', 'her'],
+  rooms: { today: { pages: ['main', 'detail'] }, me: { pages: ['main'] }, budget: { pages: ['list', 'detail'] } },
+  dock: ['today', 'me'],
   home: 'today',
 };
 
@@ -76,7 +76,7 @@ describe('room host (design_navigation §4.4, §5.3)', () => {
       { key: 'a', entry: root('today') },
       { key: 'b', entry: { kind: 'room', room: 'budget', page: null, params: {}, visitStart: true } },
     ]);
-    host.sync([{ key: 'c', entry: root('her') }]);
+    host.sync([{ key: 'c', entry: root('me') }]);
     const [today, budget] = opened;
     expect(today.closed).toBe(false);
     expect(today.sent.at(-1)).toEqual({ type: 'pages', open: [] });
@@ -131,6 +131,15 @@ describe('routes (§4.1)', () => {
       const href = hrefFor(entry);
       expect(entryFromRoute(name, href.params)).toEqual(entry);
     }
+  });
+
+  it('keeps numbers and booleans through the URL, and never lets a param replace the room or page', () => {
+    const entry: Entry = { kind: 'room', room: 'budget', page: 'detail', params: { id: '7', count: 3, done: false, label: 'false' } };
+    const href = hrefFor(entry);
+    expect(entryFromRoute(ROUTE.page, href.params)).toEqual(entry);
+    const sneaky = hrefFor({ kind: 'room', room: 'today', page: 'detail', params: { roomId: 'me', page: 'x' } as never });
+    expect(href.params?.roomId).toBe('budget');
+    expect(sneaky.params).toMatchObject({ roomId: 'today', page: 'detail' });
   });
 
   it('ignores platform keys and the launch route', () => {

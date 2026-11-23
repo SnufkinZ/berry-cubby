@@ -88,7 +88,7 @@ describe('navigation shell (design_navigation §5)', () => {
     const r = await launch();
     expect(screen.getAllByRole('button', { name: 'Talk to Momo' }).length).toBeGreaterThan(0);
     await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/her'), { timeout: 15000 });
+    await waitFor(() => expect(r.getPathname()).toBe('/room/me'), { timeout: 15000 });
     await see('Watered 0 times');
     await fireEvent.press(screen.getByText('Watered 0 times'));
     await see('Watered 1 time');

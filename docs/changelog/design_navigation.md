@@ -2,6 +2,11 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.0
+
+- Her figure becomes her body (§4.8, §5.6): it moves live, by her own `move` or the user's drag, without arrange mode, patches or the checker; it may peek from an edge or stand anywhere in the band, may cover room content but never the dock, back button or profile button; only a user's pin holds it, set from a long-press menu; her moves are limited to one per room every 10 seconds; drags and pins are reported to her as `BodyEvent`s; accessibility actions move and pin her. Room configuration holds only her starting place (`body`).
+- Her room's id is `me`; params refuse `roomId`, `page` and `_` names and keep numbers and booleans through a URL (`_t`); the browser's Back closes the dialog first.
+
 ## 0.2.0
 
 - Implemented the Expo Router shell, Today and her room, dock switching, page and sheet navigation, the floating dialog and shared conversation with Chat. The development gallery lives behind Settings.

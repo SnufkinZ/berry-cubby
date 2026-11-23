@@ -38,12 +38,12 @@ export const MAX_DOCK_SLOTS = 4;
 
 export const ROOMS: Record<string, RoomEntry> = {
   today: { id: 'today', kind: 'service', title: { key: 'today.title' }, figure: { edge: 'end', at: 0.55 } },
-  her: { id: 'her', kind: 'her', title: { key: 'shell.her_room', vars: 'herName' } },
+  me: { id: 'me', kind: 'her', title: { key: 'shell.her_room', vars: 'herName' } },
 };
 
 export const DOCK: DockSlot[] = [
   { room: 'today', icon: 'sun', label: { key: 'shell.today' } },
-  { room: 'her', icon: 'heart', label: { key: 'shell.her_room', vars: 'herName' } },
+  { room: 'me', icon: 'heart', label: { key: 'shell.her_room', vars: 'herName' } },
 ];
 
 export const HOME_ROOM = 'today';

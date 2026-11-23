@@ -17,10 +17,10 @@ import {
 const world: World = {
   rooms: {
     today: { pages: ['main', 'list', 'detail', 'more', 'add'] },
-    her: { pages: ['main'] },
+    me: { pages: ['main'] },
     budget: { pages: ['list', 'detail'] },
   },
-  dock: ['today', 'her'],
+  dock: ['today', 'me'],
   home: 'today',
 };
 
@@ -35,27 +35,27 @@ const req = (action: NavigateRequest['action'], extra: Partial<NavigateRequest> 
 
 describe('dock (design_navigation §5.2, §5.4)', () => {
   it('replaces the base, or scrolls to the top when the current entry is tapped', () => {
-    expect(dockTap([today], world, 'her')).toEqual({ ok: true, op: { type: 'replaceBase', entry: roomRoot('her') } });
+    expect(dockTap([today], world, 'me')).toEqual({ ok: true, op: { type: 'replaceBase', entry: roomRoot('me') } });
     expect(dockTap([today], world, 'chat')).toEqual({ ok: true, op: { type: 'replaceBase', entry: { kind: 'chat' } } });
     expect(dockTap([today], world, 'today')).toEqual({ ok: true, op: { type: 'scrollTop' } });
   });
 
   it('works only while a base is on top', () => {
-    expect(dockTap([today, page('today', 'list')], world, 'her')).toEqual({ ok: false, reason: 'not_base' });
+    expect(dockTap([today, page('today', 'list')], world, 'me')).toEqual({ ok: false, reason: 'not_base' });
   });
 
   it('knows which entries are bases', () => {
     expect(isBase(world, today)).toBe(true);
     expect(isBase(world, { kind: 'chat' })).toBe(true);
     expect(isBase(world, roomRoot('budget'))).toBe(false);
-    expect(isBase(world, { kind: 'room', room: 'her', page: null, params: {}, visitStart: true })).toBe(false);
+    expect(isBase(world, { kind: 'room', room: 'me', page: null, params: {}, visitStart: true })).toBe(false);
   });
 });
 
 describe('back (§5.2)', () => {
   it('pops; at another base it returns to Today; at Today it leaves the app', () => {
     expect(systemBack([today, page('today', 'list')], world)).toEqual({ ok: true, op: { type: 'pop' } });
-    expect(systemBack([roomRoot('her')], world)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
+    expect(systemBack([roomRoot('me')], world)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
     expect(systemBack([{ kind: 'chat' }], world)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
     expect(systemBack([today], world)).toEqual({ ok: true, op: { type: 'exitApp' } });
   });
@@ -95,9 +95,9 @@ describe('script requests (§4.3, §5.2)', () => {
       ok: true,
       op: { type: 'push', entry: { kind: 'room', room: 'budget', page: 'detail', params: { id: 'guitar' }, visitStart: true } },
     });
-    expect(scriptRequest([today], world, 'today', req('go', { room: 'her' }), true)).toEqual({
+    expect(scriptRequest([today], world, 'today', req('go', { room: 'me' }), true)).toEqual({
       ok: true,
-      op: { type: 'push', entry: { kind: 'room', room: 'her', page: null, params: {}, visitStart: true } },
+      op: { type: 'push', entry: { kind: 'room', room: 'me', page: null, params: {}, visitStart: true } },
     });
   });
 
@@ -107,7 +107,7 @@ describe('script requests (§4.3, §5.2)', () => {
     expect(scriptRequest([today], world, 'today', req('go', { room: 'nope' }), true)).toEqual({ ok: false, reason: 'unknown_room' });
     expect(scriptRequest([today], world, 'today', req('go', { room: 'budget', page: 'nope' }), true)).toEqual({ ok: false, reason: 'unknown_page' });
     const long = 'x'.repeat(201);
-    for (const params of [{ id: long }, { _go: 1 }, { o: {} }, { n: Infinity }]) {
+    for (const params of [{ id: long }, { _go: 1 }, { o: {} }, { n: Infinity }, { roomId: 'budget' }, { page: 'x' }]) {
       expect(scriptRequest([today], world, 'today', req('push', { page: 'list', params: params as never }), true)).toEqual({ ok: false, reason: 'bad_params' });
     }
     expect(scriptRequest([today], world, 'today', req('back'), true)).toEqual({ ok: false, reason: 'nothing_to_close' });
@@ -128,7 +128,7 @@ describe('script requests (§4.3, §5.2)', () => {
   it('keeps the global stack at 12 entries', () => {
     const stack: Entry[] = [today];
     while (stack.length < MAX_STACK) stack.push({ kind: 'room', room: stack.length % 2 ? 'budget' : 'today', page: null, params: {}, visitStart: true });
-    expect(scriptRequest(stack, world, 'today', req('go', { room: 'her' }), true)).toEqual({ ok: false, reason: 'stack_full' });
+    expect(scriptRequest(stack, world, 'today', req('go', { room: 'me' }), true)).toEqual({ ok: false, reason: 'stack_full' });
   });
 });
 
@@ -142,7 +142,7 @@ describe('Chat from the dialog (§5.7)', () => {
 describe('links (§5.1)', () => {
   it('on cold start puts Today beneath a target that is not a base', () => {
     expect(coldStart(world, page('budget', 'detail', { id: '1' }))).toEqual([today, page('budget', 'detail', { id: '1' })]);
-    expect(coldStart(world, roomRoot('her'))).toEqual([roomRoot('her')]);
+    expect(coldStart(world, roomRoot('me'))).toEqual([roomRoot('me')]);
     expect(coldStart(world, page('nope', 'x'))).toEqual([today]);
     expect(coldStart(world, null)).toEqual([today]);
   });

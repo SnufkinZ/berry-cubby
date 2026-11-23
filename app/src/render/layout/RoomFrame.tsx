@@ -44,6 +44,8 @@ export function RoomFrame({
   insets,
   onScrollActivity,
   scrollTopToken,
+  initialScrollY,
+  onScrollY,
   children,
 }: {
   kind: RoomKind;
@@ -51,12 +53,18 @@ export function RoomFrame({
   insets?: Insets;
   onScrollActivity?: (active: boolean) => void;
   scrollTopToken?: number;
+  /** Where to start scrolled to (restored once the content is tall enough). */
+  initialScrollY?: number;
+  onScrollY?: (y: number) => void;
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const restored = useRef(!initialScrollY);
+  const viewport = useRef(0);
+  const content = useRef(0);
   useEffect(() => {
     if (scrollTopToken) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, [scrollTopToken]);
@@ -83,22 +91,38 @@ export function RoomFrame({
     </View>
   );
   if (!scroll) return column;
-  const onScroll = onScrollActivity
-    ? () => {
-        if (!settle.current) onScrollActivity(true);
-        else clearTimeout(settle.current);
-        settle.current = setTimeout(() => {
-          settle.current = null;
-          onScrollActivity(false);
-        }, SCROLL_SETTLE_MS);
-      }
-    : undefined;
+  const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+    if (restored.current) onScrollY?.(e.nativeEvent.contentOffset.y);
+    if (!onScrollActivity) return;
+    if (!settle.current) onScrollActivity(true);
+    else clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      onScrollActivity(false);
+    }, SCROLL_SETTLE_MS);
+  };
+  /** Restores the remembered offset once the page can scroll that far. */
+  const tryRestore = () => {
+    if (restored.current || !initialScrollY || !viewport.current) return;
+    if (content.current - viewport.current < initialScrollY) return;
+    restored.current = true;
+    scrollRef.current?.scrollTo({ y: initialScrollY, animated: false });
+  };
+  const onContentSizeChange = (_w: number, h: number) => {
+    content.current = h;
+    tryRestore();
+  };
   return (
     <ScrollView
       ref={scrollRef}
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
       onScroll={onScroll}
+      onContentSizeChange={onContentSizeChange}
+      onLayout={(e) => {
+        viewport.current = e.nativeEvent.layout.height;
+        tryRestore();
+      }}
       scrollEventThrottle={100}
     >
       {column}

@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.7.1
+> **Version:** 0.8.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
@@ -133,7 +133,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 ### Load-bearing walls
 
 These are provided by the app itself; however the rooms change, their **mechanism** stays fixed:
-- Her figure opens the floating dialog; Chat is also reachable from the dock.
+- Her body (her figure): it opens the floating dialog, and it is the one thing that moves freely (§14); Chat is also reachable from the dock.
 - The navigation framework: the dock, the house map, the back gesture, how pages transition (the content is hers to arrange; see "Navigation" below)
 - Global search
 - System settings and the entry to data rights
@@ -790,7 +790,7 @@ Besides the rules there are styling suggestions and good/bad examples for her to
 ## 14. Collaboration Between the User and Her
 ### Use mode and arrange mode
 
-- **Use mode** (default): tap, type and operate normally; the layout can't be dragged.
+- **Use mode** (default): tap, type and operate normally; the layout can't be dragged. Her body is the exception (below).
 - **Arrange mode:** entered by long-pressing empty space or through a menu (like long-pressing an icon on a phone's home screen to start editing); only then can the layout be adjusted.
 
 In arrange mode the user can:
@@ -806,6 +806,16 @@ In arrange mode the user can:
 All of these become structural patches and go through the checker as well.
 
 **Apps she builds have their layout locked by default**, serious and stable like a proper app; adjusting them requires entering arrange mode. Her room the user can only look at, not arrange.
+
+### Her body: the one thing that moves freely
+
+Her figure on the page is her body, not a component of the layout. She walks
+it wherever she likes, and the user drags it wherever they like, at any time
+and in use mode: no arrange mode, no code, no patch and no checker are
+involved. Covering room content is allowed; covering the navigation's
+load-bearing parts is not. The user can deliberately pin her body; only a pin
+holds it still, and only the user removes it. Mechanism and limits:
+[design_navigation.md](ui/design_navigation.md) §4.8, §5.6.
 
 ### After the user changes something
 
@@ -860,6 +870,13 @@ As the relationship deepens and she knows you better, the "small" range can grow
 2. **Loaded on demand.** There's no need to give her the whole manual every time. When she builds the budget book, only the parts about data, lists and inputs are loaded.
 3. **Good examples beat long explanations.** The official blueprints themselves are examples, and her blueprint book grows thicker over time.
 4. **The checker's error messages are her teacher.** Mistakes go into her private notes so she won't repeat them.
+
+### Her body
+
+She knows where her body is in each room and whether the user has pinned it,
+and she is told when the user drags, pins or unpins it. Moving it is her own
+action (`me.move`, provided by the platform to her, not to room scripts); see
+§14 and [design_navigation.md](ui/design_navigation.md) §4.8.
 
 ### Her view: how she "sees" a room
 

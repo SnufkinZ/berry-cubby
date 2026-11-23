@@ -15,6 +15,7 @@ import type { NavigateRequest, Problem } from '../protocol/index.ts';
 import type { RoomSession } from '../render/session';
 import { ROOM_PACKAGES, WORLD, type Text } from './config';
 import { createConversation } from './conversation';
+import { createDialogHistory } from './dialogHistory';
 import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
@@ -49,6 +50,9 @@ interface ShellValue {
   setScrolling(routeKey: string, active: boolean): void;
   keyboardUp: boolean;
   scrollTopToken: number;
+  /** A dock room's base page remembers where it was scrolled, for the session (§5.3). */
+  rememberScroll(room: string, y: number): void;
+  rememberedScroll(room: string): number;
   problems: LoggedProblem[];
 }
 
@@ -100,6 +104,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [scrollTopToken, setScrollTopToken] = useState(0);
   const [problems, setProblems] = useState<LoggedProblem[]>([]);
   const dialogOpen = dialogFor !== null && dialogFor === topKey;
+  const [dialogHistory] = useState(() => createDialogHistory(() => setDialogFor(null)));
+  useEffect(() => dialogHistory.attach(), [dialogHistory]);
+  const [scrollMemory] = useState(() => new Map<string, number>());
 
   const log = useCallback((room: string, problem: Problem) => {
     if (__DEV__) console.warn(`[room ${room}] ${problem.code}: ${problem.detail}`);
@@ -107,28 +114,34 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // ── carrying out decisions ───────────────────────────────────────────────
-  const execute = useCallback((op: Op) => {
-    setDialogFor(null);
-    switch (op.type) {
-      case 'push':
-        router.push(hrefFor(op.entry) as never);
-        return;
-      case 'pop':
-        router.back();
-        return;
-      case 'replaceBase':
-        router.replace(hrefFor(op.entry) as never);
-        return;
-      case 'scrollTop':
-        setScrollTopToken((n) => n + 1);
-        return;
-      case 'exitApp':
-        if (Platform.OS === 'android') BackHandler.exitApp();
-        return;
-      case 'none':
-        return;
-    }
-  }, []);
+  const execute = useCallback(
+    (op: Op) => {
+      setDialogFor(null);
+      // On the web the dialog's extra history entry goes first, so the router navigates from the page's own entry.
+      dialogHistory.closed(() => {
+        switch (op.type) {
+          case 'push':
+            router.push(hrefFor(op.entry) as never);
+            return;
+          case 'pop':
+            router.back();
+            return;
+          case 'replaceBase':
+            router.replace(hrefFor(op.entry) as never);
+            return;
+          case 'scrollTop':
+            setScrollTopToken((n) => n + 1);
+            return;
+          case 'exitApp':
+            if (Platform.OS === 'android') BackHandler.exitApp();
+            return;
+          case 'none':
+            return;
+        }
+      });
+    },
+    [dialogHistory],
+  );
 
   const apply = useCallback(
     (room: string, d: Decision, what: string) => {
@@ -229,8 +242,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
       openChat: () => apply('', openChat(entries), 'chat'),
       dialogOpen,
-      showDialog: () => setDialogFor(topKey ?? null),
-      hideDialog: () => setDialogFor(null),
+      showDialog: () => {
+        setDialogFor(topKey ?? null);
+        dialogHistory.opened();
+      },
+      hideDialog: () => {
+        setDialogFor(null);
+        dialogHistory.closed();
+      },
       conversation,
       herName,
       text: (x) => ('text' in x ? x.text : t(x.key, x.vars === 'herName' ? { name: herName } : undefined)),
@@ -238,9 +257,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setScrolling: (key, active) => setScrollingFor((cur) => (active ? key : cur === key ? null : cur)),
       keyboardUp,
       scrollTopToken,
+      rememberScroll: (room, y) => {
+        scrollMemory.set(room, y);
+      },
+      rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, host, hostVersion, apply, execute, dialogOpen, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, problems]);
+  }, [stack, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
 
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
