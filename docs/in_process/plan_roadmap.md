@@ -116,8 +116,12 @@ blueprint sharing; capability DLC.
   and retries.
 - [ ] Dock details: number of slots, how often she may adjust it, what the
   house map looks like.
-- [ ] Grid parameters: are 48 columns and 8pt rows right; is a 12-column
-  overview map enough? Needs a prototype.
+- [ ] Grid parameters: are 48 columns and square cells (≈ 8pt on a 390-wide
+  phone) right; is a 12-column overview map enough? Validated by the
+  renderer's canvas sample (design_renderer §5.3).
+- [ ] Wide-screen layouts (tablets, split view, web): beyond the centered
+  content column, how the dock, the conversation with her and list/detail
+  pages use the extra width.
 - [ ] Concrete resource-limit values.
 - [ ] The full list of "major changes", and how it relaxes as the relationship
   deepens.
