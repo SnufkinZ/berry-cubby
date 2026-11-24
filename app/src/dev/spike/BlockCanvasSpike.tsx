@@ -232,7 +232,8 @@ function Experiment({ run, topInset }: { run: Run; topInset: number }) {
       <Text style={styles.hud}>{fps} JS FPS · {status}</Text>
       <Animated.View style={[styles.probe, { transform: [{ translateX: probe.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </View>
-    <ScrollView ref={scroll} scrollEnabled={test.scroll === true} showsVerticalScrollIndicator={false} contentContainerStyle={styles.boardWrap}>
+    <ScrollView ref={scroll} scrollEnabled={test.scroll === true} removeClippedSubviews={renderer === 'skia' ? false : undefined}
+      showsVerticalScrollIndicator={false} contentContainerStyle={styles.boardWrap}>
       <View testID="spike-canvas" collapsable={false} style={{ width: canvasWidth }}><Board renderer={renderer} pieces={pieces} /></View>
       {test.scroll && <View style={styles.tail} />}
     </ScrollView>

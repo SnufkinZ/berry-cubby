@@ -1,5 +1,5 @@
-import { AlphaType, Canvas, ColorType, FilterMode, Image as SkiaImage, Skia, type SkImage } from '@shopify/react-native-skia';
-import { memo } from 'react';
+import { AlphaType, Canvas, ColorType, Fill, FilterMode, Image as SkiaImage, Skia, useCanvasRef, type SkImage } from '@shopify/react-native-skia';
+import { memo, useEffect } from 'react';
 import { Image, PixelRatio, View } from 'react-native';
 import { pngUri } from './png';
 import { HEIGHT, palette, WIDTH, type Piece } from './workload';
@@ -39,11 +39,24 @@ const NativePiece = memo(function NativePiece({ art }: { art: Bitmap & { rendere
 
 const board = { width: canvasWidth, height: canvasHeight, backgroundColor: '#f6f0dc' };
 
+function SkiaBoard({ pieces }: { pieces: Bitmap[] }) {
+  const canvas = useCanvasRef();
+  useEffect(() => {
+    // On Android the backing surface can attach after the first picture is ready.
+    // Warm the attached surface before starting timed static or scroll work.
+    const warmups = [350, 1250].map(delay => setTimeout(() => canvas.current?.redraw(), delay));
+    return () => warmups.forEach(clearTimeout);
+  }, [canvas]);
+
+  return <Canvas ref={canvas} style={board} colorSpace="srgb" opaque>
+    <Fill color={board.backgroundColor} />
+    {pieces.map(art => art.renderer === 'skia' && <SkiaPiece key={art.id} art={art} />)}
+  </Canvas>;
+}
+
 export const Board = memo(function Board({ renderer, pieces }: { renderer: Renderer; pieces: Bitmap[] }) {
   if (renderer === 'native') {
     return <View style={board}>{pieces.map(art => art.renderer === 'native' && <NativePiece key={art.id} art={art} />)}</View>;
   }
-  return <Canvas style={board} colorSpace="srgb" android={{ surfaceType: 'TextureView' }}>
-    {pieces.map(art => art.renderer === 'skia' && <SkiaPiece key={art.id} art={art} />)}
-  </Canvas>;
+  return <SkiaBoard pieces={pieces} />;
 });
