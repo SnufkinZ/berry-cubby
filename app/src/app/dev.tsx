@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +11,7 @@ export default function Dev() {
   if (!__DEV__) return null;
   return (
     <View style={{ flex: 1, paddingTop: safe.top + HEADER_ROW }}>
+      <Link href="/block-canvas-spike" style={{ padding: 12 }}>Block canvas benchmark</Link>
       <Gallery />
       <BackButton />
     </View>
