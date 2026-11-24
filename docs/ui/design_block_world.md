@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.1.4
+> **Version:** 0.1.6
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -236,6 +236,8 @@ interface PropertyDef {
 | `gravity` | bool | false | reserved | Falls when nothing holds it up (sand, snow) |
 | `flammability` | number 0–3 | 0 | reserved | How easily it catches fire and how fast it burns; 0 never burns |
 | `growth` | bool | false | reserved | Grows or spreads over time (grass, vine, flower) |
+| `reflect` | bool | false | reserved | Its surface mirrors what is above it (water, polished floors) (§8) |
+| `beam` | enum `none` · `down` · `diagonal` | `none` | reserved | A translucent shaft of light that brightens what lies beneath it; the shader layer draws it as volumetric light (§5.9, §8) |
 
 **Rules.**
 - **Properties belong to the type.** Every colour of a type has the same
@@ -304,8 +306,12 @@ type PackColour = { base: RGB; ramp: RGB[] }   // ramp: 2–5 shades used by pat
   licensed for commercial use and embedding. A missing script falls back to
   the platform default for that script.
 - **Gate.** A pack ships only if every pair in `textOn` passes contrast.
-  Each pair is checked against the block's base colour, its ramp, and its
-  shadow-step colours from `ShadowTable`, at both text sizes (§7.1).
+  Each pair is checked against the colours text can sit on inside a cluster
+  of that block: its base colour, the colours its `pattern` uses, and its
+  first shadow step from `ShadowTable`, at both text sizes. Edge and join
+  shades and deeper shadows are not part of the gate: text rarely sits on
+  them, and the page check measures the colour actually beneath the text
+  (§7.1).
 
 ### 4.4 Sheets and art
 
@@ -399,7 +405,7 @@ stickers and every other decoration in her world.
   provisional (§7.3).
 - **What is one thing.** Identity is declared when she places art: the
   blocks of one art piece are one thing, and separate art pieces never join
-  by touching. Bindings, patches, the decorating diary and taps all address
+  by touching. Bindings, patches, the patch log and taps all address
   art pieces and nodes by id. Only a future behaviour that changes matter
   without her intent may split a piece (§8).
 
@@ -475,22 +481,99 @@ Protocol version 0 (renderer §4.2–§4.3) gains:
 
 How her changes reach the screen depends on the scripts switch (ADR-0001).
 
-**Scripts off: structural patches.** Her changes to a bundled room arrive as
-structural patches (building system §11). These patches can:
-- add, replace or remove `<art>`;
-- set or change a `skin`;
-- bind a `value`;
-- add, move, resize, delete or re-prop template nodes, including functional
-  blocks.
+**Scripts off: structural patches.** Changes to a bundled room, hers and
+the user's from arrange mode, arrive as structural patches (building system
+§11). A patch never contains script code; handlers in a patch only name
+functions the room already has. The checker validates a patch when it is
+accepted.
 
-A patch never contains script code. The checker validates patches like any
-other change.
+```ts
+interface StructuralPatch {
+  id: string                 // unique, from the patch log
+  ops: PatchOp[]             // applied in order, all or nothing
+}
 
-Accepted patches are stored on the device by the data layer, per room, as an
-ordered overlay. When a bundled room opens, the logic layer applies its
-overlay to the bundled tree before the first snapshot. This path is data
-only, so it works whatever the switch is. Undo removes or reverts the
-overlay entries the decorating diary names.
+type Place = { after: string } | { before: string }          // a sibling's id, in a flow container
+           | { first: true } | { last: true }               // in a flow container
+           | { cell: { x: number; y: number; w: number; h: number } }   // on a canvas, in blocks
+
+type PatchOp =
+  | { op: 'add'; parent: string; at: Place; node: TreeNode }   // renderer §4.1 node, with its subtree
+  | { op: 'remove'; node: string }                             // and its subtree
+  | { op: 'move'; node: string; parent?: string; at: Place }  // a new cell also resizes
+  | { op: 'set'; node: string; props: Record<string, Json | null> }  // incl. skin, art; null clears
+  | { op: 'bind'; node: string; bind: Record<string, Expr | null> }  // incl. value; null clears
+  | { op: 'text'; node: string; text: TreeNode['text'] }
+  | { op: 'hide'; node: string; hidden: boolean }             // arrange mode's Hide
+  | { op: 'art.put'; name: string; art: Art }                  // add, or replace by name
+  | { op: 'art.remove'; name: string }
+```
+
+Who made a patch, its base revision, reason, size and importance belong to
+the patch log (plan_patch_log), not to the patch. Pins are user marks kept by
+the patch log, not tree content.
+
+**Places in flow containers are relative.** A patch places a node next to a
+sibling by id, never at a numeric index: an index computed against one tree
+drifts when earlier siblings are undone or an app update adds one. If the
+anchor sibling no longer exists in that parent, the node goes last, with no
+failure. Canvas cells are absolute coordinates and do not drift.
+
+**Ids.**
+- Patches address nodes by `id` and art by name. In an official room, every
+  node and art piece a patch may target has an explicit id in its source.
+  Generated ids (`n1`, `n2`, …, renderer §4.1) cannot be targeted.
+- An official id keeps meaning the same object across app versions and is
+  never reused for a different one. The room compiler keeps each room's list
+  of every id and art name it has ever shipped and rejects a build that
+  reuses a retired one.
+- Ids and art names a patch creates have the form `u.<patch id>.<n>`, with
+  `n` counting from 1 within the patch. Patch ids are globally unique, in a
+  format the patch log defines, so whoever makes a patch, on the device or
+  the server, can mint one without asking; the patch log checks uniqueness
+  on acceptance. Created ids therefore never collide, and replay gives the
+  same ids every time. Official rooms never
+  use the `u.` prefix. Any other new id or name is `not-allowed`.
+- `art.put` on a current official name replaces that official art (she
+  redraws Today's jar). On a retired official name it fails with
+  `missing-target`, so the patch log marks it void and she is told. The
+  compiled room carries its retired ids and names for this check. On a `u.`
+  name from an earlier patch that no longer exists (that patch was undone),
+  it also fails with `missing-target`.
+
+**Applying an overlay.** One pure function, shared by the device and the
+checker:
+
+```ts
+function applyOverlay(base: RoomTree, patches: StructuralPatch[]): {
+  tree: RoomTree
+  results: Array<{ id: string; ok: true }
+               | { id: string; ok: false; op: number; reason: PatchFailure }>
+}
+type PatchFailure =
+  | 'missing-target'      // a node, parent or art name does not exist
+  | 'duplicate-id'        // an added node or art reuses an existing id
+  | 'bad-place'           // a relative place in a canvas, a cell in a flow container
+  | 'not-allowed'         // e.g. removing the room root, a prop or type outside the
+                          // vocabulary, or a created id not of the form u.<patch id>.<n>
+```
+
+- **Deterministic.** The same base and patches give the same tree and
+  results. It reads nothing else: no pack, density, language, data or time.
+- **Per patch, all or nothing.** Each patch is applied to a copy of the tree.
+  If any of its operations fails, none takes effect, its result names the
+  first failing operation, and the next patch continues from the tree as it
+  was after the last successful patch.
+- **Structural only.** It checks what makes a tree well formed. Page checks
+  (contrast, covering, tap targets, §7.1) run when a patch is accepted; after
+  an app update, a replayed tree that breaks a page check still renders, and
+  the renderer reports a `problem` at run time.
+
+**Where it runs.** The patch log stores accepted patches per room and keeps
+which are in effect, with undo by replay (plan_patch_log). When a bundled room
+opens, the logic layer applies its overlay to the bundled tree before the
+first snapshot, or uses the patch log's cached result of the same function.
+This path is data only, so it works whatever the switch is.
 
 **Scripts on.** In addition to patches, she may ship whole room packages
 with scripts and script art. They load through the engine's external room
@@ -614,7 +697,7 @@ official blocks in the format of §4, and from official blueprints whose
 bundled code supplies their data and behaviour. They are presented as what
 she brought when she moved in, and they work with her scripts switched off.
 From the first launch they are hers: every change goes through the
-decorating diary and can be undone (building system §14).
+patch log and can be undone (building system §14).
 
 ### 5.8 Platform bands and the navigation bar
 
@@ -634,13 +717,32 @@ Its icons are official half-grain art in both variants. Her body in its band
 is drawn on the 3pt block grid, like her figure in a room. Both keep the bar's
 geometry, tap targets and rules (navigation §5.4).
 
+### 5.9 Two lighting layers
+
+Light and water are drawn in two layers, like blocks and a shader pack in
+Minecraft:
+
+1. **Quantized light** (always on). Shadows, glass, light radius and, later,
+   reflection, beams and day and night are stage B rules (§5.1). Every
+   result is one pack colour per block. This is the whole picture on every
+   device, and the picture the checker and the visual review judge.
+2. **The shader layer** (optional). A GPU post-processing pass over the
+   composited block canvas adds what whole blocks cannot: smooth light
+   across block edges, bloom, volumetric beams and realistic water (§8). It
+   is a user setting (off, low, high), off by default on devices below a
+   measured performance tier. It never changes the cells beneath a text
+   frame or a control's label, never moves a hit box, and stops under
+   reduced motion and low-power mode. Block colours, art and structures are
+   the same with it on or off.
+
 ## 6. Invariants
 
 1. She refers to blocks only by `BlockRef`. No colour value appears in her
    source, art, scripts or stored structures.
-2. One block is one colour, aligned to physical pixels. Her world has one
-   resolution: half blocks appear only in official icon art in the platform
-   bands, made of `paint`.
+2. One block resolves to one colour, aligned to physical pixels. Her world
+   has one resolution: half blocks appear only in official icon art in the
+   platform bands, made of `paint`. Only the optional shader layer (§5.9)
+   draws across block edges, and it changes light, never what she built.
 3. A pack swap never changes saved structures, anchors, explicit canvas
    coordinates, states or data. Only colours, fonts, the navigation bar
    variant and flow-layout positions change.
@@ -649,8 +751,10 @@ geometry, tap targets and rules (navigation §5.4).
 5. Text is never made of blocks. It is drawn above its own node's art, and
    its size follows the system text size.
 6. Every control's hit box is at least the minimum of §4.1, whatever its art.
-7. Every shipped pack passes contrast for every pair in `textOn`, including
-   ramp and shadow colours. Pages use only declared pairs.
+7. Every shipped pack passes contrast for every pair in `textOn`, on the
+   block's interior colours and first shadow step. Pages use only declared
+   pairs, and every page passes contrast on the colour actually beneath its
+   text.
 8. Nothing she builds draws over the platform bands (§5.8).
 9. A pattern is keyed to sheet-local positions with a fixed seed, so
    identical art resolves identically wherever it is placed. Scene effects
@@ -691,7 +795,7 @@ The renderer re-checks at run time and reports a `problem`.
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
 | Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
 | Text pairing | Text colour is allowed on the material beneath it (`textOn`) | Checker |
-| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text | Checker, pack gate |
+| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. The shader layer leaves the cells beneath text untouched, so it does not change this result. | Checker, pack gate |
 | Tap targets | Hit box at least the §4.1 minimum at every supported density | Checker, renderer |
 | `me` uncovered | No `tap-area` overlaps `me` | Checker |
 | Text uncovered | No art drawn later covers any glyph of a text frame. In every room. | Checker, renderer |
@@ -776,13 +880,35 @@ measured.
 ## 8. Deferred Scope
 
 - Logic blocks (plan_block_world §13).
+- **Light and water: the two layers of §5.9**, after the renderer's base is
+  stable.
+  - **Layer 1, quantized light** (always on; stage B rules on block
+    properties; output is one pack colour per block):
+    - **Water reflection** (`reflect`): the cells directly above a
+      reflecting surface are mirrored into it through a pack `ReflectTable`
+      (darker, toward the water's colour). Ripples shift reflected rows by
+      whole blocks. Any reflecting block she places gets this, with no
+      reflection component.
+    - **Light beams** (`beam`): a mist-like translucent block that maps what
+      lies beneath it one step brighter through `LightTable`.
+    - **Day and night**: an ambient light level by her local time maps
+      every cell through a pack table; at night, light-emitting blocks light
+      their radius and the rest darkens. This replaces the old night colours
+      of her room (visual system §5).
+  - **Layer 2, the shader layer** (optional; GPU post-processing on the
+    composited block canvas through Skia runtime effects, like a Minecraft
+    shader pack): smooth light falloff and coloured light across block
+    edges, bloom around light-emitting blocks, volumetric beams, water with
+    reflection, refraction, moving highlights and waves, soft shadows, and
+    sky colour by time of day. Its parameters come from an official
+    **shader pack**, data only, separate from style packs.
 - Executing block behaviours (fire, falling, growth) and their undo, under
   invariant 13. Each one activates the reserved properties it reads
   (§4.2.1), and the first one that needs it adds per-block state to the
   stored format. Recorded now for that design:
   - **Transform, never vanish.** A behaviour turns blocks into other block
     types (wood → `wood-charred` → `ash`) instead of deleting them. Today the
-    decorating diary already traces every removal she makes.
+    patch log already traces every removal she makes.
   - **Splitting.** When a behaviour cuts an art piece apart (a plank burnt
     through the middle), the piece splits by face connectivity inside it.
     Each part keeps a traceable link to the original piece.

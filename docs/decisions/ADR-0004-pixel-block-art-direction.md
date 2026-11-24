@@ -151,6 +151,11 @@ Option D. The UI is built from official blocks:
   - Structures store block types and colour names, never colour values.
   - Packs are data only.
   - The platform's bands (system, navigation, her body) sit above her world.
+- **Lighting in two layers (2026-11-24).** Blocks always resolve to one
+  colour each, with quantized light. An optional shader layer on top adds
+  smooth light, bloom and realistic water, like a Minecraft shader pack.
+  It changes light only, never what she built, and it leaves the cells
+  beneath text untouched (design_block_world §5.9).
 - **Must not be silently undone:**
   - Letting her define colours or materials.
   - Reintroducing official ready-made visual components.

@@ -91,6 +91,8 @@ downloaded code, so ADR-0001 is unaffected.
 ## Consequences
 
 - **Easier:** crisp blocks on every density; scene effects in one place;
+  Skia runtime effects (SkSL) on every platform make the optional shader
+  layer possible (design_block_world §5.9);
   identical output on Android, iOS and the web, so the checker and the
   visual review judge one result.
 - **Harder:** a native dependency to keep upgraded with Expo; a larger web

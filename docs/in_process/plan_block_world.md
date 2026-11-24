@@ -592,3 +592,40 @@ the first snapshot (design §4.10).
 **Result:** `docs/ui/design_block_world.md` is Approved for implementation.
 **Next:** Commit the docs on `main`. Then catalog v0 and pack v0, settling
 the edge and join rules (§12) from drawn results.
+---
+### Colour direction, gate fix, two lighting layers
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** GPT delivered the Warm Wood Cabin references
+(`local_notes/art_reference/warm_cabin/`: six material sheets, two scenes,
+`palette.md` with 33 materials and 297 named colours). The author found them
+too orange; a uniform desaturation looked dusty, so only the orange band was
+pulled back, at half strength. Pack v0 starts from that palette; colours stay
+adjustable because her structures hold names only.
+
+Two design changes (0.1.5):
+- The pack gate checks text pairings on a block's interior colours only;
+  under the old wording no text could sit on wood.
+- Lighting comes in two layers: quantized light, always on and one colour
+  per block, and an optional shader layer like a Minecraft shader pack
+  (smooth light, bloom, volumetric beams, realistic water). The author asked
+  for the Minecraft shader look.
+**Result:** Design 0.1.5; ADR-0004 and ADR-0005 notes.
+**Next:** Block catalog v0 and pack v0 as data in the block module; then the
+renderer's base (quantized light). The shader layer follows, after a
+performance spike.
+---
+### Patch contract with the patch log
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The data agent's `plan_patch_log.md` (on `main`) asked to agree
+the structural patch operations, per-patch results with no partial
+operations, and stable ids. Design 0.1.6 §4.10 now defines them: nine
+operations, explicit never-reused ids in official rooms checked by the room
+compiler, the `u.` prefix for what patches create, and the pure function
+`applyOverlay`. Pins and patch metadata stay with the patch log. The block
+world design's "decorating diary" is renamed "patch log" here; other docs are
+renamed by the patch log work.
+**Result:** Contract ready for the patch log side to review.
+**Next:** The patch log agent reviews §4.10. This side implements
+`applyOverlay` and the compiler's id check with the renderer.

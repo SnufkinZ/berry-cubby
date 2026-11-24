@@ -2,6 +2,40 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.1.6
+
+- §4.10 defines the structural patch contract shared with the patch log
+  (plan_patch_log): the operations (`add`, `remove`, `move`, `set`, `bind`,
+  `text`, `hide`, `art.put`, `art.remove`), explicit and never-reused ids in
+  official rooms checked by the room compiler, the `u.` prefix for ids and
+  art names patches create, and the pure function `applyOverlay`, which
+  reports per-patch results and applies each patch all or nothing.
+- "Decorating diary" is renamed "patch log".
+- After review of the contract:
+  - places in flow containers are relative to a sibling (`after`, `before`,
+    `first`, `last`); a missing anchor puts the node last;
+  - created ids are `u.<patch id>.<n>`, unique and stable on replay; patch
+    ids are globally unique in a format the patch log defines, minted by
+    whoever makes the patch;
+  - `art.put` on a retired official name fails with `missing-target`.
+
+## 0.1.5
+
+- The pack gate checks text pairings on a block's interior colours (base,
+  pattern colours and the first shadow step), not on its edge shades or
+  deeper shadows. Those are covered by the page check on the colour actually
+  beneath the text. Found with the Warm Wood Cabin references: under the old
+  gate, no text could sit on wood.
+- Lighting comes in two layers (§5.9), like blocks and a shader pack in
+  Minecraft:
+  - quantized light, always on, one pack colour per block: shadows, glass
+    and light now; water reflection, light beams and day and night next,
+    with the reserved properties `reflect` and `beam`;
+  - an optional shader layer over the block canvas: smooth light, bloom,
+    volumetric beams and realistic water, set by an official shader pack and
+    a user setting. It leaves the cells beneath text untouched.
+  - Invariant 2 now allows only the shader layer to draw across block edges.
+
 ## 0.1.4
 
 - Revised after a third review and the emulator spike:
