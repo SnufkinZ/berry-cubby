@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--adb", default="adb")
 parser.add_argument("--serial", required=True)
-parser.add_argument("--dev-client-url", help="Reopen this development URL to verify a fresh room after process death")
+parser.add_argument("--dev-client-url", help="Reopen this development URL to verify the committed card after process death")
 args = parser.parse_args()
 
 def shell(*parts):
@@ -105,9 +105,9 @@ if args.dev_client_url:
     shell("am", "force-stop", "com.anonymous.strawberry")
     shell("am", "start", "-a", "android.intent.action.VIEW", "-d", args.dev_client_url, "com.anonymous.strawberry")
     tap("Rooms", "down")
-    find("serendipity", direction="down")
-    tap("serendipity")
-    find("finding something good by chance")
+    find("meticulous", direction="down")
+    tap("meticulous")
+    find("very careful about small details")
 print(json.dumps({"serial":args.serial, "cards":4, "forgotten":"meticulous", "practiced":True,
                   "restarted":True, "neighborFlipped":True, "faults":sorted(seen), "retry":True,
                   "coldStartVerified":bool(args.dev_client_url)}))

@@ -1,12 +1,16 @@
 import type { Json, LogicConnection, LogicLayer, LogicMessage, PageInstance, RenderMessage } from '../../protocol';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
 import { guest } from '../generated/guest';
+import { dataLimits } from '../../protocol/persistence';
 import { limits } from '../limits';
 import type { Checkpoint, EngineCore, Result, RoomPackage, Turn } from '../types';
+import { DataError, type TypeName } from '../../data/schema';
+import { StaleRoomState, type DataStore } from '../../data/store';
+import { Subscriptions } from './subscriptions';
 
 type Snapshot = Extract<LogicMessage, { type: 'snapshot' }>;
 type Schedule = (job: () => Promise<void>) => void;
-type Work = { msg: RenderMessage; scheduled: boolean };
+type Work = { msg: RenderMessage | { type: 'data' }; scheduled: boolean };
 type State = 'opening' | 'recovering' | 'active' | 'suspended' | 'closed';
 class Fault extends Error {
   constructor(readonly reason: string, detail: string) { super(detail); }
@@ -28,9 +32,17 @@ class Connection implements LogicConnection {
   private seed = (Math.random() * 0x100000000) >>> 0;
   private openingScheduled = false;
   private restarting = false;
+  private subscriptions?: Subscriptions;
+  private readDisk = false;
+  private revision?: number;
+  private upgrade = false;
+  private refreshQueued = false;
+  private queryTurns = 0;
+  private limitReported = false;
 
   constructor(private pkg: RoomPackage | undefined, private props: Record<string, Json>,
-    private core: EngineCore, private schedule: Schedule, private forget: () => void) {
+    private core: EngineCore, private schedule: Schedule, private forget: () => void, private store?: DataStore) {
+    if (store && pkg) store.listeners.add(this.refresh);
     if (!pkg) queueMicrotask(() => {
       if (this.state === 'closed') return;
       this.problem('room_unavailable', 'Room package is unavailable');
@@ -51,7 +63,7 @@ class Connection implements LogicConnection {
   private problem(code: string, detail: string) {
     this.emit({ type: 'problem', problem: { code, detail: detail.slice(0, 400) } });
   }
-  private settle(msg: RenderMessage) {
+  private settle(msg: Work['msg']) {
     if (msg.type === 'input')
       this.settled.set(msg.node, Math.max(this.settled.get(msg.node) ?? 0, msg.seq));
   }
@@ -65,6 +77,10 @@ class Connection implements LogicConnection {
     if (!lost && this.runtime !== undefined) this.core.destroy(this.runtime);
     this.runtime = undefined;
     this.described = undefined;
+    this.subscriptions = undefined;
+    this.resetQueryTurns();
+    this.refreshQueued = false;
+    for (const w of this.pending) if (w.msg.type === 'data') this.pending.delete(w);
   }
   private suspend(detail: string) {
     this.invalidate();
@@ -73,6 +89,7 @@ class Connection implements LogicConnection {
     this.problem('room_suspended', detail);
   }
   close() {
+    this.store?.listeners.delete(this.refresh);
     this.state = 'closed';
     this.invalidate();
     this.pending.clear();
@@ -129,29 +146,53 @@ class Connection implements LogicConnection {
       if (!this.pending.has(work) || this.state !== 'active') return;
       const generation = this.generation;
       try {
+        const user = msg.type === 'event' || msg.type === 'input';
+        if (user) this.resetQueryTurns();
         if (msg.type === 'pages' && msg.open === this.described) return;
-        const result = await this.turn(this.runtime!, { kind: 'message', msg, now: new Date().toISOString(), budgetMs: limits.messageMs });
+        const now = new Date().toISOString();
+        const idBase = this.store?.idBase();
+        let input: Turn;
+        if (msg.type === 'data') {
+          this.refreshQueued = false;
+          const fromWrite = this.subscriptions!.pendingWrite;
+          const data = this.subscriptions!.read();
+          if (!Object.keys(data).length) return;
+          if (!fromWrite) this.queryTurns++;
+          input = { kind: 'data', data, now, idBase, budgetMs: limits.messageMs };
+        } else input = { kind: 'message', msg, now, idBase, budgetMs: limits.messageMs };
+        const result = await this.turn(this.runtime!, input);
         if (generation !== this.generation) return;
         if (result.out.length > 1) throw new Error('Expected at most one render message');
         const render = result.out[0];
+        let mirror = this.mirror;
         if (render) {
           const valid = render.type === 'snapshot' ? snapshotTree(render) :
             render.type === 'patch' ? patchTree(this.mirror, render) : undefined;
           if (!valid?.ok) throw new Error('Invalid render result');
-          this.mirror = valid.tree;
+          mirror = valid.tree;
         }
+        this.subscriptions?.validate(result.subscriptions);
+        this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase!, user, this.revision);
+        this.subscriptions?.adopt(result.subscriptions);
+        this.mirror = mirror;
         this.checkpoint = result.checkpoint;
         if (msg.type === 'pages') this.described = msg.open;
         for (const m of [...result.out, ...result.navigate]) {
-          if (generation !== this.generation) return;
+          if (generation !== this.generation) break;
           if (m.type === 'patch') m.remove.forEach(id => this.settled.delete(id));
           this.emit(m);
         }
+        if (result.writes?.length && this.store) {
+          const types = new Set(result.writes.map(w => w.type));
+          this.store.listeners.forEach(listener => listener(types));
+        }
+        this.queueRefresh();
       } catch (e) {
         if (generation !== this.generation) return;
         this.settle(msg);
         this.reportFault(e, msg.type);
         if (generation !== this.generation) return;
+        if (e instanceof DataError && e.code === 'data_unavailable') { this.suspend(e.message); return; }
         const now = Date.now();
         this.failures = this.failures.filter(t => now - t < limits.failureWindowMs);
         this.failures.push(now);
@@ -165,14 +206,46 @@ class Connection implements LogicConnection {
     });
   }
 
+  private resetQueryTurns() {
+    this.queryTurns = 0;
+    this.limitReported = false;
+  }
+  private refresh = (types: Set<TypeName>) => {
+    if (!this.subscriptions?.invalidate(types)) return;
+    this.resetQueryTurns();
+    this.queueRefresh();
+  };
+  private queueRefresh() {
+    if (this.state !== 'active' || !this.subscriptions) return;
+    if (!this.subscriptions.pending) { this.resetQueryTurns(); return; }
+    if (this.refreshQueued) return;
+    if (this.queryTurns >= dataLimits.dataTurns) {
+      if (!this.limitReported) {
+        this.limitReported = true;
+        this.problem('data_limit', 'Query kept changing during refresh. Waiting for user input or a relevant write.');
+      }
+      return;
+    }
+    this.refreshQueued = true;
+    const work: Work = { msg: { type: 'data' }, scheduled: false };
+    this.pending.add(work);
+    this.scheduleWork(work);
+  }
+
   private async turn(rt: number, msg: Turn) {
     const result: Result = JSON.parse(await this.core.run(rt, JSON.stringify(msg)));
-    if (!result.ok) throw new Fault(result.reason, result.detail);
+    if (!result.ok) {
+      if (result.reason === 'data_limit') throw new DataError('data_limit', result.detail);
+      throw new Fault(result.reason, result.detail);
+    }
+    if (!this.store && (result.writes?.length || result.subscriptions?.length))
+      throw new DataError('data_unavailable', 'No data store configured');
     return result;
   }
   private reportFault(e: unknown, turn: string) {
+    if (e instanceof StaleRoomState) this.readDisk = false;
     const reason = e instanceof Error ? e.message : 'Room failed';
-    this.problem('engine_' + (e instanceof Fault ? e.reason : 'error'),
+    this.problem(e instanceof DataError ? e.code : 'engine_' + (e instanceof Fault ? e.reason : 'error'),
       `${turn} [${this.pkg?.id} @ ${this.pkg?.hash}] ${reason}`);
   }
   /** A candidate keeps its generation until publication, even when it yields the engine to a neighbor. */
@@ -195,6 +268,21 @@ class Connection implements LogicConnection {
     const epoch = this.coreGeneration;
     this.stage(generation, 'load', async () => {
       if (this.runtime === undefined) {
+        if (this.store) {
+          if (this.store.prepare) {
+            try { await this.store.prepare(); }
+            catch (e) { throw new DataError('data_unavailable', e instanceof Error ? e.message : 'Could not open storage'); }
+            if (generation !== this.generation) return;
+          }
+          if (!this.readDisk) {
+            const saved = this.store.load(this.pkg!.id);
+            this.checkpoint = saved ? { ...saved.checkpoint, acks: {} } : undefined;
+            this.revision = saved?.revision ?? 0;
+            this.upgrade = !!saved && saved.hash !== this.pkg!.hash;
+            this.readDisk = true;
+          }
+          this.subscriptions = new Subscriptions(this.store, this.pkg!);
+        }
         const id = await this.core.create(limits);
         if (generation !== this.generation) {
           if (epoch === this.coreGeneration) this.core.destroy(id);
@@ -202,9 +290,11 @@ class Connection implements LogicConnection {
         }
         this.runtime = id;
         const loaded = await this.turn(id, { kind: 'load', guest, pkg: this.pkg!, props: this.props, checkpoint: this.checkpoint,
-          now: new Date().toISOString(), seed: this.seed, budgetMs: limits.loadMs });
+          idBase: this.store?.idBase(), now: new Date().toISOString(), seed: this.seed, budgetMs: limits.loadMs });
         if (generation !== this.generation) return;
-        if (loaded.out.length || loaded.navigate.length) throw new Error('Unexpected load effects');
+        if (loaded.out.length || loaded.navigate.length || loaded.writes?.length) throw new Error('Unexpected load effects');
+        this.subscriptions?.validate(loaded.subscriptions);
+        this.subscriptions?.adopt(loaded.subscriptions);
       }
       if (this.pages) this.replayPages(generation, retry, true);
       else this.openingScheduled = false;
@@ -217,9 +307,11 @@ class Connection implements LogicConnection {
       const resync = expanded === pages;
       const msg: RenderMessage = resync ? { type: 'resync' } : { type: 'pages', open: pages };
       const result = await this.turn(this.runtime!, { kind: 'message', msg, reconstructing: true,
-        now: new Date().toISOString(), budgetMs: limits.messageMs });
+        data: this.subscriptions?.read(), idBase: this.store?.idBase(), now: new Date().toISOString(), budgetMs: limits.messageMs });
       if (generation !== this.generation) return;
-      if (result.navigate.length) throw new Error('Unexpected navigation during page replay');
+      if (result.navigate.length || result.writes?.length) throw new Error('Unexpected effects during page replay');
+      this.subscriptions?.validate(result.subscriptions);
+      this.subscriptions?.adopt(result.subscriptions);
       if (first || resync) {
         if (result.out.length !== 1 || result.out[0].type !== 'snapshot') throw new Error('Missing candidate snapshot');
       }
@@ -235,7 +327,7 @@ class Connection implements LogicConnection {
         snapshot.protocol !== 0 || Object.keys(snapshot.roots).length !== pages.length ||
         pages.some(p => !Object.hasOwn(snapshot.roots, p.instance)))
       throw new Error('Invalid initial page snapshot');
-    if (cp && (JSON.stringify(cp.state) !== JSON.stringify(result.checkpoint.state) ||
+    if (cp && !this.upgrade && (JSON.stringify(cp.state) !== JSON.stringify(result.checkpoint.state) ||
         JSON.stringify(cp.dates) !== JSON.stringify(result.checkpoint.dates) || cp.random !== result.checkpoint.random))
       throw new Error('Reconstruction changed the committed state');
     const present = new Set(snapshot.nodes.map(n => n.id));
@@ -248,6 +340,8 @@ class Connection implements LogicConnection {
       throw new Fault('output', 'Recovery snapshot exceeds output limit');
     const valid = snapshotTree(snapshot);
     if (!valid.ok) throw new Error('Invalid recovery tree');
+    this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.upgrade ? undefined : cp, [], '', '', false, this.revision);
+    this.upgrade = false;
     this.mirror = valid.tree;
     // This snapshot covers every page update received before publication.
     for (const work of this.pending) if (work.msg.type === 'pages') this.pending.delete(work);
@@ -259,11 +353,12 @@ class Connection implements LogicConnection {
     if (retry) this.failures = [];
     this.pending.forEach(work => this.scheduleWork(work));
     this.emit(snapshot);
+    this.queueRefresh();
   }
 }
 
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
-  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }): LogicLayer {
+  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore): LogicLayer {
   const open = new Set<Connection>();
   let tail = Promise.resolve();
   const schedule: Schedule = job => { tail = tail.then(job, job); };
@@ -275,7 +370,7 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
       const c = new Connection(pkg, props, core, schedule, () => {
         open.delete(c);
         if (!open.size) { unsubscribe?.(); unsubscribe = undefined; }
-      });
+      }, store);
       open.add(c);
       return c;
     },

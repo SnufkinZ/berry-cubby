@@ -1,0 +1,13 @@
+<data>{"read":["task"],"write":[]}</data>
+<template>
+  <list>
+    <text>{{ t('rooms.today.focus_body', { count: count }) }}</text>
+    <text v-for="task in tasks" :key="task.id">{{ task.title }}</text>
+  </list>
+</template>
+<script setup>
+const open = useQuery({ type: 'task', where: { done: false }, limit: 20 })
+const tasks = computed(() => open.value?.items ?? [])
+const count = computed(() => open.value?.total ?? 0)
+</script>
+

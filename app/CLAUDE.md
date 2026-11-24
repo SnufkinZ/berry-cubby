@@ -23,7 +23,8 @@ app/
     |-- rooms/         # bundled official rooms: *.room (+ generated/)
     |-- design/        # tokens.ts (single token source), contrast, fonts, theme context, components/, icons
     |-- i18n/          # locale registry, locales/*.json, store (switching, preference), hooks, formatting
-    |-- protocol/      # room protocol types and pure tree validation
+    |-- protocol/      # room messages, pure tree validation, shared persistence contracts and data limits
+    |-- data/          # SQLite records, durable room checkpoints, schemas, grants and queries
     |-- engine/        # host, guest bundle, platform adapters and engine acceptance tests
     |-- template/      # build-time room compiler: template -> component tree, expression subset
     |-- logic/         # shared evaluation and expansion; the interim reference is a test fixture

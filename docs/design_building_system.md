@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.9.0
+> **Version:** 0.10.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
@@ -356,7 +356,7 @@ The minimum touch size of controls is set by the design rules (e.g. at least 44p
 | API | What it does | Examples |
 |---|---|---|
 | **State** | Declare state that gets saved, computed values, watch for changes | `useState`, `computed`, `watch` |
-| **Data** `db` | Query, add, update and delete records it has permission for | `db.query('expense').where(...)`, `db.insert('expense', {...})` |
+| **Data** `db` | Declare live queries and buffer writes to permitted record types | `useQuery({type:'task', where:{done:false}})`, `db.insert('task', {title})` |
 | **Her** `me` | Say preset lines, make expressions; improvise (calls the LLM, counts toward quota) | `me.say('...')`, `me.think(...)` |
 | **Intelligence** `ai` | Have the LLM process some content and return a structured result: understand, classify, extract, summarize (counts toward quota) | `ai.extract(text, schema)` |
 | **Time** `time` | Current time, date arithmetic, timers, recurring schedules | `time.today()`, `time.every('day 00:00', fn)` |
@@ -481,8 +481,8 @@ Sandbox: run the script → evaluate every expression in the template → produc
 ```
 
 Basic rules:
-- **State ownership:** state from `useState('count')` is stored per "room + component instance + name", so two copies of the same blueprint keep separate state.
-- **Lifecycle:** a script instance is created when a page opens and destroyed when it closes; UI-signal subscriptions go with it. Logic that must keep working after the page closes must use durable events or recurring tasks (next subsection).
+- **State ownership:** named `useState` values belong to the room and are shared by its page instances. The device restores these values on reopen. User records belong in `db`. Blueprint instance scoping is deferred.
+- **Lifecycle:** each open room has one script instance. Closing the room releases the instance and its live subscriptions. Logic that must keep working after the page closes must use durable events or recurring tasks (next subsection).
 - **Message boundary:** the render layer sends back only event numbers and values the user typed, never executable content.
 
 Details are settled in the technical-prototype phase.
@@ -536,7 +536,7 @@ The data layer is the foundation of the universal app. All rooms share one data 
 
 ### Data types
 
-She can define new data types. Field types include:
+The first device release supports the four built-in types below. The planned schema-patch system will let her define new types with these field kinds:
 
 | Field type | Examples |
 |---|---|
@@ -586,7 +586,12 @@ Every room has a **permission manifest** listing the data types it can read and 
 
 ### Queries
 
-Scripts get data through `db.query()`, which supports filtering, sorting, grouping, aggregation (sum, count, average, max, min) and time ranges.
+Rooms declare live reads with `useQuery` and `useRecord`. A query describes
+filters, ordering and a limit. Its result contains `items` and the full matching
+`total`. The host delivers changed results to subscribed rooms after commit.
+Scripts compute sums and groups from the returned records. Only user events
+and inputs may buffer writes. SQLite commits those writes together with room
+state before the host publishes UI changes. See [the data layer](design_data_layer.md) §4–§5.
 
 Arithmetic on amounts is hers: scripts add, compare and round amounts in integer minor units (or `BigInt`), never in ordinary decimals. The checker flags decimal arithmetic on money fields.
 
@@ -753,7 +758,7 @@ When something fails, the checker says exactly where, what the problem is, and h
 
 ```
 ✗ Line 3: <note> has no prop "size". Available props: color, text, bind.
-✗ Script line 12: db.query('expense').sum() is missing an argument; should be sum('amount').
+✗ Script line 12: useQuery({type:'task', where:{deadline:...}}) uses an unknown field. The task due date is named due.
 ✗ Test "log a lunch" failed: expected month_total = 32, got 0.
 ```
 
@@ -943,8 +948,11 @@ const props = defineProps({ goal: { type: Number, default: 4 } })
 
 // No counter to maintain: count the "pomodoros completed today" records directly.
 // Each completed pomodoro stores a record with its completion time (possibly completed in another room).
-const count = useValue(() =>
-  db.count('pomodoro_session', s => s.completedAt.isToday()))
+// This blueprint also requires custom record types and the future calendar socket.
+const sessions = useQuery(() => ({
+  type: 'pomodoro_session', where: { day: time.today() }, limit: 0,
+}))
+const count = computed(() => sessions.value?.total ?? 0)
 const lit = computed(() => count.value >= props.goal)
 
 watch(lit, (now) => { if (now) me.say('Four pomodoros! You can treat yourself today') })
@@ -1060,13 +1068,14 @@ declare const fmt: {
 }
 
 // ── Capability APIs (sockets) ──
+// The data layer §4 defines Query, Rec, Fields, Result and UpdateFields.
+declare function useQuery<T extends TypeName>(q: Query<T> | (() => Query<T> | null)): Readonly<Ref<Result<T> | undefined>>
+declare function useRecord<T extends TypeName>(type: T, id: string | (() => string | null)): Readonly<Ref<Rec<T> | null | undefined>>
 declare const db: {
-  query<T extends TypeName>(type: T): Query<Record<T>>
-  insert<T extends TypeName>(type: T, value: Partial<Record<T>>): Promise<Record<T>>
-  /** Can change only records the permission manifest allows */
-  update<T extends TypeName>(type: T, value: Record<T>): Promise<void>
-  /** Count the records matching a condition */
-  count<T extends TypeName>(type: T, where?: (r: Record<T>) => boolean): Promise<number>
+  insert<T extends TypeName>(type: T, fields: Fields<T>): Rec<T>
+  /** Omitted fields keep their values. Pass null to clear an optional field. */
+  update<T extends TypeName>(type: T, id: string, fields: UpdateFields<T>): void
+  remove(type: TypeName, id: string): void
 }
 
 declare const events: {
@@ -1181,7 +1190,11 @@ declare const random: {
 
 ## Appendix D: Worked examples
 
-These show the contract in use. They are illustrative, not additional contract.
+These product sketches assume custom types and future time, random and AI sockets.
+The code below is pseudocode for those future capabilities. Its handler-time queries,
+asynchronous writes and test-fixture reads do not describe the device API. For
+runnable room scripts, use Appendix A and the data layer §4.2. Querying from a
+scheduled callback remains open for the time socket design.
 
 ### D.1 The flashcard review room
 **Scenario:** you say you're taking the JLPT N3 next month and the vocabulary won't stick.

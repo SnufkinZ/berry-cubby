@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.4
+
+- The host commits durable room state and buffered writes before publishing effects. Query results enter through data turns. Close and restart restore the durable checkpoint with fresh input acknowledgements. Package upgrades preserve state names.
+
 ## 0.1.3
 
 - Record Android emulator and Chrome acceptance. The iOS adapter still needs a build and acceptance run. Final budgets await physical-device measurements.

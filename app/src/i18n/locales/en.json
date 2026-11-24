@@ -20,6 +20,7 @@
     "tasks_left_other": "{{count}} tasks left"
   },
   "gallery": {
+    "open_tasks": "Open tasks",
     "title": "Component gallery",
     "subtitle": "Development only. Compare with design/showcase.html.",
     "controls": "Test modes",
@@ -137,6 +138,8 @@
       "add_placeholder": "e.g. Buy milk",
       "save": "Save",
       "seed_walk": "Morning walk",
+      "more": "Next tasks",
+      "first": "Back to first tasks",
       "seed_words": "Review today's words",
       "seed_call": "Call home"
     },

@@ -1,14 +1,14 @@
 # On-Device Data Layer (Records, Room State and the `db` Socket)
 
 > **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup.
-> **Version:** 0.1.1
-> **Status:** In Review
+> **Version:** 0.1.2
+> **Status:** Partially built
 > **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
 > **Location:** `docs/design_data_layer.md`
+> **Code:** `app/src/data/**`, `app/src/protocol/persistence.ts`, `app/scripts/patch-sqlite-web*`, `app/scripts/accept-data-android.py`, `app/metro.config.js`
 
-Once implemented, this doc owns `app/src/data/**`; add it to a `> **Code:**`
-line when it exists. It changes contracts owned by the isolated engine doc
-and building system Appendix A (§3, "Upstream changes").
+Implemented on the device and verified on the Android emulator and in
+Chrome. iOS acceptance is pending.
 
 ## 0. Design Intent
 
@@ -79,22 +79,16 @@ A room reads records and computes what it needs itself.
 |---|---|
 | `DataStore`: open, migrate, commit a turn, run queries, change log | `app/src/data/` |
 | Built-in type schemas and field validation | `app/src/data/schema.ts` (platform-owned) |
-| Query evaluation (filters, order, limit) and subscription matching | `app/src/data/query.ts` |
+| Query evaluation (filters, order, limit) | `app/src/data/query.ts` |
 | Permission checks against a room's manifest | `app/src/data/permissions.ts` |
 | Storage engine: `expo-sqlite`, one database file | `app/src/data/sqlite.ts` |
+| Shared record and checkpoint types, storage-facing package identity and data limits | `app/src/protocol/persistence.ts`, imported by both the store and the engine |
 | Calling `DataStore` at turn commit; scheduling data turns | Engine host (`app/src/engine/host/`) |
 | The script API (`useQuery`, `useRecord`, `db`) and write buffering | Guest runtime (`app/src/engine/guest/`) |
 | A room's manifest | Its package (§4.4); bundled packages declare it in the `.room` source |
 | Formatting record values for display | Render layer and i18n, as for all values |
 
-**Upstream changes, applied when this design is approved:**
-- Isolated engine: turns carry data results and return subscriptions and
-  writes (§4.5); a committed checkpoint's state is persisted, and an actual
-  `close()` releases only memory, not the persisted state (§5.2); package
-  hash changes load the persisted state as an upgrade (§5.3).
-- Building system Appendix A: the `db` API becomes §4.2's synchronous,
-  buffered form with declarative queries; `useQuery` and `useRecord` take a
-  query description, not a callback.
+The engine owns subscription matching, turn scheduling and publication. The store accepts the room id, package hash, manifest and durable checkpoint. It has no dependency on the engine.
 
 ## 4. Interfaces and Data Shapes
 
@@ -145,10 +139,14 @@ interface Query<T extends TypeName> {
   limit?: number                 // default and maximum: the result cap (§5.6)
 }
 
+// An optional field may be cleared. Required fields accept only their declared value.
+type UpdateFields<T extends TypeName> = {
+  [K in Exclude<keyof Rec<T>, keyof RecordBase>]?: {} extends Pick<Rec<T>, K> ? Rec<T>[K] | null : Rec<T>[K]
+}
 declare const db: {
   /** Buffered; takes effect when the turn commits. Returns the new record. */
   insert<T extends TypeName>(type: T, fields: Fields<T>): Rec<T>
-  update<T extends TypeName>(type: T, id: string, fields: Partial<Fields<T>>): void
+  update<T extends TypeName>(type: T, id: string, fields: UpdateFields<T>): void
   remove(type: TypeName, id: string): void
 }
 ```
@@ -170,6 +168,10 @@ declare const db: {
   (§5.4). `insert` returns the record immediately (with its id) so the
   script can refer to it in a later write of the same turn (a task whose
   `goal` is a goal inserted just before) or navigate to it.
+- In an update, omitting a field preserves its value. Passing `null` for an
+  optional field removes the key from the stored record and subsequent reads.
+  Required fields and defaulted booleans reject `null`. On insert, omit an
+  unused optional field.
 - **Only turns that handle user input may write:** an `event` or `input`
   message (engine §5.2). In `load`, `pages`, `resync` and `data` turns, and
   in any reconstruction, `db.insert`, `db.update` and `db.remove` throw. So
@@ -209,7 +211,7 @@ type DataResults = Record<SubscriptionId, { items: Rec[]; total: number } | Rec 
 
 // Successful TurnResult gains
   subscriptions?: { id: SubscriptionId; query: Query | { type: TypeName; id: string } }[]   // full list, when it changed
-  writes: Write[]
+  writes?: Write[]
 type Write =
   | { op: 'insert'; type: TypeName; id: string; fields: Json }
   | { op: 'update'; type: TypeName; id: string; fields: Json }
@@ -244,7 +246,10 @@ turn's effects budget (engine §5.5).
   queries and `useRecord`. Nothing is physically deleted in this version.
 - On the web, `expo-sqlite`'s WebAssembly build is used. It requires the
   cross-origin isolation headers of its documentation and is a development
-  target, like the web engine.
+  target, like the web engine. Its install script checks the reviewed
+  `expo-sqlite` version before patching the synchronous worker. On a version
+  mismatch installation fails with instructions to review the worker and
+  rerun the Chrome 501-task acceptance case.
 
 ### 5.2 Persisted room state
 
@@ -253,7 +258,9 @@ turn's effects budget (engine §5.5).
   the package hash it was written under. Input acknowledgements and pages
   are not persisted; they belong to the session.
 - It is written in the same transaction as the turn's writes (§5.4), only
-  when it changed.
+  when it changed or an upgraded package is first accepted. The commit checks
+  the expected room-state revision in the transaction. A stale writer reloads
+  the committed checkpoint before rebuilding.
 - Opening a room loads its persisted checkpoint if one exists. An actual
   `close()` releases the connection's memory; the persisted state stays.
 - `useState` is for a room's own small state (a timer's end time, the
@@ -301,6 +308,10 @@ For a successful turn of the live generation, in order:
    subscription that still asks for it: if a room changed a query again
    before the result arrived, the stale result is dropped and the newer
    query is run. Data turns queue like any other turn (engine §5.1).
+   Count consecutive deliveries caused by the room changing its own subscriptions.
+   A committed write to a subscribed type resets that chain, even if its refresh
+   coalesces with a pending query change. User input and a settled chain also
+   reset it. Writes to unrelated types leave the chain alone.
 
 If a write is invalid, the turn is a failed turn: nothing from it is
 committed or published, `data_rejected` is reported, and the engine's
@@ -317,7 +328,7 @@ publication, the next launch shows the committed state.
 Each committed write appends: sequence number, time, actor (`user` in this
 version), room id and package hash, operation, type, record id, and the
 fields it set (all fields for an insert, only the changed fields' new values
-for an update, none for a remove). The log is not a source of truth: the
+for an update, `null` for a field actually cleared, none for a remove). The log is not a source of truth: the
 `records` table is. It feeds the decorating diary's data entries and lets
 her see what changed; undo, backup and sync will extend it (ADR-0003). It is
 bounded by size (§5.6): when over its cap, the oldest entries are removed in
@@ -325,7 +336,7 @@ the same transaction.
 
 ### 5.6 Limits
 
-Provisional, in the platform's limits configuration with the engine's:
+The guest, host and store share the limits in `protocol/persistence.ts`.
 
 | Limit | Value | On breach |
 |---|---|---|
@@ -333,7 +344,7 @@ Provisional, in the platform's limits configuration with the engine's:
 | Subscriptions per room | 32 | Turn fails, `data_limit` |
 | Writes per turn | 100 | Turn fails, `data_limit` |
 | Persisted room state (encoded JSON) | 64 KiB | Turn fails, `data_limit` |
-| Data turns in a row without a user turn, per room | 8 | `data_limit` reported; further refreshes wait for the next user turn |
+| Consecutive refreshes caused by a room changing its queries | 8 | Report `data_limit` once and pause the chain until user input or a write to a subscribed type |
 | Change log | 4 MiB | Oldest entries removed (§5.5) |
 | `text` field length | 10,000 characters | Write throws in the sandbox |
 
@@ -353,8 +364,7 @@ Results delivered to a room also count against its memory cap.
 
 ### 5.8 On whose behalf
 
-Every turn carries its trigger (engine §5.9). In this version all room turns
-are `user` turns: their writes are on the user's behalf, `owner` is `user`
+Only live `event` and `input` turns may write (§4.2). They act on the user's behalf. The host assigns `owner` as `user`
 for inserted records, and the change log's actor is `user`. Her writes and
 room-triggered writes (recurring tasks, durable events) will use the same
 commit path with a different actor and the rules of building system §10;
@@ -423,8 +433,12 @@ or a temporary file):
 - a forced rebuild (engine §5.4) of a room that wrote earlier leaves the
   record count and the change log unchanged; `db` writes in `load`,
   `pages`, `resync` and `data` turns throw;
-- a watcher that changes its query on every data turn stops at the data-turn
-  limit with `data_limit`;
+- twelve separate commits update a passive room twelve times. A watcher that
+  changes its query on every delivery stops after eight self-triggered turns.
+  An unrelated write leaves it stopped. A relevant write delivers new data
+  and allows eight further self-triggered turns;
+- clearing a due date or goal reference removes the key. The log records
+  the clear once. Clearing a required field rejects the entire batch;
 - a write in one room updates a second open room's query through a data
   turn, and the writer's own query updates in its next data turn;
 - `where`/`orderBy`/`limit` match a reference evaluation on generated data;

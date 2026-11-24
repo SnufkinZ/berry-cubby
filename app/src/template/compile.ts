@@ -13,6 +13,8 @@ import type { Cell, Json } from '../protocol/index.ts';
 import { checkValue, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
 import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
+import type { DataManifest } from '../data/schema.ts';
+import { checkManifest } from '../data/permissions.ts';
 
 export class CompileError extends Error {}
 
@@ -22,6 +24,7 @@ export interface CompiledPage {
 }
 
 export interface CompiledSource {
+  data?: DataManifest;
   id: string;
   /** In template order; the first is the root page. */
   pages: CompiledPage[];
@@ -81,6 +84,10 @@ function parseScriptBlock(content: string, file: string): { bindings: string[]; 
         if (d.id.type !== 'Identifier') throw new CompileError(`${file}: top-level destructuring is not supported`);
         bindings.push(d.id.name);
         const init = d.init;
+        if (init?.callee?.name === 'useState' && init.arguments[1]?.type === 'ArrayExpression' &&
+            init.arguments[1].elements.some((el: { type: string } | null) => el?.type === 'ObjectExpression')) {
+          console.warn(file + ': ' + d.id.name + ' looks like a record collection. Store user records in db.');
+        }
         if (init?.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name === 'defineProps') {
           replacements.push({ start: init.start, end: init.end });
         }
@@ -289,6 +296,9 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
   const tpl = descriptor.template;
   if (!tpl?.ast) throw new CompileError(`${file}: missing <template>`);
   const script = descriptor.scriptSetup;
+  const manifests = descriptor.customBlocks.filter(b => b.type === 'data');
+  if (manifests.length > 1) throw new CompileError(file + ': duplicate data manifest');
+  const manifest = manifests.length ? { data: checkManifest(JSON.parse(manifests[0].content)) } : {};
   if (descriptor.script) throw new CompileError(`${file}: use <script setup> only`);
   const { bindings, body } = script ? parseScriptBlock(script.content, file) : { bindings: [], body: '' };
 
@@ -305,7 +315,7 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
     if (roots.length !== 1) throw new CompileError(`${file}: the template needs exactly one root component, or only <page> elements`);
     const tree = builder.element(roots[0], scope, null);
     checkRoot(tree, 'the root');
-    return { id, pages: [{ name: MAIN_PAGE, tree }], bindings, setupBody: body };
+    return { id, ...manifest, pages: [{ name: MAIN_PAGE, tree }], bindings, setupBody: body };
   }
 
   // docs/ui/design_navigation.md §4.4: only <page name="…"> at the top level.
@@ -322,15 +332,16 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
     checkRoot(tree, `<page name="${name}">`);
     pages.push({ name, tree });
   }
-  return { id, pages, bindings, setupBody: body };
+  return { id, ...manifest, pages, bindings, setupBody: body };
 }
 
 /** The generated TypeScript module for one room. */
 /** `typesPath`: the import path of the engine's types from the generated folder. */
 export function emitModule(c: CompiledSource, sourcePath: string, typesPath = '../../../engine/types'): string {
-  const script = [`const { ${[...SCRIPT_APIS, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
+  const sockets = ['db', 'useQuery', 'useRecord'].filter(name => new RegExp('\\b' + name + '\\b').test(c.setupBody) && !c.bindings.includes(name));
+  const script = [`const { ${[...SCRIPT_APIS, ...sockets, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
     `return { ${c.bindings.join(', ')} };`].join('\n');
-  const content = { format: 1, id: c.id, pages: c.pages, script };
+  const content = { format: 1, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }) };
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex');
   return [
     `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,

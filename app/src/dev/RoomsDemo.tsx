@@ -17,10 +17,12 @@ import { RoomView } from '../render/RoomView';
 import { brokenLogic } from './brokenRoom';
 import { rooms } from './rooms/generated';
 
-const logic = createEngine(platform, rooms);
+import { deviceStore } from '../data/sqlite';
+const logic = createEngine(platform, rooms, undefined, deviceStore);
 const WIDTHS = [320, 390, 480, 0] as const; // 0 = the full available width
 
 const SAMPLES: { ref: RoomRef; kind: RoomKind; title: string }[] = [
+  { ref: { id: 'open-tasks' }, kind: 'app', title: 'gallery.open_tasks' },
   { ref: { id: 'flashcards' }, kind: 'app', title: 'gallery.room_flash' },
   { ref: { id: 'faults' }, kind: 'app', title: 'gallery.engine_faults' },
   { ref: { id: 'reminders' }, kind: 'app', title: 'gallery.room_remind' },

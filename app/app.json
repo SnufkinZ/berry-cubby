@@ -27,7 +27,8 @@
       "./scripts/with-windows-cmake",
       "expo-font",
       "expo-localization",
-      "expo-router"
+      "expo-router",
+      "expo-sqlite"
     ]
   }
 }

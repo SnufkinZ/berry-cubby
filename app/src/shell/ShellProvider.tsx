@@ -21,7 +21,8 @@ import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type D
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
-const logic = createEngine(platform, ROOM_PACKAGES);
+import { deviceStore } from '../data/sqlite';
+const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore);
 
 export type StackItem = HostedEntry;
 

@@ -105,7 +105,7 @@ it.each(['create','load','pages','snapshot'])('suspends atomically on candidate 
     async run(id, json) {
       const turn: Turn = JSON.parse(json);
       if (broken && turn.kind === 'message' && turn.msg.type === 'event') return failure;
-      if (broken && (turn.kind === 'load' ? fault === 'load' : turn.msg.type === 'pages' && fault === 'pages')) return failure;
+      if (broken && (turn.kind === 'load' ? fault === 'load' : turn.kind === 'message' && turn.msg.type === 'pages' && fault === 'pages')) return failure;
       const raw = await wasm.core.run(id,json);
       if (broken && fault === 'snapshot' && turn.kind === 'message') {
         const r: Result = JSON.parse(raw);

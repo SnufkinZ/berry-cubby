@@ -19,6 +19,7 @@
     "tasks_left_other": "还剩 {{count}} 件事"
   },
   "gallery": {
+    "open_tasks": "未完成的任务",
     "title": "组件陈列",
     "subtitle": "仅供开发使用。请和 design/showcase.html 对照。",
     "controls": "测试模式",
@@ -131,6 +132,8 @@
       "add_placeholder": "例如：买牛奶",
       "save": "保存",
       "seed_walk": "晨间散步",
+      "more": "下一页任务",
+      "first": "返回第一页",
       "seed_words": "复习今天的单词",
       "seed_call": "给家里打电话",
       "focus_body_other": "今天还剩 {{count}} 件事，一件一件来。"

@@ -8,6 +8,16 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { BackHandler } from 'react-native';
 
 import * as i18n from '../../i18n/store';
+import type { SqlConnection } from '../../data/store';
+
+// Exercise the same SQL and migrations as the installed app, with an isolated database.
+let mockDb: SqlConnection;
+jest.mock('expo-sqlite', () => ({
+  openDatabaseSync: () => {
+    mockDb = jest.requireActual('../../data/__tests__/nodeSqlite').testDatabase().connection;
+    return mockDb;
+  },
+}));
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -36,6 +46,9 @@ beforeEach(async () => {
   i18n.__resetForTests();
   await AsyncStorage.clear();
   await i18n.initI18n();
+  const { deviceStore } = jest.requireActual('../../data/sqlite');
+  deviceStore.load('today');
+  mockDb.execSync("DELETE FROM room_state; DELETE FROM records; INSERT INTO records VALUES('2','task','user','2026-01-01','2026-01-01','{\"title\":\"Morning walk\",\"done\":false,\"important\":false}',NULL)");
 });
 
 const appDir = './src/app';

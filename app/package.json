@@ -19,6 +19,7 @@
     "expo-linking": "~58.0.17",
     "expo-localization": "~58.0.5",
     "expo-router": "~58.0.32",
+    "expo-sqlite": "58.0.18",
     "expo-status-bar": "~58.0.5",
     "i18next": "^27.2.3",
     "react": "19.3.0",
@@ -45,6 +46,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "postinstall": "node scripts/patch-sqlite-web.mjs",
     "engine:guest": "node scripts/build-guest.mjs",
     "start": "expo start",
     "android": "expo run:android",

@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.10.0
+
+- Align the room lifecycle, data socket and Appendix A with durable named state, declarative reads and synchronous buffered writes. Document optional-field clearing and distinguish the future custom-type sketches from the device API.
+
 ## 0.9.0
 
 - The sandbox test (PRINCIPLES.md §2.2) applied to money: the platform stores amounts exactly (integer minor units plus currency) and formats them (`fmt.money`); arithmetic, comparison and rounding are her scripts' job. Removed the `Money` arithmetic API and `db.sum`; the budgeting example (Appendix D.2) totals in integer minor units.

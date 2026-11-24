@@ -1,3 +1,4 @@
+<data>{"read":[],"write":["task"]}</data>
 <template>
   <page name="main" gap="m">
     <card color="lavender" padding="l">
@@ -7,11 +8,13 @@
     <list gap="s">
       <card v-for="task in tasks" :key="task.id" padding="m" @click="open(task.id)">
         <row gap="s">
-          <text role="label" :color="task.done ? 'muted' : 'ink'">{{ task.key ? t(task.key) : task.name }}</text>
+          <text role="label" :color="task.done ? 'muted' : 'ink'">{{ task.title }}</text>
           <text v-if="task.done" role="caption" color="success">{{ t('rooms.today.done') }}</text>
         </row>
       </card>
     </list>
+    <button v-if="more" tone="soft" @click="nextPage">{{ t('rooms.today.more') }}</button>
+    <button v-if="cursor" tone="ghost" @click="firstPage">{{ t('rooms.today.first') }}</button>
     <button tone="primary" @click="startAdd">{{ t('rooms.today.add') }}</button>
     <row gap="s" align="center">
       <me size="s" />
@@ -35,36 +38,31 @@
 </template>
 
 <script setup>
-// The first service room: a placeholder for the Today blueprint that also
-// exercises pages (push, sheet, back) in the navigation shell.
-const tasks = useState('tasks', [
-  { id: '1', key: 'rooms.today.seed_walk', done: false },
-  { id: '2', key: 'rooms.today.seed_words', done: true },
-  { id: '3', key: 'rooms.today.seed_call', done: false },
-])
-const next = useState('next', 4)
 const draft = useState('draft', '')
-
-const left = computed(() => tasks.value.filter((x) => !x.done).length)
+const cursor = useState('cursor', '')
+const page = useQuery(() => ({
+  type: 'task', where: cursor.value ? { id: { lt: cursor.value } } : {},
+  orderBy: [['id', 'desc']], limit: 20,
+}))
+const pending = useQuery({ type: 'task', where: { done: false }, limit: 0 })
+const tasks = computed(() => page.value?.items ?? [])
+const more = computed(() => page.value && page.value.total > tasks.value.length)
+const left = computed(() => pending.value?.total ?? 0)
 const canSave = computed(() => draft.value.trim().length > 0)
 
-function find(id) {
-  return tasks.value.find((x) => x.id === id)
-}
+function nextPage() { if (more.value) cursor.value = tasks.value[tasks.value.length - 1].id }
+function firstPage() { cursor.value = '' }
 
 function label(id) {
-  const task = find(id)
-  if (!task) return ''
-  return task.key ? t(task.key) : task.name
+  return useRecord('task', id).value?.title ?? ''
 }
 
 function isDone(id) {
-  const task = find(id)
-  return !!(task && task.done)
+  return useRecord('task', id).value?.done ?? false
 }
 
 function setDone(id, done) {
-  tasks.value = tasks.value.map((x) => (x.id === id ? { ...x, done } : x))
+  db.update('task', id, { done })
 }
 
 function open(id) {
@@ -83,8 +81,8 @@ function startAdd() {
 function save() {
   const name = draft.value.trim()
   if (!name) return
-  tasks.value = [...tasks.value, { id: String(next.value), name, done: false }]
-  next.value = next.value + 1
+  db.insert('task', { title: name })
+  firstPage()
   draft.value = ''
   room.back()
 }

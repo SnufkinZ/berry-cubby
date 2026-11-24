@@ -1,5 +1,6 @@
 /** Synchronous room state machine. Only the engine invokes its lifecycle methods. */
 import { limits } from '../limits';
+import type { GuestData } from './data';
 import { computed as vueComputed, effectScope, ReactiveEffect, isRef, reactive, ref, shallowRef, unref, type EffectScope, type Ref } from '@vue/reactivity';
 
 import type {
@@ -26,7 +27,8 @@ export interface RoomNavigation {
   go(room: string, target?: { page?: string } & Params): void;
 }
 
-export interface ScriptApi {
+type DataApi = GuestData['api'];
+export interface ScriptApi extends DataApi {
   room: RoomNavigation;
   useState<T>(name: string, initial: T): Ref<T>;
   computed<T>(getter: () => T): Readonly<Ref<T>>;
@@ -123,7 +125,7 @@ export class GuestRoom {
 
   private restored: Record<string, unknown>;
   private targets = new WeakMap<object, object>();
-  constructor(private room: CompiledRoom, private saved: Record<string, unknown>, acks: Record<string, number>) {
+  constructor(private room: CompiledRoom, private saved: Record<string, unknown>, acks: Record<string, number>, private data: GuestData) {
     this.restored = copyState(saved, this.targets) as Record<string, unknown>;
     this.handledInputs = { ...acks };
   }
@@ -133,6 +135,7 @@ export class GuestRoom {
   // ── script API ─────────────────────────────────────────────────────────
   private api(): ScriptApi {
     return {
+      ...this.data.api,
       useState: <T,>(name: string, initial: T) => {
         if (!this.state.has(name)) this.state.set(name, ref(Object.hasOwn(this.restored, name) ? this.restored[name] : initial) as Ref<unknown>);
         return this.state.get(name) as Ref<T>;
@@ -208,15 +211,15 @@ export class GuestRoom {
 
   private acks: Record<string, number> = {};
   private watcherRounds = 0;
-  begin(msg: RenderMessage) {
+  begin(msg: RenderMessage | { type: 'data' }) {
     this.watcherRounds = 0;
     this.currentInstance = '';
     this.acks = {};
     if (msg.type === 'pages') this.setPages(msg.open);
-    else if (msg.type !== 'resync' && this.described) this.handle(msg, this.acks);
+    else if (msg.type !== 'resync' && msg.type !== 'data' && this.described) this.handle(msg, this.acks);
   }
 
-  finish(msg?: RenderMessage) {
+  finish(msg?: RenderMessage | { type: 'data' }) {
     if (this.navigationOverflow) throw new Error('navigation limit');
     if (msg?.type === 'resync' || (msg?.type === 'pages' && !this.described)) this.snapshot();
     else if (msg && this.described) this.patch(this.acks);
@@ -267,6 +270,7 @@ export class GuestRoom {
 
   private render(): RoomExpansion | null {
     if (!this.renderRunner) return null;
+    this.data.beginRender();
     try {
       const x = this.renderRunner();
       this.renderDirty = false;
@@ -275,7 +279,7 @@ export class GuestRoom {
       this.renderDirty = false;
       this.problem({ code: 'render_failed', detail: (e as Error).message });
       return null;
-    }
+    } finally { this.data.endRender(); }
   }
 
   private snapshot() {

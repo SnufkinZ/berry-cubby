@@ -83,10 +83,7 @@ blueprint sharing; capability DLC.
 
 1. Product MVP: choose the art direction for her room from mockups, then
    design the assets and the image, shape and sticker components it needs.
-2. Persisted state and the data layer (`useState` that survives closing and
-   restarts, `db`, transactions, permission manifests): decide local-first
-   or cloud-first, then the design doc. A money display segment is added
-   only when the first room shows an amount; arithmetic on amounts is hers.
+2. Add a money display segment when the first room shows an amount. Arithmetic on amounts is hers.
 3. Technical prototype, in parallel: measure the engine on a low-end Android
    phone, then set the resource limits from those data. Build and validate
    the iOS adapter on an Apple toolchain. Keep external scripts gated.
@@ -111,8 +108,8 @@ blueprint sharing; capability DLC.
   the actual entry and precedes the snapshot. Failed turns discard navigation
   requests, refused requests go to the problem log, and reconstruction replays
   the latest page list before publishing a snapshot.
-- [ ] Specify durable state ownership across closes and host-call limits
-  when the persistence and socket designs are introduced.
+- [x] Specify durable state across closes and restarts, and the record socket limits.
+- [ ] Specify host-call limits for the remaining sockets as each is introduced.
 
 - [ ] Wake-up for durable events: when does the platform briefly wake an
   unopened room to process events?
@@ -271,3 +268,13 @@ review) with built-in types only, persisted `useState` for small room state,
 and OS backup for the first version.
 **Result:** Server-side storage waits for the chat and memory design.
 **Next:** Review the data layer draft.
+
+### On-device persistence and shared records
+**Date:** 2026-11-23
+**Author:** Codex
+**Change:** The author approved data layer 0.1.1, the limit on self-triggered
+query changes and clearing optional fields with `null`. Data layer 0.1.2 and
+its upstream contracts describe the implemented behavior.
+**Result:** Today uses shared task records. Passive rooms receive successive
+commits. SQLite persists named room state and record updates together.
+**Next:** iOS acceptance and physical-device budget measurements remain open.

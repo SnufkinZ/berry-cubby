@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.2
+
+- Describe durable room state on reopen and Today’s task, draft and sheet-close behavior at commit.
+
 ## 0.3.1
 
 - Shipped per-room placement, drag, pin, companion moves and user events. Android reserves the figure's touch box for dragging. Web keyboard users can move the figure and open its pin menu.

@@ -1,11 +1,11 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.3
+> **Version:** 0.3.4
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
-> **Code:** `app/src/protocol/**`, `app/src/render/**`, `app/src/logic/**`, `app/src/template/**`, `app/scripts/compile-rooms.mjs`, `app/src/dev/rooms/**`, `app/src/dev/RoomsDemo.tsx`, `app/src/dev/brokenRoom.ts`
+> **Code:** `app/src/protocol/index.ts`, `app/src/protocol/tree.ts`, `app/src/protocol/__tests__/**`, `app/src/render/**`, `app/src/logic/**`, `app/src/template/**`, `app/scripts/compile-rooms.mjs`, `app/src/dev/rooms/**`, `app/src/dev/RoomsDemo.tsx`, `app/src/dev/brokenRoom.ts`
 
 ## 0. Design Intent
 
@@ -66,7 +66,7 @@ The renderer receives computed nodes from the [isolated engine](../design_isolat
 - Execution, resource limits and recovery belong to the isolated engine.
 - The server checker. This doc defines what the renderer itself validates;
   the checker's rules stay in the building system and visual system docs.
-- Sockets (`db`, `time`, `notify`, `me`, …), persisted state, durable events.
+- Socket execution, persisted state and durable events belong outside the renderer.
 - Navigation: `page`, `tabs`, `sheet`, the dock, cross-room jumps.
 - Arrange mode (dragging, pinning), her view (overview map, rendered numbers).
 - Components not yet built: `image`, `shape`, `sticker`, `icon`, `picker`,
@@ -371,7 +371,7 @@ overlap, quotas) are the checker's.
 
 The [isolated engine](../design_isolated_engine.md) owns script scheduling,
 transactional turns, resource limits and restoration. The host validates the
-candidate tree before publishing a successful turn. The renderer independently
+candidate tree and commits room state and buffered record writes before publishing a successful turn. A native input shows its local draft immediately. The renderer independently
 applies the same pure transition to its last accepted tree. It owns node
 subscriptions and input drafts. A suspended room exposes Retry through its
 existing session. Closing a session releases its tree and drafts.
@@ -472,8 +472,7 @@ isolated engine:
 
 ## 8. Deferred Scope
 
-- Persisted state, sockets, durable events, blueprint props/events/slots
-  across rooms.
+- Durable events and blueprint props/events/slots across rooms. The [data layer](../design_data_layer.md) owns persisted state and the record socket.
 - `page`, `tabs`, `sheet` and room navigation (navigation shell design).
 - Arrange mode and reporting rendered positions for her view.
 - `image`, `shape`, `sticker`, `icon`, `picker`, `chart`; `animate` presets

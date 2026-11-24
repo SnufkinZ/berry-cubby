@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.4
+
+- Clarify publication after a durable commit and immediate display of native input drafts. Storage protocol types are owned by the data layer.
+
 ## 0.3.3
 
 - Document the scroll offset exchange between a base page and the shell, including restoration after layout.

@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.1.2
+
+- The author approved 0.1.1 and two amendments: only a room's own query changes count toward the eight-turn limit, and `db.update` clears optional fields with `null`. Implemented the SQLite store, persisted checkpoints, shared data contracts, declared subscriptions and buffered writes. The web worker patch checks the reviewed dependency version on install.
+
 ## 0.1.1
 
 - Revised after review: only turns handling user input may write, so recovery, replay and refresh never write twice; a turn's writes are validated and applied in script order in one transaction, so later writes can refer to earlier ones; new or changed subscriptions are run without waiting for a write, and stale results are dropped; query results carry `total` with a stable order, and more matches than `limit` are not an error; a limit on data turns in a row; the change log stores only changed fields and is capped; "never lost" split into the on-device and restore promises; acceptance adds 501 tasks, a forced rebuild and an Android backup restore.

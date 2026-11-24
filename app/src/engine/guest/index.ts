@@ -3,6 +3,8 @@ import type { Checkpoint, Turn } from '../types';
 import type { NavigateRequest } from '../../protocol';
 import { GuestRoom, type CompiledRoom } from './room';
 import { encode } from './wire';
+import { GuestData } from './data';
+import { DataError } from '../../data/schema';
 
 const compileFunction = Function;
 const NativeDate = Date;
@@ -56,6 +58,7 @@ function restoredState(cp?: Checkpoint) {
 
 let setup: CompiledRoom['setup'];
 let room: GuestRoom;
+let data: GuestData;
 let current: Turn;
 let rebuilding: Checkpoint | undefined;
 let failure: string | undefined;
@@ -77,25 +80,27 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
     if (phase === 'begin') {
       current = turn;
       now = NativeDate.parse(turn.now);
+      if (turn.kind === 'load') data = new GuestData(turn.pkg.data);
+      data.begin(turn);
       if (turn.kind === 'load') {
         rebuilding = turn.checkpoint;
         random = rebuilding?.random ?? turn.seed;
-        room = new GuestRoom({ id: turn.pkg.id, setup, pages: turn.pkg.pages }, restoredState(rebuilding), rebuilding?.acks ?? {});
+        room = new GuestRoom({ id: turn.pkg.id, setup, pages: turn.pkg.pages }, restoredState(rebuilding), rebuilding?.acks ?? {}, data);
         room.start(turn.props);
       } else {
-        if (!turn.reconstructing) rebuilding = undefined;
-        room.begin(turn.msg);
+        if (turn.kind !== 'message' || !turn.reconstructing) rebuilding = undefined;
+        room.begin(turn.kind === 'data' ? { type: 'data' } : turn.msg);
       }
       return;
     }
     if (failure !== undefined) throw new Error(failure);
     if (phase === 'watch') { room.flushWatchers(); return; }
     if (current.kind === 'load' && rebuilding) room.restore();
-    room.finish(current.kind === 'message' ? current.msg : undefined);
+    room.finish(current.kind === 'message' ? current.msg : current.kind === 'data' ? { type: 'data' } : undefined);
     const messages = room.out.splice(0);
     const out = messages.filter(m => m.type !== 'navigate');
     const navigate = messages.filter((m): m is NavigateRequest => m.type === 'navigate');
-    encode({ out, navigate }, chunk => write(0, chunk));
+    encode({ out, navigate, ...data.effects() }, chunk => write(0, chunk));
     const dates: (string | number)[][] = [];
     if (rebuilding) random = rebuilding.random;
     const cp = { state: Object.fromEntries([...room.state].map(([k, slot]) => [k, toRaw(slot.value)])),
@@ -103,7 +108,9 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
     encode(cp, chunk => write(1, chunk), dates);
     return true;
   } catch (e) {
-    failure = diagnostic(e);
-    if (phase === 'finish') return JSON.stringify({ ok: false, reason: 'error', detail: failure });
+    failure ??= diagnostic(e);
+    if (phase === 'finish') return JSON.stringify({
+      ok: false, reason: data?.limitFailure || (e instanceof DataError && e.code === 'data_limit') ? 'data_limit' : 'error', detail: failure,
+    });
   }
 }
