@@ -13,7 +13,6 @@ import threading
 import time
 import uuid
 from urllib.parse import urlencode
-import xml.etree.ElementTree as ET
 
 
 PACKAGE = "com.anonymous.strawberry"
@@ -118,15 +117,6 @@ if [ -n "$t" ]; then cat /proc/"$pid"/task/"$t"/stat; fi''')
             return int(stat[11]) + int(stat[12])
         return None
 
-    def canvas_bounds(self):
-        path = "/data/local/tmp/block-canvas-spike.xml"
-        self.shell(f"uiautomator dump {path}")
-        tree = ET.fromstring(self.shell(f"cat {path}"))
-        node = next((node for node in tree.iter("node") if node.get("resource-id", "").endswith("spike-canvas")), None)
-        if node is None:
-            raise ValueError("Canvas not found in the Android view hierarchy")
-        return list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
-
 
 def render_frames(dumps, start, end):
     rows = {}
@@ -167,7 +157,7 @@ def photo(device, output, test, renderer):
     destination.write_bytes(content)
 
 
-def latency(ffmpeg, video, screen, bounds, test, updates):
+def latency(ffmpeg, video, screen, density, test, done):
     data = video.read_bytes()
     offset = data.find(MAGIC)
     if offset < 0:
@@ -180,15 +170,35 @@ def latency(ffmpeg, video, screen, bounds, test, updates):
 
     width, height = 360, 800
     sx, sy = width / screen[0], height / screen[1]
-    cell_px = round((bounds[2] - bounds[0]) / 130)
-    x, y = (0, 0) if test.endswith("-full") else (24, 66)
-    samples = [round((bounds[0] + (x + bit * 2 + 1) * cell_px) * sx) for bit in range(10)]
-    y = round((bounds[1] + (y + 1.5) * cell_px) * sy)
-    raw = subprocess.check_output([ffmpeg, "-v", "error", "-i", str(video), "-map", "0:v:0",
+    raw = subprocess.check_output([ffmpeg, "-v", "error", "-i", str(video), "-map", "0:v:0", "-vf", "setpts=N/TB",
                                    "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"], timeout=25)
     frame_size = width * height
     if len(raw) != count * frame_size:
         raise ValueError(f"Decoded video frame count {len(raw) // frame_size} differs from metadata {count}")
+
+    # At the screen edge the bottom of the dark HUD touches the pale canvas
+    # margin. Locate that boundary in the captured frames to include system insets.
+    tops = []
+    for index, stamp in enumerate(timestamps):
+        if not done["realStart"] + 100 <= stamp <= done["realEnd"]:
+            continue
+        edge = raw[index * frame_size + 2:(index + 1) * frame_size:width]
+        for y in range(round(44 * density * sy), height // 6):
+            if max(edge[y - 20:y - 3]) < 70 and min(edge[y + 2:y + 7]) > 120:
+                tops.append(y)
+                break
+        if len(tops) >= 12:
+            break
+    if not tops:
+        raise ValueError("Canvas HUD boundary not found in the recording")
+
+    canvas_top = statistics.median(tops) + 1
+    cell_px = int(3 * density + 0.5)
+    left = (screen[0] - 130 * cell_px) / 2
+    x, y = (0, 0) if test.endswith("-full") else (24, 66)
+    samples = [round((left + (x + bit * 2 + 1) * cell_px) * sx) for bit in range(10)]
+    y = round(canvas_top + (y + 1.5) * cell_px * sy)
+    updates = done["updates"]
     emitted = {value["seq"]: value["emitted"] for value in updates}
     observed = {}
     for index, seen in enumerate(timestamps):
@@ -198,7 +208,7 @@ def latency(ffmpeg, video, screen, bounds, test, updates):
         sequence = sum((value >= 205) << bit for bit, value in enumerate(values))
         if sequence in emitted and seen >= emitted[sequence]:
             observed.setdefault(sequence, round(seen - emitted[sequence], 2))
-    return {"capturedFrames": count, "visible": len(observed), "emitted": len(updates),
+    return {"capturedFrames": count, "canvasTopVideoPx": canvas_top, "visible": len(observed), "emitted": len(updates),
             "ms": distribution(list(observed.values())), "rawMs": observed}
 
 
@@ -228,9 +238,8 @@ def run_case(device, args, screen, density, clock_hz, test, renderer):
                 raise RuntimeError(errors.decode("utf-8", "replace"))
             video = args.output / f"{test}-{renderer}.mp4"
             device.adb("pull", VIDEO_PATH, str(video))
-            bounds = device.canvas_bounds()
-            return {"test": test, "renderer": renderer, "done": done, "bounds": bounds,
-                    "latency": latency(args.ffmpeg, video, screen, bounds, test, done["updates"])}
+            return {"test": test, "renderer": renderer, "done": done,
+                    "latency": latency(args.ffmpeg, video, screen, density, test, done)}
 
         cpu_end = device.cpu_ticks() if cpu_start is not None else None
         dumps.append(device.shell(f"dumpsys gfxinfo {PACKAGE} framestats"))
