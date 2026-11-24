@@ -1,0 +1,594 @@
+# Block World: Pixel Blocks as the Visual System
+
+**Type:** Change
+**Status:** In progress
+**Priority:** High
+**Date:** 2026-11-24
+**Owner:** fullstack
+**Related work:** `docs/decisions/ADR-0004-pixel-block-art-direction.md`, `docs/PRINCIPLES.md`, `docs/SPEC.md`, `docs/design_building_system.md`, `docs/ui/design_visual_system.md`, `docs/ui/design_renderer.md`, `docs/ui/design_navigation.md`, `docs/ui/design_i18n.md`, `docs/in_process/plan_roadmap.md`
+---
+## Part I — Requester Intent and Use Cases
+
+Source: the author, in conversation on 2026-11-23 and 2026-11-24, after five
+rounds of visual studies. The studies are in `local_notes/pixel_test/` (local
+and not authoritative).
+
+**Why pixels.** The author compared three styles in AI mockups: pixel art,
+journal and paper craft, and soft clay 3D. They liked pixel art and paper craft
+best, then chose pixel art. Pixels let her design everything herself: frames,
+furniture, backgrounds and more, with a freedom no fixed set of art can match.
+The author named two concerns: drawing well may need a strong model with image
+checking, and selling art DLC may earn less. The pixel art must be lively and
+vivid. The author does not want image-generation models in the pipeline.
+
+**A block is one grid cell.** The UI is built from blocks, as in Minecraft.
+One block is one grid cell, 3pt across: the "pixel" of every study. A block is
+not a colour. It is a type with a material: wood, stone, brick, wool and so on.
+The studies used flat-colour materials only. Textured materials such as wood
+grain and stone make pixels look better. The author wants material packs that
+can be sold, like Minecraft resource packs.
+
+**All block types are official.** She only places blocks. She never invents
+materials or colours. Official work keeps adding block types, and many
+materials are enough to build rich things, as Minecraft shows.
+
+**Blocks have their own rules.** Some blocks are more than a different
+material: washi tape, a torn paper edge, a die-cut sticker rim, layering. Any
+block may carry special rules. Example: wood can catch fire. That example is
+future entertainment, not current scope.
+
+**She builds every component.** The platform ships no ready-made visual
+components; she makes every component from blocks. Text is the one exception.
+It works like a Minecraft sign, but it is not a visible board: it is a
+transparent text frame. Its glow, font, outline, colour and style can be set.
+
+**Icons may be finer.** Navigation icons, system icons and stickers (emoji)
+may use 1.5pt half blocks, so they stay small and refined. The author worried
+that 3pt is not precise enough for them.
+
+**Layers come from stacking.** She builds in 2D, and a component may itself
+have several layers. Stacking one component on another creates depth. Flowers,
+chairs and similar objects need several layers to look good, so the number of
+layers must not be fixed for her. Shadows, overlay and similar effects are
+applied automatically from block properties. The GPT mockups have at least
+seven layers. The navigation bar and buttons sit on top, the background at the
+bottom.
+
+**Colours are curated.** Each material has its own named colours: a good red
+in wool differs from a good red in metal. Solid-colour blocks have more colours
+than any other material. She picks colours by name, and a style pack decides
+their values. The author accepted this proposal on 2026-11-24.
+
+**MVP block list (the author's).**
+- Materials: wood, brick, paper, grass, leaves, glass, cloth, metal, paper
+  craft, solid colour (two sizes), wool, stone, soil and ice.
+- Special blocks: water, fire, light source and others.
+
+The author asked what else should be added.
+
+**Today is hers to lay out.** The platform tells her that Today is an
+important place, but its layout is her decision. Service spaces stay stable
+through how she is taught and guided, never by system restrictions. Her
+freedom always ranks above stability gained by tying her hands.
+
+**Migration.** Everything already built moves to blocks: tokens, base
+components, the gallery and the navigation shell's chrome. Old code keeps
+working until it is replaced. *(Refined 2026-11-24, see the Track: existing
+rooms are rebuilt in blocks, not migrated.)*
+
+**Navigation bar.** The author wants a non-pixel design of the navigation bar
+kept for comparison. In that design the bar itself is not pixelated; its
+icons may be.
+
+**First launch.** Option B: a pre-built starter layout ships with the app as
+the things she brought when she moved in. She changes it afterwards.
+
+**Fonts.** In the studies, the author liked a pixel font for short text and a
+rounded font for long text. Paper craft read best with a handwritten font.
+
+**Acceptance signals from the studies.**
+- Blocks recreated the pixel Today mockup at about 80–85% of its look.
+- A material pack restyled the same structures without touching them.
+- A paper-craft Today built from blocks looked convincing to the author.
+
+**Answers on 2026-11-24.** The author accepted the plan author's
+recommendations in Part II for three things:
+- the additions to the MVP block list (§10);
+- the two principle changes (§8);
+- the behaviour boundary: behaviours never damage functional blocks or their
+  data, and damaged decoration can be undone.
+
+Cost and monetization (pack pricing, the shop, the cost of visual review) are
+out of scope for now. Her official character art will be generated by GPT,
+then refined by hand or converted to pixels.
+
+**Rooms and logic, 2026-11-24.**
+- Existing rooms are not migrated. They are rebuilt in blocks, and the old
+  format is deleted.
+- The author asked whether a self-designed language could replace JavaScript
+  and so avoid the scripts restriction (ADR-0001). The author's position:
+  logic blocks, like Minecraft redstone, are not scripts. Whether a player
+  or the AI operates them makes no difference to what they are.
+- The author asked to record logic blocks in this plan as the follow-up
+  after the block world design.
+
+**Properties and alignment, 2026-11-24.**
+- Blocks must have properties beyond the visual ones: later gravity,
+  flammability and more. They are simple now, but the format must be ready
+  for them.
+- The author explained the deeper reason for pixels with their earlier
+  design of an AI-driven voxel world. Its central lesson is resolution
+  alignment: an agent's freedom must match the resolution of its world. The
+  whole world shares one resolution. The world is built from physical rules
+  that act on materials, not from purpose-built systems.
+- The author accepted the plan author's four recommendations from it:
+  - **One resolution in her world.** Half blocks are only for official icons
+    in the platform bands; stickers use 3pt blocks. This refines "Icons may
+    be finer" above.
+  - **Her figure** is pixel art on the 3pt grid.
+  - **Transform, never vanish:** future behaviours turn blocks into other
+    types instead of deleting them.
+  - **Parity:** when the user builds, they get the same blocks and rules as
+    her.
+- The author agreed not to copy "connected voxels form an object" one to one.
+  In her world, objects are declared: one art piece is one thing, because
+  only her intent changes the world. Splitting by connectivity is kept for
+  future behaviours that change matter without her intent.
+
+**Open questions the author raised.**
+- How animation stays smooth and good-looking with pixels.
+- Whether her code can interact with a single block or a cluster of blocks,
+  so she can invent more.
+---
+## Part II — Plan Author Analysis and Proposed Design
+
+This part is the plan author's (Claude's) analysis and proposal. Anything that
+does not cite Part I has not been approved by the author.
+
+### 1. What the studies established
+
+| Study | Result |
+|---|---|
+| Single objects (bell, lamp, shelf, card, jar), hand, code, hybrid | Hybrid looks best on larger objects. Hand drawing costs grow with area; code costs grow with complexity. |
+| Functional Today page (5 variants, states sheet) | Her skins are cheap: 3–5k characters. Layout, wrapping and checks are the hard part, and they are the platform's. The automatic checks passed pages that had visible bugs. |
+| Mockup recreation | About 80–85% of the AI mockup's look. A pixel font for short text and a rounded font for long text sit well together. |
+| Materials (in-block microtexture A, regional pattern B) | B is consistent on every screen density. A aliases at 1× and 2.625×. Swapping packs keeps the structure intact. |
+| Paper craft from blocks | Today: convincing. Her room: about 60–70%. Pack swap alone changes colour and texture, not the shapes (tape, torn edges). 3pt icons are readable from about 30pt; 1.5pt adds visible refinement. |
+
+Model strength mattered more than revision rounds. Self-assessment was
+unreliable: a weaker run passed its own checks with visible bugs.
+
+### 2. Concepts
+
+- **Block.** One grid cell, 3pt. An integer number of physical pixels per
+  block, chosen per device.
+- **Half block.** 1.5pt. Used only for official navigation and system icons
+  in the platform bands (refined in Part I, "Properties and alignment").
+  Half blocks are solid colours, because no material pattern survives about
+  4 physical pixels.
+- **Block type (official).** It has four parts:
+  1. **Appearance:** material, named colour variants, regional pattern, edge
+     and join rules.
+  2. **Shape and placement rules:** connects to neighbours, overlays other
+     blocks (tape), grows an edge around its cluster (sticker rim, torn
+     edge).
+  3. **Properties:** thickness, opacity, light emission, and reserved ones
+     such as flammable and heavy.
+  4. **Behaviour:** reserved. Behaviours are not in the MVP, but the format
+     leaves room for them.
+- **Sheet.** A 2D grid of blocks.
+- **Component.** A stack of sheets she builds. Components stack on components
+  in any order.
+- **Elevation.** Each placed sheet sits on whatever is below it. Its height is
+  the sum of the thicknesses beneath it plus its own. The platform derives
+  three effects from height differences and block properties, never from a
+  layer index:
+  - drop shadows, with their length and strength;
+  - glass showing what is beneath it;
+  - light falling on its surroundings.
+- **Platform bands.** Fixed bands sit above her whole world, top to bottom:
+  1. system (dialogs);
+  2. navigation (the bar);
+  3. her body (navigation doc §4.8).
+
+  Inside her world there is no layer count. A per-cell depth cap protects
+  performance; its value comes from the device spike (§9).
+
+### 3. Functional blocks
+
+Behaviour comes from the platform. Appearance comes from the blocks she places
+in and around a functional block.
+
+| Block | Behaviour |
+|---|---|
+| Text frame | Transparent. Platform typesetting, wrapping and hyphenation. Font from the style pack. Colour from text colours. Outline, glow, weight, size steps and alignment. Sizes follow the system text size. |
+| Button | Pressed, disabled and focus states; tap target at least 44pt. |
+| Input | Text entry and focus. |
+| Checkbox, switch | Two states with accessibility semantics. |
+| Scroll area | A scrolling region. |
+| Image frame | Shows the user's photos and assets. |
+| Portal | Navigates to a room or page, through the navigation rules. |
+
+### 4. Style packs
+
+A style pack is data only, with no scripts. It contains:
+- each material's named colour values;
+- regional-pattern parameters and join rules;
+- fonts for short text and long text;
+- the navigation bar variant: pixel, or a smooth non-pixel bar with pixel
+  icons (Part I).
+
+A pack ships only after the contrast check passes against the worst colour of
+every material under text. Packs and new block types are content we produce,
+and they can be sold.
+
+### 5. Rendering and animation
+
+- **Rendering.** Mode B (regional pattern, one colour per block). In-block
+  microtexture is deferred.
+- **System motion is smooth.** Page transitions, sheets, the dialog and
+  dragging her body run on the UI thread, with layers offset in physical
+  pixels.
+- **World animation moves in whole blocks, frame by frame.** She renders new
+  frames only when data changes; the platform plays frames, offsets and
+  opacity every frame. Palette cycling, dithered fades and particles come
+  from block properties.
+- **Reduced motion** shows still frames.
+
+### 6. Interaction
+
+Touches reach her script with block coordinates. She knows what she placed
+where, so she decides what a tap on a block or a cluster means. Simulations
+such as falling sand and spreading fire wait for block behaviours and for the
+device spike.
+
+### 7. Checks
+
+These are platform floors, plus an independent visual review, because the
+studies showed that automatic checks alone miss bugs.
+- every functional block has a skin;
+- text stays inside its frame, and long words are split with hyphens;
+- contrast against the worst colour under the text;
+- tap targets;
+- only pack colours are used;
+- whole blocks only;
+- adjacent data values look visibly different;
+- nothing overflows its container.
+
+### 8. Principle and contract changes needing approval
+
+- **PRINCIPLES.md.** The anti-pattern "a service space sacrifices the user's
+  familiarity and predictability for personality" is reworded. Stability of
+  service spaces comes from teaching and guiding her. The system never
+  restricts her layout to enforce it. Platform promises (reminders fire, data
+  is saved) are unchanged and unrelated to layout.
+- **Sandbox test (§2.2).** Official block types are content we produce, like
+  official blueprints. Placing blocks is hers. Inventing materials or colours
+  is not open to her by decision (Part I). This is recorded so that later
+  audits do not flag it.
+- **SPEC "building-material system".** The visual materials and the
+  designer's colour, font and radius system become official block types and
+  style packs.
+- **Building system.**
+  - §5: the 48-column fine grid becomes the 3pt block grid.
+  - §6: the component list becomes functional blocks plus her block-built
+    components.
+  - §13 and quality checks: rewritten.
+  - Snap granularity per room kind: superseded by blocks.
+- **Visual system:** rewritten around block types, style packs and checks.
+- **Renderer:**
+  - a block-canvas node: sheets, elevation, regional patterns, half-block
+    icon layers;
+  - touch events with block coordinates;
+  - vocabulary changes for functional blocks.
+- **Navigation:**
+  - the bar comes in a pixel variant and a smooth variant;
+  - icons are half blocks;
+  - her body band is defined relative to the platform bands.
+- **i18n:** fonts come from the style pack. CJK pixel and rounded fonts must
+  be licensed for commercial use.
+
+### 9. Sequence
+
+1. The author approves this plan and ADR-0004.
+2. **Device spike** (Android emulator and a physical low-end phone):
+   - block-canvas rendering at full screen, with depth;
+   - frame animation at 60 fps;
+   - her script updating a region 10–20 times a second.
+
+   The spike sets the depth cap and the update budget.
+3. Write `docs/design_block_world.md`: block types, sheets, elevation, the
+   pack format, rendering, functional blocks and checks.
+4. Revise the upstream docs listed in §8.
+5. Implement the block canvas in the renderer and official pack v0, then the
+   starter layout.
+6. Rebuild the shell chrome (both navigation bar variants, for the author's
+   comparison), Today and her room in blocks. Delete the old components and
+   the 48-column canvas; no migration path (Part I).
+7. Logic blocks follow as their own plan (§13).
+
+### 10. Proposed MVP block types
+
+The author's list, plus additions marked ★:
+- **Natural:** soil, grass, stone, ice, wood (log, planks), leaves, ★sand,
+  ★snow, ★flower (small decoration), ★vine.
+- **Built:** brick, metal, glass, ★tile, ★plaster wall.
+- **Soft:** cloth, wool, ★leather.
+- **Paper craft:** kraft paper, dotted paper, grid paper, washi tape, torn
+  paper, sticker rim, felt, ★cardboard.
+- **Solid colour:** 3pt (and 1.5pt for official icons only), with the most
+  named colours (about 32–48).
+- **Special:** water, fire, light source, ★cloud, ★mist (translucent).
+- **Functional:** the blocks in §3.
+
+Colours: 8–16 named colours per material, curated per material (Part I).
+
+### 11. Starter layout
+
+A bundled Today and her room, built from official blocks, presented as what
+she brought when she moved in. She edits both afterwards; every change goes
+through the decorating diary and can be undone.
+
+### 12. Open questions
+
+- The depth cap and the size of stored block structures (data layer).
+- The independent visual review: which model reviews, and when. Cost is out
+  of scope for now (Part I).
+- Behaviour scheduling and how behaviours undo, for fire and other
+  entertainment. The boundary is decided: functional blocks and their data are
+  never damaged, and damaged decoration can be undone (Part I).
+- Her character art pipeline: generated by GPT, then refined by hand or
+  converted to pixels (Part I). Open items are the states her body needs
+  (navigation doc §5.6) and keeping her consistent across frames. Her figure
+  is pixel art on the 3pt grid (Part I, "Properties and alignment").
+- Pack pricing and the shop are deferred (Part I).
+- **What edge and join rules can express.** Design §4.3 names `EdgeRule` and
+  `JoinRule` but not their contents. This is the block-level smoothing the
+  author asked about: seams vanishing between joined blocks, grass edges,
+  lighter outer corners, rounded corners by dropping a corner block. To
+  settle before pack v0: which neighbours a rule reads (4 or 8), whether a
+  rule may leave a cell empty (rounded corners), and how seams between
+  different materials look. Decide from drawn results while making pack v0
+  and block catalog v0. The output is always one colour per block; image
+  interpolation stays off (ADR-0005).
+
+### 13. Follow-up: logic blocks
+
+**Position.** A self-designed text language would not change the store
+question. Apple's guideline 2.5.2 concerns downloaded code that adds
+features, whatever the language. What lowers the risk is bounded, content-like
+data. So the follow-up is **logic blocks**: official blocks that carry signals
+and rules, like redstone. They extend building system §8, logic
+capabilities.
+
+**Capability layers:**
+
+| Layer | What | Nature | With her scripts off |
+|---|---|---|---|
+| 1 | Blocks, art with state and data variants, templates | Data | Available |
+| 2 | Logic blocks (signals, counters, timers, state machines, comparisons, list counting and sums) using the template expression subset as formulas | Bounded rules (data) | Expected to be available; confirm with Apple (ADR-0001) |
+| 3 | JavaScript scripts | Code | Behind the per-platform switch |
+
+**Reuse:**
+- the template expression subset (renderer §4.1) as the formula language;
+- persisted state and per-turn transactions (data layer) for counter and
+  state-machine values;
+- durable events and catch-up (building system §9) for timers;
+- engine turn semantics for limits and rollback;
+- the checker for unconnected ports, cycles and types.
+
+**Still to design:**
+- the block set (sources, processors, outputs, list blocks);
+- propagation order;
+- simultaneous signals;
+- loop limits;
+- a text form she writes (nodes and wires);
+- how the user sees the wiring in arrange mode or her view.
+
+**Sequence.** After `design_block_world.md` is approved. Logic outputs
+drive block-world interfaces: art steps, visibility and records. Before any
+iOS release that relies on layer 2, ask Apple about layers 2 and 3.
+---
+## Track
+
+### Art direction studies and block decisions
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** Five rounds of studies compared hand-drawn, code-drawn and hybrid
+pixels; a functional page; a mockup recreation; materials; and paper craft.
+They were run by Claude and GPT models. Over the same conversation the author
+decided:
+- official 3pt blocks with materials and rules;
+- she places blocks only;
+- 1.5pt icons;
+- free stacking;
+- curated named colours;
+- full migration;
+- a non-pixel navigation bar variant for comparison;
+- a bundled starter layout;
+- service-space stability through guidance.
+
+**Result:** This plan and ADR-0004 were written for approval.
+**Next:** The author reviews both. Then the device spike runs, then
+`design_block_world.md` is written.
+---
+### Author approval
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The author accepted the recommendations:
+- the MVP block additions;
+- the two principle changes;
+- the behaviour boundary.
+
+Cost and monetization are deferred. Her character art will be generated by
+GPT, then refined by hand or converted to pixels.
+**Result:** The plan is approved; ADR-0004 is accepted.
+**Next:** The block-canvas device spike, then `design_block_world.md`.
+---
+### Design draft and emulator spike
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The author has no physical low-end Android phone, so the spike
+runs on the Android emulator, done by GPT on a throwaway branch. The brief is
+`local_notes/pixel_test/BRIEF_spike.md`. In parallel, the first design draft
+was written with provisional limits: `docs/ui/design_block_world.md` 0.1.0,
+In Review. It sits in `docs/ui/` beside the visual system and the renderer.
+**Result:** The design is ready for review. Its provisional limits wait for
+the emulator numbers and, later, a physical device.
+**Next:**
+1. The author reviews the design.
+2. The emulator results replace the provisional limits where they are
+   reliable.
+3. The upstream docs (§8) are revised to match.
+---
+### Review fixes, rebuild instead of migrate, logic blocks
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** A GPT review of design 0.1.0 found five blocking issues:
+- the design relied on her scripts, which ADR-0001 keeps off in the MVP;
+- the dialog entry in her room was lost;
+- the contrast gate checked every text colour on every material;
+- scene effects were cached per art;
+- grid counts were computed incorrectly.
+
+It also asked for state delivery, pack-swap wording, real languages and two
+acceptance scenarios. The author decided that existing rooms are rebuilt,
+not migrated, and asked to record logic blocks. Design 0.1.1 addresses all
+of these. Literal art gains data steps and state variants, so every page
+works with her scripts off. Block size became `floor(3 × r)`.
+**Result:** `docs/ui/design_block_world.md` 0.1.1 is in review. §9 step 6
+now rebuilds; §13 records logic blocks as the follow-up.
+**Next:**
+1. The author reviews 0.1.1.
+2. The emulator spike numbers replace provisional limits.
+3. The upstream docs are revised.
+---
+### Second review, design 0.1.2
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** A second GPT review confirmed the 0.1.1 rounding: the narrowest
+column is 106 blocks and every hit box is at least 44pt. It found five more
+gaps:
+- how her changes reach rooms with scripts off;
+- `me` versus an overlapping `tap-area`;
+- text pairings per colour;
+- the composition order of variants;
+- the data carried between the two cache stages.
+
+The author approved fixing all five.
+**Result:** `docs/ui/design_block_world.md` 0.1.2 is in review. With her
+scripts off, her changes are structural patches stored on the device as a
+per-room overlay.
+**Next:** The emulator spike numbers replace the provisional limits; then
+the author approves the design.
+---
+### Block properties and resolution alignment, design 0.1.3
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The author asked for block properties to be ready for gravity,
+flammability and more. The author then explained the deeper reason for
+pixels, resolution alignment, and accepted four recommendations drawn from
+it (Part I, "Properties and alignment"). Design 0.1.3 adds:
+- an official property registry, with `thickness`, `opacity` and `light`
+  active and `gravity`, `flammability` and `growth` reserved;
+- one resolution in her world: half blocks are only for official icons in
+  the platform bands, and her figure is pixel art on the 3pt grid;
+- declared identity per art piece, with splitting, transforming and user
+  parity recorded for later.
+
+ADR-0004 records the reason and the refinements.
+**Result:** `docs/ui/design_block_world.md` 0.1.3. The author treats the
+design structure as settled and asked to proceed with §9 step 4.
+**Next:** Revise the upstream docs (§8). The building system, SPEC and
+PRINCIPLES have no code, so they are revised directly. The visual system,
+renderer, navigation and i18n describe code that still runs, so their
+affected sections are marked as superseded by the block world design. They
+are rewritten when the block renderer lands (§9 steps 5–6).
+---
+### Third review, emulator results, design 0.1.4
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** A GPT review of 0.1.3 and the upstream revision, which the author
+accepted with these decisions:
+- Only controls must have a skin; text frames are checked by composited
+  contrast.
+- Covering is judged by outcome in every room, her room included.
+- Pickers and charts are open needs, each to pass the sandbox test.
+- Resolution alignment becomes PRINCIPLES §2.5; the 3pt block stays in
+  ADR-0004, which now also points to identity, splitting, transformation and
+  user parity.
+- **The MVP does not depend on logic blocks.** Official blueprints with
+  bundled code carry the MVP; logic blocks stay the follow-up (§13). SPEC
+  §12 is updated.
+
+The emulator spike finished its standard phone profile
+(`local_notes/pixel_test/spike_gpt-6/results.md`). It recommends Skia for the
+block canvas: nearest-neighbour drawing and replacing only changed bitmap
+tiles. Release-build numbers confirm the provisional limits (16 sheets, 30
+animated pieces at 8 fps, 30% palette cycling) and add a per-redraw area of
+40×40 blocks at 10 Hz. The low-spec emulator section of the report is still
+empty.
+**Result:** `docs/ui/design_block_world.md` 0.1.4 carries the emulator
+numbers, still marked provisional.
+**Next:**
+1. The low-spec emulator results, if they arrive, are checked against §7.3.
+2. The author approves the design.
+3. Commit the docs on `main`.
+4. Implementation (§9 step 5): the block renderer on Skia, pack v0 and the
+   starter layout. A physical low-end phone re-measures the limits.
+---
+### Emulator spike complete
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The spike finished the 2-core low-spec emulator profile (release).
+Skia measured 52.5 fps with 30 animated pieces, 54.7–56.6 fps scrolling 16
+and 32 sheets, and 50.7 fps (lowest second 42) with 30% palette cycling,
+during which the JS thread fell to 9 fps. 10 Hz redraws of 40×40 blocks all
+became visible.
+
+In release builds the two back ends are close; RN Image even leads in some
+cases (16-sheet scroll, palette cycling on the standard profile). The case
+for Skia is not raw speed but:
+- explicit nearest-neighbour drawing, so blocks stay crisp (RN Image uses
+  the platform's default filtering);
+- replacing only changed bitmap tiles, which fits the stage A and B caches;
+- about 20–40 MiB less memory;
+- the best result at 32 sheets on the standard profile (56 vs 45 fps).
+
+RN Image's 13 fps with 30 animated pieces was a development-build result
+and is not a reason. At 30 Hz full-screen updates Skia showed higher latency;
+that is outside the budget (10 Hz, 40×40).
+**Result:** Design 0.1.4 §7.3 carries both profiles. Palette cycling must run
+on the UI side, never stepped from JS.
+**Next:** Record Skia in a short ADR before implementation. A physical
+low-end phone re-runs S1–S6.
+---
+### Skia decision and block-level smoothing
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The author asked why Skia, whether it works on iOS, and how it
+relates to the block smoothing discussed earlier. Two kinds of smoothing
+were separated: image interpolation (never used for blocks) and block-level
+rules that pick each block's colour from its neighbours (joins, edges,
+rims). ADR-0005 records Skia for the block canvas on Android, iOS (through
+Metal) and the web. §12 gains the open question of what edge and join rules
+can express.
+**Result:** ADR-0005 accepted at the author's request.
+**Next:** The author approves design 0.1.4; commit the docs on `main`; iOS
+and a physical low-end Android phone re-run the spike scenarios.
+---
+### Design approved; work split
+**Date:** 2026-11-24
+**Author:** Claude
+**Change:** The author approved design 0.1.4 and split the remaining work.
+Claude owns §9 steps 5–6: block catalog v0, pack v0, the block renderer,
+the starter layout, the rebuild, and rewriting the visual system, renderer,
+navigation and i18n docs with the code. Storage of her changes (the patch
+overlay, the decorating diary and undo) goes to a separate agent, as part of
+a wider plan for her data and history. The seam between the two is the
+structural patch format (building system §11, Appendix C) and a pure
+function that applies an ordered list of patches to a bundled tree before
+the first snapshot (design §4.10).
+**Result:** `docs/ui/design_block_world.md` is Approved for implementation.
+**Next:** Commit the docs on `main`. Then catalog v0 and pack v0, settling
+the edge and join rules (§12) from drawn results.

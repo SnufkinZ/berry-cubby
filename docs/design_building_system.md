@@ -1,28 +1,29 @@
 # Building System
 
-> **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.10.0
+> **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
+> **Version:** 0.11.0
 > **Status:** Approved for implementation
-> **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
+> **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
 
 Pre-implementation contract for the long-term architecture. It owns no code
 yet; as the renderer, checker, sandbox and data layer are built, their code
 roots are added here as a `> **Code:**` line (or split into module design docs
 that take this one as prerequisite). Phasing and open questions live in
-[plan_roadmap.md](in_process/plan_roadmap.md). Concrete token names and values
-live in [design_visual_system.md](ui/design_visual_system.md).
+[plan_roadmap.md](in_process/plan_roadmap.md). Official blocks, style packs,
+art and how blocks are drawn live in
+[design_block_world.md](ui/design_block_world.md).
 
 ## 0. Design Intent
 
-**We build a building game that an AI can play.** We are the game designers: we provide the furniture (components), the paint swatches (design tokens), the sockets in the wall (capability APIs) and the rules. She uses a Vue-like template language plus JavaScript to arrange her own room and to build all kinds of useful little apps for you.
+**We build a building game that an AI can play.** We are the game designers: we provide the building blocks (official block types with materials and properties), the working parts (functional blocks such as buttons and inputs), the sockets in the wall (capability APIs) and the rules. Like Minecraft, every visible thing is built from blocks, and she builds it: every component, room and page. She uses a Vue-like template language plus JavaScript to build her own room and to build all kinds of useful little apps for you.
 
 ### Goals
 
 1. **Redstone-level creativity:** like Minecraft's redstone and command blocks, she can combine general-purpose blocks into complex works, including state machines, automation and mini-games, instead of just picking from a designer's handful of components.
 2. **The universal app:** she can build personal mini-apps such as a budget book, flashcards, habit tracking, timetables and a reading log, replacing most small apps. These apps all live in her home; their data can flow between them within granted permissions, and they are customized for you.
 3. **Reliable:** she may be silly, but the system holds the floor: pages don't break, user data isn't lost or altered (an amount is stored exactly as written), and unauthorized operations cannot run. The business logic she writes can't be proven fully correct, so three layers of assurance (§12) catch as many errors as possible and allow recovery when they slip through.
-4. **Good-looking:** however she builds, the aesthetic floor holds.
+4. **Good-looking:** however she builds, the aesthetic floor holds, through official blocks, curated named colours and style packs (ADR-0004).
 5. **Good feel:** the real product is built with React Native, so interaction feels close to a native app.
 
 ---
@@ -33,7 +34,8 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 
 | Principle | Meaning |
 |---|---|
-| **Constrained UI, free logic** | The UI may use only our components and tokens, so the system can understand it and the aesthetic floor holds; logic is real JavaScript with no ceiling on capability. |
+| **Official blocks, free building, free logic** | Everything visible is built from official block types and functional blocks, so the system can understand it and the aesthetic floor holds. What she builds from them has no fixed shape, and logic is real JavaScript with no ceiling on capability. |
+| **Freedom matches the world's resolution** | Her world has one resolution, the 3pt block. She can build anything her imagination reaches at that resolution, instead of picking from ready-made pieces (ADR-0004). |
 | **Limits come from walls, not self-discipline** | Her scripts run in an isolated sandbox and can use only the sockets already in the wall. Code that oversteps simply can't run. |
 | **The component tree is the original** | Templates are parsed into a JSON component tree for storage. The tree is the only original; the template is just a text view for her to read and write, and the two convert losslessly. |
 | **Programs compute, she doesn't** | Arithmetic, statistics and decisions are executed exactly by scripts. She writes the code; she doesn't do mental math. |
@@ -50,7 +52,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 | Technology | In the house |
 |---|---|
 | Template | Floor plan and furniture list: what's there, where, what it looks like |
-| Component library + design tokens | The furniture store and paint swatches: pick only from here |
+| Official blocks + style packs | Building materials and the house's paint scheme: she builds the furniture herself, from official materials only |
 | JavaScript scripts | Smart-home rules: "remind me when the kettle boils" |
 | Capability APIs | Sockets in the wall: rules can use appliances only through sockets |
 | Sandbox | The walls: no door to the outside |
@@ -65,7 +67,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 │  Blueprints    Official blueprints + her blueprint book         │
 │                (all template + script)                          │
 ├──────────────────────────────────────────────────────────────┤
-│  Template      Components + token props + a few directives      │
+│  Template      Functional blocks + art (blocks) + directives    │
 │  language      → component tree                                 │
 │  Scripts       JavaScript + capability APIs (sockets)           │
 ├──────────────────────────────────────────────────────────────┤
@@ -83,8 +85,8 @@ live in [design_visual_system.md](ui/design_visual_system.md).
  │ ① She (the LLM) writes template + script      │        │  ⑤ Render layer                Logic layer          │
  │   (plain text)                                │        │   ┌──────────────────┐ messages ┌─────────────────┐ │
  │        │                                      │        │   │ Reads the tree    │◀───────▶│ Isolated JS      │ │
- │        ▼                                      │ ④ sync │   │ Draws with the    │         │ engine runs her  │ │
- │ ② Checker                                     │ ─────▶ │   │ component library │         │ scripts          │ │
+ │        ▼                                      │ ④ sync │   │ Draws blocks and  │         │ engine runs her  │ │
+ │ ② Checker                                     │ ─────▶ │   │ functional blocks │         │ scripts          │ │
  │   · template → component tree (JSON), checked │        │   └──────────────────┘         └─────────────────┘ │
  │   · script → static checks + type checks      │        │           ▲ you tap / drag        ▲ sockets only   │
  │   · test runs in the sandbox                  │        │           │                       ▼                │
@@ -106,8 +108,11 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 | Concept | Explanation |
 |---|---|
 | **Room** | A complete space, equivalent to a page or an app. Made of one template and one script. |
-| **Component** | A UI building block we provide, such as a card, text, button, list, or herself. Implemented in React Native. |
-| **Design token** | A named value for color, font size, radius, spacing, etc., such as the card tint `berry` or the radius `l`. She can use only tokens, never arbitrary values. |
+| **Block** | One 3pt grid cell of an official block type, such as `wood:oak` or `wool:red`. Block types, their named colours and their properties are official; she only places blocks (design_block_world §4.2). |
+| **Style pack** | Official data that decides what every material looks like: colours, patterns and fonts. Swapping it restyles everything she built without touching it. |
+| **Art** | A stack of sheets of blocks she draws, with optional state variants, data steps and frames. Her components get their look from art. |
+| **Functional block** | A part with platform behaviour: text frame, button, input, checkbox, switch, scroll, image, portal, `me`, tap area. Its look is her art (a skin). Implemented in React Native. |
+| **Component** | Anything she builds: art plus functional blocks and layout, usually kept as a blueprint. The platform ships no ready-made visual components. |
 | **Template** | Her description of the UI, which looks like a Vue template. It can't run; it only describes. |
 | **Component tree** | The structured data (JSON) a template is parsed into; the stored original. |
 | **Script** | JavaScript she writes; runs in the sandbox and handles logic. |
@@ -126,8 +131,8 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 
 | Kind | Examples | Her freedom | Rules |
 |---|---|---|---|
-| **Her room** | Her bedroom | Fully free | Must only be valid and not laggy. It's her self-expression and can reflect her mood and recent life. Extra expressive properties are open (rotation, filters, more colors, animation). |
-| **Service spaces** | The "Today" home page, chat, notebook | Serious effort | Follow the decorating rules (§13), aiming for the user's comfort. Change frequency follows what she knows about the user. |
+| **Her room** | Her bedroom | Fully free | Must only be valid and not laggy. It's her self-expression and can reflect her mood and recent life. |
+| **Service spaces** | The "Today" home page, chat, notebook | Serious effort | The user's comfort comes first. Their layout is hers; what keeps them familiar and predictable is her manual and guidance (§13, §15), never a system restriction. Change frequency follows what she knows about the user. |
 | **Rooms she builds (apps)** | Budget book, flashcard room, habit wall | Serious building | First of all usable and correct. Layout is locked by default, like a proper app. |
 
 ### Load-bearing walls
@@ -209,8 +214,8 @@ The system manages the jump history centrally, so going back returns exactly to 
 ### Basic principles
 
 - **Write it as much like Vue as possible:** interpolation, prop binding, events, conditions and loops all use Vue syntax.
-- **Tags can only be our components:** no arbitrary HTML tags.
-- **No `<style>`:** styling only selects tokens through component props (§6).
+- **Tags can only be ours:** functional blocks, layout containers, `<art>` and blueprint instances; no arbitrary HTML tags.
+- **No `<style>`:** appearance comes only from art made of official blocks, drawn as a node's `art` or `skin` (§6).
 - **Expressions in templates must be simple:** variables, property access, arithmetic, comparisons, calls to functions in the script. No statements. This guarantees the system can understand the page structure without running code.
 
 ### Syntax at a glance
@@ -224,18 +229,25 @@ The system manages the jump history centrally, so going back returns exactly to 
 | `v-for="card in cards"` | Repeat for each item in a list | Same |
 | `v-model="amount"` | Two-way sync between an input and a script value | Same |
 | `ref="timer"` | Name a component so scripts and patches can refer to it | Same |
-| `x y w h` | Position and size on a canvas (unit: cells) | **New** |
+| `x y w h` | Position and size on a canvas (unit: blocks) | **New** |
+| `skin="card"`, `art="jar"` | Draw her art behind a node, or as the node | **New** |
 
 ### A minimal example
 
 ```html
 <template>
-  <card color="sky" padding="m">
-    <text role="title">{{ cups }} / 8 glasses of water today</text>
-    <progress :value="cups" :max="8" />
-    <button tone="primary" @click="drink()">Had a glass</button>
-  </card>
+  <stack skin="note" padding="2" gap="2">
+    <text-frame size="title" colour="ink">{{ cups }} / 8 glasses of water today</text-frame>
+    <stack art="jar" :value="cups / 8" />
+    <button skin="wood-button" @click="drink()">
+      <text-frame colour="ink">Had a glass</text-frame>
+    </button>
+  </stack>
 </template>
+
+<art name="note"> … sheets of paper:lemon with a washi-tape strip … </art>
+<art name="jar" steps="0, 0.25, 0.5, 0.75, 1"> … glass:clear, one step of water per quarter … </art>
+<art name="wood-button"> … wood:oak, with a pressed state one block lower … </art>
 
 <script setup>
 const cups = useState('cups', 0)        // state that gets saved
@@ -252,16 +264,18 @@ The checker parses the template into a JSON component tree as the stored origina
 
 ```json
 {
-  "type": "card", "id": "c1",
-  "props": { "color": "sky", "padding": "m" },
+  "type": "stack", "id": "c1",
+  "props": { "skin": "note", "padding": 2, "gap": 2 },
   "children": [
-    { "type": "text", "id": "t1", "props": { "role": "title" },
+    { "type": "text-frame", "id": "t1", "props": { "size": "title", "colour": "ink" },
       "text": "{{ cups }} / 8 glasses of water today" },
-    { "type": "progress", "id": "p1",
-      "bind": { "value": "cups" }, "props": { "max": 8 } },
-    { "type": "button", "id": "b1", "props": { "tone": "primary" },
-      "on": { "click": "drink()" }, "text": "Had a glass" }
-  ]
+    { "type": "stack", "id": "p1", "props": { "art": "jar" },
+      "bind": { "value": "cups / 8" } },
+    { "type": "button", "id": "b1", "props": { "skin": "wood-button" },
+      "on": { "click": "drink()" },
+      "children": [ { "type": "text-frame", "id": "t2", "props": { "colour": "ink" }, "text": "Had a glass" } ] }
+  ],
+  "arts": { "note": "…", "jar": "…", "wood-button": "…" }
 }
 ```
 
@@ -276,70 +290,66 @@ The checker parses the template into a JSON component tree as the stored origina
 | Container | Tags | Arrangement | Good for |
 |---|---|---|---|
 | **Flow containers** | `<stack>`, `<row>`, `<list>` | One after another; grows as content grows | Lists, forms, long text, chat |
-| **Canvas container** | `<canvas>` | Placed by coordinates on a fine grid; may overlap | Decoration, her room, dashboard-style pages |
+| **Canvas container** | `<canvas>` | Placed by block coordinates; may overlap and stack | Decoration, her room, dashboard-style pages |
 
 The two can nest inside each other.
 
-### The fine grid
+### The block grid
 
-- The canvas width is divided into **48 columns**. On a typical phone width (about 390pt), each column is about 8pt, close to pixel-level control.
-- Cells are **square**: a row is as tall as a column is wide, so a canvas keeps the same proportions and cell count on every width (about 8pt per cell on a 390pt phone).
-- Children of a canvas use `x y w h` for position and size (unit: cells); `w` is fixed and `h` is a minimum, so text can grow an item downward.
-- Columns are relative units and scale automatically on screens of different widths. The content column, its width limits and the exact canvas geometry are in [design_renderer.md](ui/design_renderer.md) §5.3.
-
-### Snapping and expressive properties
-
-| Room kind | Snap granularity | Rotation, layering, filters and other expressive properties |
-|---|---|---|
-| Her room | 1 cell (full precision) | Open |
-| Service spaces | 4 cells (equivalent to a 12-column grid) | Stickers only: rotation up to ±6°; no overlap (exact scopes: design_visual_system §5) |
-| Apps she builds | Mainly flow containers; canvas parts snap to 4 cells | Not open |
+- Everything is placed on one grid of **3pt blocks**, aligned to physical pixels. A block is a whole number of physical pixels, so on some screens it is slightly under 3pt. The exact geometry, the narrowest column (106 blocks) and hit boxes are in [design_block_world.md](ui/design_block_world.md) §4.1.
+- Children of a canvas use `x y w h` in blocks, with an anchor (start, center or end); `w` is fixed and `h` is a minimum, so text can grow an item downward. Gaps and padding in flow containers are whole blocks too.
+- **One resolution, every room kind.** Her room, service spaces and apps all use the same grid and the same blocks. There is no coarser snap for service spaces and no finer grid for decoration (ADR-0004). Room kinds differ in consent and locking (§3, §14), not in what she can build.
+- **Depth comes from stacking.** Later nodes stack above earlier ones. Shadows, glass and light follow from block thickness and properties, never from a layer index (design_block_world §4.5, §5.1). There is no rotation and there are no filters.
+- The content column and its width limits are in [design_renderer.md](ui/design_renderer.md) §5.3.
 
 ---
 
-## 6. Components and Styling
-### Styling: choose, don't write
+## 6. Blocks, Functional Blocks and Art
+### Appearance: built, not chosen
 
-React Native has no CSS; styling is implemented by us inside the component library, according to the design tokens. She can only select tokens through **props**:
+There is no CSS and there are no ready-made visual components. Everything she
+sees and builds is made of **official blocks**: 3pt cells of block types such
+as `wood:oak`, `brick:red` or `paper:kraft`. She refers to them by name only;
+colour values never appear in her source. Each block type has properties
+(thickness, opacity, light, and reserved ones such as gravity and
+flammability) that decide shadows, glass and light automatically, and later
+behaviours. The style pack decides what every material looks like. Full
+contract: [design_block_world.md](ui/design_block_world.md).
 
-```html
-<card color="berry" radius="l" shadow="s" padding="m">
-```
+She draws **art**: stacks of sheets of blocks, with optional state variants
+(pressed, disabled, focus, checked, selected), data steps (a jar that fills
+with the value) and animation frames. Art is drawn as a node's `art`, or
+behind it as its `skin`.
 
-`berry`, `l`, `s` and `m` are token names; the official token names and values are in [design_visual_system.md](ui/design_visual_system.md). Each room kind exposes a different range of props, enforced by the checker. Animation is also chosen from presets, e.g. `animate="sparkle"`.
+### Functional blocks
 
-### Component list (first version)
+Behaviour belongs to the platform; their look is her art.
 
-**Visual components**
-
-| Component | Use |
+| Functional block | Use |
 |---|---|
-| `card` | Cards, backgrounds, sections |
-| `text` | Text; size chosen by role (`title`, `body`, `caption`, …) |
-| `image` | Images (asset library or user uploads) |
-| `shape` | Circles, lines, stars, hearts, medals and other shapes |
-| `sticker` | Cute decorative stickers (asset library, extensible by DLC) |
-| `icon` | Small functional icons |
-| `me` | Herself, with selectable pose, expression and facing |
-| `bubble` | Her speech bubble; can point at a component |
-| `progress` | Progress bars and rings |
-
-**Control components**
-
-| Component | Use |
-|---|---|
+| `text-frame` | Text: transparent frame, real fonts from the pack, size by role, colour, outline and glow (§13) |
 | `button` | Buttons |
 | `input` | Text or number input |
 | `checkbox` / `switch` | Yes/no options |
-| `picker` | Choosing a date, time or category |
-| `list` | Showing a set of records (a flow container, used with `v-for`) |
-| `chart` | Bar, line and pie charts (deferred in the first version) |
+| `scroll` | A scrolling region |
+| `image` | The user's photos and assets, shown unpixelated in her frame |
+| `portal` | A door to a room or page, through the navigation rules (§3) |
+| `me` | Herself: official pixel art; tapping her always opens the dialog |
+| `tap-area` | Reports taps on her art in block coordinates and the block tapped |
 
-**Container components:** `stack`, `row`, `canvas`, `scroll`.
+**Layout containers:** `stack`, `row`, `list`, `canvas` (§5).
 
-**Navigation components:** `page` (a page inside a room), `tabs` (tabbed pages), `sheet` (a sliding panel). See "Navigation" in §3.
+**Navigation:** `page`, `tabs` and `sheet` stay platform structure (§3). Her
+speech bubble and the floating dialog are the platform's (navigation design).
 
-The minimum touch size of controls is set by the design rules (e.g. at least 44pt) and validated by the checker.
+**Open needs:** choosing a date, time or category, and showing charts. Each
+goes through the sandbox test (PRINCIPLES.md §2.2) before the platform
+builds anything. A date picker likely needs the platform (localized
+formats, keyboard and screen reader). A bar chart is likely hers, built from
+`v-for` and art with data steps (§19).
+
+Every control's hit box is at least 44pt, whatever the size of its art,
+validated by the checker.
 
 ---
 
@@ -382,7 +392,7 @@ When a socket is backed by a system capability, our host code makes the call on 
 ---
 
 ## 8. Logic Capabilities
-Logic is the most important part of this system. Because scripts are real JavaScript, all seven kinds of capability below come naturally.
+Logic is the most important part of this system. Because scripts are real JavaScript, all seven kinds of capability below come naturally. Where her scripts are switched off (ADR-0001), the same capabilities are planned as **logic blocks**: official blocks that carry signals and rules, like redstone (plan_block_world §13).
 
 ### 1. Signals and linkage
 
@@ -611,8 +621,10 @@ Every schema change has a version number and can be rolled back. This correspond
 ## 11. Changes: Two Kinds of Patches
 | Patch | How it changes | Who uses it | Good for |
 |---|---|---|---|
-| **Structural patch** | Operates on the component tree directly: add, delete, move, resize, change props | The user in arrange mode; her small adjustments | Moving things, changing colors, adding a sticky note |
+| **Structural patch** | Operates on the component tree directly: add, delete, move, resize, change props; add, replace or remove art; set a skin; bind a value | The user in arrange mode; her small adjustments | Moving things, redrawing art, adding a sticky note |
 | **Source patch** | She rewrites part of the template or some functions in the script; the checker re-parses | Her larger changes | New features, logic changes, new rooms |
+
+Structural patches never contain script code, so they work with her scripts switched off. For bundled rooms they are stored on the device as a per-room overlay and applied before the room's first snapshot (design_block_world §4.10).
 
 Both kinds go through the checker. When a source patch takes effect, the system compares the old and new component trees and derives "what moved, what was added, what was deleted", used for animation and the decorating diary.
 
@@ -643,7 +655,7 @@ The component tree, script, data schema and permission manifest involved in one 
 
 | What is undone | What happens | What doesn't happen |
 |---|---|---|
-| **Layout** (moved things, changed colors) | Restored to how it was | No data is affected |
+| **Layout and art** (moved things, redrawn art) | Restored to how it was | No data is affected |
 | **Code** (roll back to an older template and script) | The room gets the older version's functionality | The old database is not restored; data the user entered meanwhile is kept |
 | **Data schema** (new fields, etc.) | Rolled back non-destructively, e.g. by hiding the new field | Data already entered is not deleted |
 | **One business operation** (e.g. a wrongly logged expense) | The room provides a compensating operation (delete this one, correct this one) | Not "turning back time" but a new, recorded change |
@@ -728,10 +740,10 @@ The checker runs on the server, is implemented in **TypeScript**, and checks eve
 | Check | Content |
 |---|---|
 | Parsing | Is the syntax correct; can it be converted to a component tree |
-| Vocabulary | Are all tags our components; do the props exist; are prop values valid tokens |
+| Vocabulary | Are all tags functional blocks, containers, art or blueprints; do the props exist; is every block reference an official block type and colour |
+| Blocks and art | The block world checks: skins cover their nodes, every state and step resolves, text pairings and contrast, depth, containment (design_block_world §7.1) |
 | Expressions | Only simple expressions in the template; referenced variables and functions exist in the script |
-| Layout | Out of bounds? Overlap in flow containers? Touch sizes met? Snap granularity matches the room kind? |
-| Design rules | Over the decorating quotas? (§13) |
+| Layout | Out of bounds? Overlap in flow containers? Touch sizes met? Text, labels, focus rings and hit boxes left uncovered? (§13) |
 | Navigation | No dead pages or dead ends; nesting depth within limit; jump targets exist; dock valid ("Navigation rules" in §3) |
 
 ### Script checks
@@ -750,6 +762,7 @@ The checker runs on the server, is implemented in **TypeScript**, and checks eve
 Before a new room or a major change takes effect, tests run in the sandbox with fake data:
 - She writes test scenarios for her work ("log a 32 lunch; this month's food spending should rise by 32").
 - The checker automatically runs basic tests: open the room, tap every button, check for errors.
+- After the checker passes, a review model other than the builder looks at the rendered pages, because automatic checks miss visible bugs (design_block_world §7.2).
 - In tests, `random` returns fixed results, `ai` and `me.think` return preset mock results, and `time` can fast-forward.
 
 ### Sending it back to her
@@ -757,7 +770,8 @@ Before a new room or a major change takes effect, tests run in the sandbox with 
 When something fails, the checker says exactly where, what the problem is, and how to fix it:
 
 ```
-✗ Line 3: <note> has no prop "size". Available props: color, text, bind.
+✗ Art "jar", line 3: wool has no colour "teal". Nearest: wool:cyan, wool:sky.
+✗ Line 5: ink text on paint:plum is not an allowed pairing. Allowed: paper, honey.
 ✗ Script line 12: useQuery({type:'task', where:{deadline:...}}) uses an unknown field. The task due date is named due.
 ✗ Test "log a lunch" failed: expected month_total = 32, got 0.
 ```
@@ -767,28 +781,37 @@ She revises and resubmits. After several consecutive failures she abandons the c
 ---
 
 ## 13. Decorating Rules (Rules for Her)
-The decorating rules are part of the design system, written in the form "organized by decisions + checkable quotas" (modeled on the Roseal design system). The exact rules and values are defined in [design_visual_system.md](ui/design_visual_system.md) §6; this section states how they apply to her.
+The rules split into promises to the user, which the checker enforces, and
+taste, which is taught. The exact checks are in
+[design_block_world.md](ui/design_block_world.md) §7.
 
-### Readability: hard, outcome-based
+### Promises: hard, outcome-based, in every room
 
-- She may combine any text color with any background; the checker computes the actual contrast and requires at least 4.5:1 for small text and 3:1 for large text. A failing combination is rejected, together with passing alternatives.
-- Minimum text size, system text-size scaling and 44pt touch areas are hard rules.
-- Text marked decorative is exempt from contrast only in her room, and only for static text (no data, no user information).
-- She cannot override these rules; they are promises to the user.
+- **Readable text.** Text colour must be a pairing the style pack allows on
+  the block beneath it, and the composited result must reach at least 4.5:1
+  contrast for small text and 3:1 for large text. A failing combination is
+  rejected, together with allowed alternatives.
+- **Text size and touch.** Text sizes follow the system text size; hit boxes
+  are at least 44pt; text stays inside its frame.
+- **Nothing hidden, judged by outcome.** In every room, art never covers
+  text, and never covers a control's label or focus ring or takes its taps.
+  Overlapping a control's edge (washi tape on a button's corner) is fine.
+  Nothing covers her figure's tap.
+- **Her world's rules.** Official blocks only, by name; one block grid; at
+  most one of her per page (she has one body).
 
-### Quotas: tiered
+She cannot override these rules; they are promises to the user.
 
-The quotas limit visual emphasis, never function:
+### No layout quotas: taste is taught
 
-1. At most 1 eye-catching accent (`accent-highlight`) per page; status colors don't count.
-2. At most 1 primary button per button group.
-3. At most 1 appearance by her (herself + speech bubble) per page.
-
-They are **hard in service spaces** (only official blueprints may declare an exemption), **warnings in apps she builds** (she may exceed one with a written reason, recorded in the decorating diary), and **not checked in her room**. In apps she builds, decorative stickers never cover any control or data.
-
-### Styling guide
-
-Besides the rules there are styling suggestions and good/bad examples for her to consult, such as "a page is best with one visual focus", "keep related things together" and combinations that read well. They are recommendations, not prohibitions. This is the designers' "decorating guide", read by every one of her.
+There are no quotas on emphasis or layout, in any room. A service space such
+as Today stays familiar and predictable because her manual and guidance teach
+her what the user needs there, never because the system restricts her layout
+(PRINCIPLES.md). The styling guide gives suggestions and good and bad
+examples, such as "a page is best with one visual focus", "one primary
+button per group" and "keep related things together". They are
+recommendations, not prohibitions. This is the designers' "decorating guide",
+read by every one of her.
 
 ---
 
@@ -855,8 +878,8 @@ As the relationship deepens and she knows you better, the "small" range can grow
 
 | She knows naturally | She must be told |
 |---|---|
-| Vue-style templates | Which components we have and each component's props |
-| JavaScript | Which design tokens exist |
+| Vue-style templates | Which functional blocks we have and their props; how art, sheets and skins work |
+| JavaScript | Which block types and named colours exist, and what their properties do |
 | Common programming patterns (state machines, list processing, spaced-repetition algorithms…) | Which sockets are in the wall and how to use them |
 | | The decorating rules and quotas |
 | | Where we differ from Vue (as few places as possible) |
@@ -867,7 +890,7 @@ As the relationship deepens and she knows you better, the "small" range can grow
    ```ts
    /** Sticky note: for a one-line reminder or a small task */
    interface NoteProps {
-     color: Tint               // card tint tokens only
+     paper: BlockRef           // the note's block, e.g. 'paper:lemon'; official names only
      text: string
      bind?: TaskRef            // bind to a task; ticked automatically when it's done
    }
@@ -889,7 +912,7 @@ An LLM can't see the screen. She understands a room through the following, all g
 
 **1. Template source:** the template and script converted back from the component tree; she can read the code she wrote directly.
 
-**2. Overview map:** the overall layout of canvas parts drawn on a coarse 12-column grid, to help her see where it's full and where it's empty.
+**2. Overview map:** the overall layout of canvas parts drawn on a coarse grid (one character per 9×9 blocks), to help her see where it's full and where it's empty.
 
 ```
      1  2  3  4  5  6  7  8  9 10 11 12
@@ -905,12 +928,14 @@ An LLM can't see the screen. She understands a room through the following, all g
 
 ```
 - t1 is top-aligned with b1
-- 24×4 cells free below b1
+- 72×12 blocks free below b1
 - L1 is a list, currently 3 items; its height changes with the number of tasks
-- The page uses 2 eye-catching accent colors (limit 1) ⚠
+- t1 is ink text on paint:plum, which allows only paper and honey ⚠
 ```
 
 **4. Data summary:** an overview of the data relevant to the room, e.g. "3 tasks today, 1 done; 9 pomodoros this week".
+
+**5. Block view:** for any art piece or region, the exact blocks as text: which block lies on top in each cell, what covers what, and each block type's properties. Her world has one resolution, so this view is exact; nothing she placed is hidden from her.
 
 **Long term:** at important moments such as a "major renovation", occasionally show her a screenshot, as a premium feature for subscribers.
 
@@ -938,10 +963,12 @@ Official blueprints are written in the same language too. This both proves the l
 ```html
 <template>
   <stack align="center">
-    <shape kind="medal" :color="lit ? 'honey' : 'cream'" :animate="lit ? 'sparkle' : null" />
-    <text role="caption">Today {{ count }} / {{ goal }}</text>
+    <stack art="medal" :value="lit ? 1 : 0" />
+    <text-frame size="caption">Today {{ count }} / {{ goal }}</text-frame>
   </stack>
 </template>
+
+<art name="medal" steps="0, 1"> … a dull metal:tin medal; at 1, metal:gold with sparkle frames … </art>
 
 <script setup>
 const props = defineProps({ goal: { type: Number, default: 4 } })
@@ -986,6 +1013,7 @@ The app is designed for any language. It currently ships English (primary) and S
 - **Formatting belongs to the platform:** dates, times, numbers, money and lists are always formatted by the platform using the UI language plus the device's region, time zone and hour cycle; currency comes from the amount itself. Her scripts get formatting functions and never assemble such strings themselves.
 - **Layout must hold in every shipped language:** text length, script and writing direction vary by language. The checker renders each room in every shipped locale, a pseudo-locale with longer text, and the largest supported system text size, to check for clipping and overlap (built with the checker).
 - **No direction assumptions:** her templates use start/end, never left/right, so right-to-left languages can be added later.
+- **Fonts come from the style pack**, per script, and must be licensed for commercial use (design_block_world §4.3).
 
 ---
 
@@ -1004,8 +1032,9 @@ consequences:
 - Device built-in capabilities are never sold; paid content is value-added
   features and content (§7).
 - Running scripts she wrote is a separately switchable feature per platform.
-  Everything else in this contract works with it switched off (she then only
-  makes structural patches on official blueprints).
+  Everything else in this contract works with it switched off (she then
+  makes structural patches, which can carry art, on official blueprints;
+  design_block_world §4.10).
 - The permission-manifest consent screen states in plain words which data a
   room reads and writes and which capabilities it uses (§10).
 
@@ -1015,7 +1044,9 @@ consequences:
 
 Not part of the current contract; the boundaries above must not block them:
 
-- Chart components
+- Date, time and category choice, and charts: each through the sandbox test first (§6)
+- Block behaviours (fire, gravity, growth) and logic blocks (plan_block_world §13)
+- Building by the user with blocks: when it comes, the user gets the same blocks and rules as her
 - Improvised appearances (`me.think`)
 - Screenshots as part of her view
 - Blueprint sharing between friends' secretaries
@@ -1038,25 +1069,29 @@ Full history: [Building System Changelog](changelog/design_building_system.md).
 > Illustrative only; the concrete APIs are settled during development.
 
 ```ts
-// ── Design tokens (official definitions: ui/design_visual_system.md) ──
-type Tint = 'lavender' | 'berry' | 'leaf' | 'sky' | 'honey' | 'cream'
-type Space = 'xs' | 's' | 'm' | 'l' | 'xl' | 'xxl'
-type Radius = 's' | 'm' | 'l' | 'full'
-type TextRole = 'display' | 'title' | 'headline' | 'body' | 'label' | 'caption'
-type InkColor = 'ink' | 'muted' | 'faint' | 'highlight' | 'success' | 'warning' | 'danger'
+// ── Blocks (official definitions: ui/design_block_world.md §4.2) ──
+/** "type:colour", e.g. 'wood:oak', 'wool:red'. Official names only; no colour values exist */
+type BlockRef = string
+type TextRole = 'display' | 'title' | 'body' | 'caption'
+type TextColour = string            // a text colour name from the style pack
+declare const blocks: {
+  /** A block type's properties, read-only: thickness, opacity, light, gravity, … */
+  props(ref: BlockRef): Readonly<Record<string, boolean | number | string>>
+}
 
-// ── Components ──
-/** Card: groups content, background */
-interface CardProps { color?: Tint; radius?: Radius; padding?: Space; shadow?: 'none' | 's' | 'm' }
+// ── Functional blocks ──
+/** Every layout container and functional block may carry her art */
+interface Skinned { skin?: ArtName; art?: ArtName; value?: number }
 
-/** Text. Size chosen by role; no direct font size */
-interface TextProps { role?: TextRole; color?: InkColor }
+/** Text frame. Transparent; size by role; colour must be allowed on the block beneath */
+interface TextFrameProps { font?: 'short' | 'long'; size?: TextRole; colour?: TextColour;
+  outline?: TextColour | 'none'; glow?: TextColour | 'none'; maxLines?: number }
 
-/** Button. At most one primary per button group */
-interface ButtonProps { tone?: 'primary' | 'soft' | 'ghost'; disabled?: boolean }
+/** Button. Its look is her skin, with state variants; hit box at least 44pt */
+interface ButtonProps extends Skinned { disabled?: boolean }
 
-/** Herself. At most once per page in service spaces */
-interface MeProps { pose?: Pose; mood?: Mood; place?: Corner }
+/** Herself. Official pixel art; tapping her opens the dialog. At most once per page */
+interface MeProps { pose?: Pose; mood?: Mood }
 
 // ── Money amounts ──
 /** A stored amount: an exact integer in minor units plus its currency, e.g. { minor: 8600, currency: 'CNY' } is 86.00.
@@ -1133,19 +1168,20 @@ declare const random: {
     "layoutLocked": true,
     "tree": {
       "type": "stack", "id": "root",
-      "props": { "gap": "m", "padding": "m" },
+      "props": { "gap": 2, "padding": 2 },
       "children": [
         { "type": "row", "id": "n2", "children": [
-          { "type": "text", "id": "n3", "props": { "role": "title" }, "text": "Today's review" },
-          { "type": "text", "id": "n4", "props": { "role": "caption" }, "text": "{{ done }} / {{ total }}" }
+          { "type": "text-frame", "id": "n3", "props": { "size": "title" }, "text": "Today's review" },
+          { "type": "text-frame", "id": "n4", "props": { "size": "caption" }, "text": "{{ done }} / {{ total }}" }
         ] },
-        { "type": "progress", "id": "n5", "bind": { "value": "done", "max": "total" } },
-        { "type": "card", "id": "card", "if": "current",
-          "props": { "color": "cream", "radius": "l", "padding": "l" },
+        { "type": "stack", "id": "n5", "props": { "art": "progress-vine" }, "bind": { "value": "done / total" } },
+        { "type": "button", "id": "card", "if": "current",
+          "props": { "skin": "flashcard", "padding": 3 },
           "on": { "click": "flip()" },
           "children": [ "..." ] }
       ]
     },
+    "arts": { "progress-vine": "…", "flashcard": "…" },
     "script": "const INTERVALS = [1, 2, 4, 7, 15] ...",
     "tests": "test('a correct answer levels up and delays by the interval', ...) ...",
     "manifest": {
@@ -1191,6 +1227,9 @@ declare const random: {
 ## Appendix D: Worked examples
 
 These product sketches assume custom types and future time, random and AI sockets.
+Their templates use the earlier component names (`card`, `progress`, `text`,
+`bubble`); in the block world these are her art, skins and text frames
+(§6). The logic is unchanged.
 The code below is pseudocode for those future capabilities. Its handler-time queries,
 asynchronous writes and test-fixture reads do not describe the device API. For
 runnable room scripts, use Appendix A and the data layer §4.2. Querying from a

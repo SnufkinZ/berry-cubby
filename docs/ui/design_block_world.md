@@ -1,0 +1,802 @@
+# Block World (Official Blocks, Style Packs and the Block Renderer)
+
+> **Scope:** The visual system the app and her rooms are built from. It covers:
+> - the 3pt block grid, and the 1.5pt half blocks of official icons in the platform bands;
+> - official block types and their named colours;
+> - data-only style packs;
+> - the sheets and art she builds components from, with their state and data variants;
+> - how her changes are delivered with her scripts on or off;
+> - elevation and the effects derived from it (shadow, transparency, light);
+> - functional blocks and text frames;
+> - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
+> - the bundled starter layout;
+> - the navigation bar variants.
+> **Version:** 0.1.4
+> **Status:** Approved for implementation
+> **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
+> **Location:** `docs/ui/design_block_world.md`
+
+This is a pre-implementation contract; no code implements it yet. When code
+lands, this doc gains a `Code` line. That line will cover a new block module
+under `app/src/blocks/` and the renderer files that draw blocks.
+
+This doc and ADR-0004 decide wherever this doc conflicts with the current
+text of:
+- the building system: §5 fine grid, §6 components and styling, §13
+  decorating rules;
+- the visual system: tokens and base components;
+- the renderer: vocabulary and the 48-column canvas.
+
+The building system (0.11.0), SPEC and PRINCIPLES are revised to match. The
+visual system, renderer, navigation and i18n still describe the running code;
+their affected sections are marked as superseded and are rewritten when the
+block renderer lands (plan_block_world §9).
+Existing rooms are rebuilt in this format, not migrated. The 48-column canvas
+and the old components are removed once the rebuilt rooms replace them.
+
+## 0. Design Intent
+
+The app is built like a Minecraft world: every visible thing is made of
+**blocks**. One block is one 3pt grid cell with a material, such as wood,
+brick, wool or washi tape. **All block types are official; she only places
+them.** From many block types she builds every component, every room and
+every page, including Today.
+
+A **style pack** decides what each material looks like: colours, patterns
+and fonts. Swapping the pack restyles everything she has built without
+touching it. Text is the one thing not made of blocks: it is real
+typography in a transparent **text frame**. Depth comes from stacking. She
+stacks sheets and components freely; shadows, glass and light follow
+automatically from block thickness and properties.
+
+**Her freedom must match her world's resolution.** She can imagine anything,
+but if her world only offers ready-made pieces, she can only pick. So her
+world has one resolution, the block, and everything in it is made at that
+resolution: her art, the starter layout, and her own figure. Nothing in her
+world is finer or coarser than anything else. The deliberate exceptions are
+text, the user's photos and the platform bands above her world (§5.8). Block
+properties follow the same idea: the platform defines what materials are and
+does, never what she must build with them (§4.2.1).
+
+Most of her expression is **data, not code**: blocks, art with state and
+data variants, and templates. This data is all she needs on platforms where
+her scripts are switched off (ADR-0001). Script art only adds freedom where
+scripts are on.
+
+## 1. Overview
+
+```
+ her source (.room, blueprint book)            official content
+ ──────────────────────────────────            ────────────────
+ templates + <art> (states, steps)             block types · style packs · starter layout
+ [+ art() scripts where scripts are on]        official blueprints with bundled code
+            │ checker (§7)                                │
+            ▼                                             │
+ logic layer (isolated engine) ── render description ──▶ block renderer (host)
+                                    (nodes + art refs      per art: resolve colours (pack, pattern)
+                                     + bound values)       per scene: height map → shadow, glass, light
+                                                           composite with text frames, play frames,
+                                                           pick state/step variants, hit-test taps
+```
+
+- **Block types** are official content: id, named colours, properties from
+  an official registry, placement rules, reserved behaviours (§4.2).
+- **Style packs** are official data: colour values, patterns, joins,
+  effect tables, text colours and the material–text pairings they allow,
+  fonts, and the navigation bar variant (§4.3).
+- **Art** is hers. It is a stack of sheets of block references, with
+  optional state variants, data steps and animation frames (§4.4). Script
+  art is an optional extra where scripts are on.
+- **Components** are her blueprints whose visuals are art. They are bound
+  to layout containers and functional blocks as skins (§4.6).
+- **The block renderer** does the rest (§5): it resolves art into colours,
+  composites the scene with its elevation effects and the platform's text,
+  picks variants locally, plays frames and reports taps in block
+  coordinates.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- She can build any visual from official blocks, including dynamic ones,
+  with scripts switched off. Examples: a jar that fills with beans, a plant
+  that grows with a streak, a button that presses.
+- Consistent output from any structure, through official block types,
+  curated named colours and packs.
+- Restyling by pack swap, with saved structures and data unchanged.
+- Readable, touchable, accessible pages in every shipped language, at every
+  supported density, width and text size.
+- Smooth system motion. World animation moves frame by frame in whole
+  blocks.
+- One format for official starter content and her own work.
+
+**Non-goals**
+- She invents block types, materials or colour values (ADR-0004).
+- Image generation in her building path (ADR-0004).
+- In-block microtexture (ADR-0004 option F).
+- Logic blocks. They are a follow-up plan (plan_block_world §13).
+- Executing block behaviours such as fire, falling or growth (§8).
+- 3D, pricing and the shop.
+
+## 3. Boundary and Ownership
+
+| Concern | Owner |
+|---|---|
+| Block grid geometry; rendering and compositing; elevation effects; animation playback; variant selection; hit-testing | Platform (host) |
+| Text layout: fonts, wrapping, hyphenation, system text size, formatting | Platform (host) |
+| Functional block behaviour (§4.7) | Platform |
+| Checks (§7) | Platform: the checker at build time, the renderer at run time |
+| The property registry, and which properties the platform reads | Platform |
+| Block types and their property values, named colours, style packs, starter layout, navigation and system icons, her character art | Official content |
+| Official blueprints and their bundled code | Official content (ships with the app, so it is not downloaded code) |
+| What is placed where: art, components, rooms, Today's layout | Her |
+| Choosing a pack | The user |
+
+- **Sandbox test (PRINCIPLES §2.2).** Rendering and hit-testing are
+  host-only. Block types and packs are official content by product decision
+  (ADR-0004). The meaning of a tap on her art is hers.
+- **Scripts switch (ADR-0001).** With her scripts off, she still changes
+  templates and art with all its variants, through structural patches on
+  bundled rooms (§4.10). Any logic a page needs comes from official
+  blueprints and the data layer. Script art, her scripts and external room
+  packages are used only where the switch is on.
+- **Service spaces.** Today's layout is hers. Its stability comes from her
+  manual and her guidance (building system §15), never from a check.
+- **Load-bearing walls are unchanged** (building system §3). The platform
+  bands (§5.8) sit above everything she builds.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 Grid geometry
+
+- **Block size.** On a device with pixel ratio `r`, a block is
+  `B = max(1, floor(3 × r))` physical pixels, so it is `B / r` points wide.
+  A block is never wider than 3pt; it is about 2.67pt at r = 2.625.
+- **Half blocks.** A half block is `H = max(1, floor(1.5 × r))` physical
+  pixels. Half blocks are used only by official half-grain icon art, drawn
+  only in the platform bands (§4.4, §5.8). Her world has one resolution
+  (§0).
+- **One grid parameter.** The block size in points is a single platform
+  constant. Every system (layout, compositing, hit-testing, the checker, her
+  view) reaches the grid through it and the functions above; none hard-codes
+  a block size.
+- **Pixel alignment.** Each art piece is drawn at an origin aligned to
+  physical pixels, so a block never straddles a pixel.
+- **Column width.** The content column holds
+  `floor(column width in physical pixels / B)` blocks; leftover pixels split
+  evenly on both sides. The column rule itself is unchanged (renderer §5.3).
+- **Supported densities.** The densities supported and checked are
+  r ∈ {1, 1.5, 1.75, 2, 2.625, 2.75, 3, 3.5, 4}. The **narrowest column**
+  is the minimum block count over these densities at a 320pt column. At this
+  list it is 106 blocks, at r = 1, 2, 3 and 4. The checker and the runtime
+  compute it with the same function; it is never hard-coded.
+- **Hit boxes.** A control's minimum hit box in blocks is
+  `ceil(44 × r / B)` per axis, which is always at least 44pt.
+- **Direction.** Placement follows the reading direction: x counts from the
+  start edge and mirrors in right-to-left languages. Art pixels are not
+  mirrored. An official icon that encodes direction (such as back) has a
+  mirrored variant.
+
+### 4.2 Block references and block types
+
+She refers to a block as `type:colour`, for example `wool:red`, `wood:oak`
+or `paint:rose`. A bare `type` uses its default colour.
+
+```ts
+type BlockRef = string            // "type:colour" | "type"
+
+interface BlockType {
+  id: string
+  grain: 'block' | 'half'          // 'half' only for the paint family, used by official icons
+  colours: string[]                // curated names; 8–16 per material, 32–48 for paint
+  tags?: string[]                  // official groups: 'natural', 'soft', 'paper-craft', …
+  props: Record<string /* property id */, PropValue>   // §4.2.1
+  placement?: {
+    connects?: string[]            // joins with these types inside the same art
+    overlay?: true                 // lies on the block below without hiding its shape (tape)
+    rim?: { type: BlockRef }       // grows a one-block rim around its cluster (die-cut)
+    edge?: 'torn' | 'straight'
+  }
+  behaviours?: string[]            // official behaviour ids, e.g. 'burn', 'fall'; not executed (§8)
+}
+type PropValue = boolean | number | string
+```
+
+- **Stable names.** Block types, their colour names, tags and property ids
+  are stable interfaces. A removed or renamed name keeps resolving through an
+  alias.
+- **Functional blocks** are block types with platform behaviour (§4.7).
+- **The MVP set** is tracked in plan_block_world §10 until it is built.
+
+#### 4.2.1 Block properties
+
+A block's properties say what it **is**: how thick it is, whether light
+passes through it, and later whether it falls, burns or grows. Appearance
+says only how it **looks**, and the style pack owns that (§4.3). Properties
+are defined once, in an official **property registry**:
+
+```ts
+interface PropertyDef {
+  id: string                          // 'thickness', 'opacity', 'light', 'gravity', …
+  kind: 'bool' | 'number' | 'enum'
+  values?: string[]                   // enum values
+  min?: number; max?: number; unit?: string
+  default: PropValue                  // used by every type that does not set it
+  status: 'active' | 'reserved'       // active: the platform reads it now
+  since: number                       // registry version that added it
+}
+```
+
+**Registry v0.**
+
+| Property | Kind | Default | Status | Meaning |
+|---|---|---|---|---|
+| `thickness` | number 0–8 | 1 | active | Elevation units the block adds (paper 1, felt 2, wood 3, …) (§4.5) |
+| `opacity` | enum `solid` · `glass` · `mist` | `solid` | active | What shows through it (§5.1) |
+| `light` | number 0–8, blocks | 0 | active | Light radius it emits; 0 emits none (§5.1) |
+| `gravity` | bool | false | reserved | Falls when nothing holds it up (sand, snow) |
+| `flammability` | number 0–3 | 0 | reserved | How easily it catches fire and how fast it burns; 0 never burns |
+| `growth` | bool | false | reserved | Grows or spreads over time (grass, vine, flower) |
+
+**Rules.**
+- **Properties belong to the type.** Every colour of a type has the same
+  properties, in every pack. A pack never sets or overrides a property.
+  Blocks that must behave differently are different types, for example
+  `wood` and `wood-charred`.
+- **Stored structures hold only `BlockRef`s**, never property values. A
+  structure built today gains new properties when the registry and the
+  block types gain them, with no migration.
+- **Adding a property** is a platform change: a registry entry, values on
+  the block types that differ from the default, and, for an active
+  property, the design of what reads it. A reserved property becomes active
+  only through such a design (§8). A client ignores a property id it does
+  not know.
+- **Behaviours read properties.** A behaviour such as `burn` acts on blocks
+  by their properties (`flammability`), not by type names. So a new block
+  type joins existing behaviours by setting properties, and a behaviour
+  rule never lists types. `behaviours` on a type names the official rules
+  that may act on it.
+- **Per-block state is reserved.** A burning, wet or grown block needs state
+  per placed block. In this version stored structures have no such state.
+  The behaviour design that first needs it adds a state layer to the stored
+  format.
+- **She reads properties; she never sets them.** Taps report the block
+  under the finger (§5.5). Script art and her scripts read a type's
+  properties through a read-only lookup, `blocks.props(ref)`. Logic blocks
+  will use the same lookup (plan_block_world §13).
+
+### 4.3 Style packs
+
+A style pack is **data only**, with no scripts.
+
+```ts
+interface StylePack {
+  id: string; name: TextKey; version: number
+  materials: Record<string /* type id */, {
+    colours: Record<string /* colour name */, PackColour>
+    pattern?: PatternRule
+    edges?: EdgeRule
+    joins?: Record<string /* neighbour type */, JoinRule>
+  }>
+  shadow: ShadowTable                // colours by depth step, per receiving material and colour
+  glass: GlassTable                  // how glass and mist map what lies beneath
+  light: LightTable                  // how emitted light tints neighbours
+  text: Record<string /* text colour name */, RGB>
+  textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* text colour names */>
+  fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
+  chrome: { navBar: 'pixel' | 'smooth' }
+  icons?: Record<string, ArtRef>
+}
+type PackColour = { base: RGB; ramp: RGB[] }   // ramp: 2–5 shades used by pattern and edges
+```
+
+- **Pattern kinds** are a fixed, versioned set: `flat`, `planks`, `bond`,
+  `speckle`, `noise`, `dots`, `grid`, `stripe`, `fibre` and `cluster`. A
+  pattern may declare `cycle` (palette cycling). A new kind is a platform
+  change.
+- **Text pairings.** `textOn` lists the text colours allowed directly on a
+  block. A key may be a full `BlockRef` (`paint:white`) or a type id (`paper`).
+  A type id is the default for every colour of that type without its own
+  entry. Text with a colour not allowed on the block beneath is a checker
+  error. Example: `paint:white` allows `ink`, and `paint:plum` allows
+  `paper`. Ink on white and paper on plum pass; the reverse pairs are
+  rejected.
+- **Fonts.** Each pack names its fonts per script. Every font must be
+  licensed for commercial use and embedding. A missing script falls back to
+  the platform default for that script.
+- **Gate.** A pack ships only if every pair in `textOn` passes contrast.
+  Each pair is checked against the block's base colour, its ramp, and its
+  shadow-step colours from `ShadowTable`, at both text sizes (§7.1).
+
+### 4.4 Sheets and art
+
+```ts
+interface Sheet {
+  w: number; h: number                       // in the art's grain
+  legend: Record<string, BlockRef>           // one character per reference; '.' = empty
+  rows: string[]                             // h strings of w characters
+  stretch?:
+    | { kind: 'fixed' }
+    | { kind: 'nine'; left: number; right: number; top: number; bottom: number }
+    | { kind: 'repeat'; x?: [number, number]; y?: [number, number] }
+}
+
+type State = 'pressed' | 'disabled' | 'focus' | 'checked' | 'selected'
+
+interface Art {
+  grain: 'block' | 'half'
+  base: Sheet[]                              // bottom to top
+  steps?: { at: number[]; sheets: Sheet[][] } // data variants: sheets[i] applies when value ≥ at[i]
+  states?: Partial<Record<State, {
+    sheets?: Sheet[]                         // drawn on top, or instead of base when replace
+    replace?: true
+    offset?: { x: number; y: number }        // e.g. pressed sinks one block
+  }>>
+  frames?: { sheets: Sheet[][]; fps: 4 | 6 | 8 | 12 }
+}
+```
+
+**Composing variants.** When several variants apply at once, the renderer
+composes them in a fixed order:
+1. **Base.** Pick `base`, or the sheets of the current data step.
+2. **Frame.** If `frames` exist, the current frame replaces the result of
+   step 1 for that step.
+3. **States** apply on top in this order: `checked` / `selected`, then
+   `disabled`, `pressed`, `focus`. Each adds its sheets on top, or replaces
+   everything below when `replace` is set. Offsets add up.
+
+Example: a checkbox that is checked and focused, and is pressed. It shows
+the base, then the check mark, then the pressed offset, then the focus ring.
+On release, only the pressed layer and its offset drop. The check mark, the
+focus ring and the current step remain until their own state or value
+changes.
+
+**Literal art.** This is the form that works everywhere, with scripts on
+or off:
+
+```html
+<art name="jar" steps="0, 0.25, 0.5, 0.75, 1">
+  <sheet legend="g=glass:clear l=wood:cork">…rows…</sheet>
+  <step at="0.25"><sheet legend="b=paint:honey">…</sheet></step>
+  …
+  <state name="pressed" offset="0,1" />
+</art>
+```
+
+- **Data steps.** The renderer picks the step for the node's bound value.
+  The value comes from template bindings, fed by official blueprints or the
+  data layer. Literal art supports up to 12 steps.
+- **States.** The renderer switches state variants locally, without a
+  message round trip, so a short press and a keyboard focus show at once.
+
+**Script art.** Only where her scripts are on. `art(name, fn)` returns
+sheets for a size, state and value, and runs in her isolated engine with a
+block builder: `rect`, `line`, `ellipse`, `poly`, `fill`, `put`, `stamp`
+and `clear`. Every value is a `BlockRef`; colour values do not exist in her
+API. When a size is first reported, the logic layer evaluates script art for
+every state the node can enter. The states are then sent together, so state
+switches stay local, as with literal art.
+
+**Half-grain art** is official only: navigation and system icons. It may
+use only `paint` types, is at most 32×32 half blocks (48pt), and is drawn
+only in the platform bands. Her art is always `grain: 'block'`, and so are
+stickers and every other decoration in her world.
+
+### 4.5 Placement and stacking
+
+- **Canvas.** A `canvas` places children by block coordinates `x y w h`,
+  with an `anchor` of `start` (the default), `center` or `end`. Art with a
+  `repeat` stretch may fill the canvas width (backgrounds, floors). The
+  checker warns when content extends beyond the narrowest column (§4.1) from
+  its anchor.
+- **Flow containers** (`stack`, `row`, `list`) are unchanged (renderer
+  §5.3). Gaps and padding are in whole blocks.
+- **Stacking order** is tree order: later siblings and children are higher.
+- **Elevation.** For each page the renderer keeps a height map. Drawing a
+  sheet raises each cell it covers to the height beneath plus its block
+  type's `thickness` property. Effects come from height differences (§5.1), never
+  from a layer index.
+- **Depth cap.** At most **16** sheets may cover one cell. The value is
+  provisional (§7.3).
+- **What is one thing.** Identity is declared when she places art: the
+  blocks of one art piece are one thing, and separate art pieces never join
+  by touching. Bindings, patches, the decorating diary and taps all address
+  art pieces and nodes by id. Only a future behaviour that changes matter
+  without her intent may split a piece (§8).
+
+### 4.6 Components and skins
+
+- Her components are **blueprints** (building system §16). A blueprint may
+  carry art and use it as a skin.
+- `skin="name"` on a layout container or a functional block draws that art
+  behind the node's content. The renderer:
+  - draws it at the node's laid-out size, rounded up to whole blocks;
+  - picks its state from the node (`pressed`, `disabled`, `focus`,
+    `checked`, `selected`);
+  - picks its step from the node's bound `value`.
+- A skin that cannot cover its node's content box at a checked size (a
+  `fixed` sheet that is too small) is a checker error.
+
+### 4.7 Functional blocks
+
+Behaviour belongs to the platform. Appearance comes from her skin and any
+art she places inside.
+
+| Type | Events | Behaviour |
+|---|---|---|
+| `text-frame` | — | Transparent text (§4.8) |
+| `button` | `click` | Pressed, disabled and focus states; accessibility role `button` |
+| `input` | `input`, `submit` | Text entry with local echo (renderer §5.2) |
+| `checkbox`, `switch` | `change` | Two states with accessibility role and state |
+| `scroll` | — | A scrolling region (vertical page scroll stays the platform's) |
+| `image` | — | The user's photos or assets, shown unpixelated inside her frame |
+| `portal` | `click` | Navigates through the navigation rules (navigation §4.3) |
+| `me` | — | Her figure in a room (navigation §4.5). The platform owns its tap: it opens the floating dialog (navigation §5.7). Accessibility: a button, "Talk to {name}". Its art is her official character art: pixel art on the same 3pt block grid as her world, which she cannot edit. She chooses where it stands. |
+| `tap-area` | `tap` | Reports taps on art in block coordinates (§5.5) |
+
+Every control's hit box is at least the minimum in §4.1, whatever the size
+of its art.
+
+### 4.8 Text frames
+
+```html
+<text-frame font="short" size="title" colour="ink" outline="paper" glow="honey"
+            weight="bold" align="start" max-lines="2">{{ t('rooms.today.title') }}</text-frame>
+```
+
+| Prop | Values |
+|---|---|
+| `font` | `short` (titles, labels, numbers) or `long` (body text). The pack picks the font for the current script. |
+| `size` | Text roles (`display`, `title`, `body`, `caption`). All roles scale with the system text size. |
+| `colour` | A text colour name from the pack, allowed on the material beneath (`textOn`) |
+| `outline` | `none` or a text colour name: a 1px stroke at device scale |
+| `glow` | `none` or a text colour name: a soft halo |
+| `weight`, `align`, `max-lines` | As in the renderer's text rules. Amounts are never cut. |
+
+- Wrapping, hyphenation and formatting are the platform's, in the current
+  language (design_i18n.md).
+- Text frames are drawn above the art of their own node.
+- A frame grows with its text, and the skin behind it is redrawn at the new
+  size.
+
+### 4.9 Render description extension
+
+Protocol version 0 (renderer §4.2–§4.3) gains:
+
+- **On a node:** `skin: ArtRef`, `art: ArtRef` and `value: number` (the
+  bound data value for steps). `ArtRef` is a content hash.
+- **New logic message:** `{ type: 'art'; arts: Record<ArtRef, Art> }`. It
+  delivers art the renderer does not yet have, before the patch that uses
+  it. Art is cached by hash, so unchanged art is never resent.
+- **New render message (script art only):** `{ type: 'size'; node; w; h }`.
+  The renderer reports the node's resolved size in blocks. The logic layer
+  answers with art covering every state the node can enter at that size.
+
+### 4.10 Delivering her changes
+
+How her changes reach the screen depends on the scripts switch (ADR-0001).
+
+**Scripts off: structural patches.** Her changes to a bundled room arrive as
+structural patches (building system §11). These patches can:
+- add, replace or remove `<art>`;
+- set or change a `skin`;
+- bind a `value`;
+- add, move, resize, delete or re-prop template nodes, including functional
+  blocks.
+
+A patch never contains script code. The checker validates patches like any
+other change.
+
+Accepted patches are stored on the device by the data layer, per room, as an
+ordered overlay. When a bundled room opens, the logic layer applies its
+overlay to the bundled tree before the first snapshot. This path is data
+only, so it works whatever the switch is. Undo removes or reverts the
+overlay entries the decorating diary names.
+
+**Scripts on.** In addition to patches, she may ship whole room packages
+with scripts and script art. They load through the engine's external room
+source only where the switch is on (isolated engine §4.2).
+
+## 5. Runtime / Lifecycle Semantics
+
+### 5.1 Resolving and compositing
+
+Work happens in two stages, cached at different levels.
+
+**Stage A: per art.** The cache key is the art hash, the size, the variant
+(state and step), the frame and the pack.
+1. **Colour.** Each block resolves to one pack colour from its material.
+   The `pattern` rule is keyed to the block's position within its own sheet
+   and a fixed seed. Then `edges` apply, and `joins` with neighbours inside
+   the same art. There is one colour per block.
+2. **Placement rules.** `rim`, `edge: 'torn'` and `overlay` apply within the
+   art.
+
+The result is a local raster. Each cell keeps its resolved colour, its
+`BlockRef`, and the active properties stage B reads: thickness, opacity and
+light. A cell under
+glass or mist inside the same art also keeps the colour and `BlockRef` of
+the topmost solid block beneath it. The raster is independent of where the
+art is placed. Stage B reads `BlockRef` to look up shadow colours for the
+receiving block, and to find light sources.
+
+**Stage B: per page scene.** Placed rasters are composited in tree order
+into the height map. Then:
+- **Shadow.** A cell lower than its neighbour toward the light (top-start,
+  fixed) darkens by depth step `min(3, ceil(Δheight / 2))`, over the same
+  number of blocks. The colours come from `ShadowTable` for the receiving
+  material and colour.
+- **Glass and mist** show the composited colour beneath them, mapped through
+  `GlassTable`.
+- **Light** from emitting blocks tints cells within their radius through
+  `LightTable`.
+
+All results are pack colours. Text frames and functional block contents are
+then drawn above their own node's art. The platform bands (§5.8) are drawn
+last.
+
+**What invalidates stage B.** A region is recomposited when any of these
+change in or near it:
+- a placed raster within the region, or its position;
+- anything up to 3 blocks around it (shadow reach);
+- anything beneath a glass or mist cell;
+- anything within the radius of a light;
+- the page size or the pack.
+
+Stage A caches stay valid across moves.
+
+### 5.2 Layout and sizing
+
+- Flow layout measures each node's content (text with the real font, then
+  functional blocks) and draws its skin at the content box rounded up to
+  whole blocks.
+- Layout and skins are redone when any of these change: the language, the
+  system text size, the column width, the density or the pack. The pack's
+  fonts change text metrics.
+- Reflow is the platform's: a `row` wraps when its children do not fit. Her
+  art never decides reflow.
+
+### 5.3 Script art evaluation (scripts on)
+
+- Script art runs in her room's engine under the engine's limits.
+- It is cached by art, size, state set and value.
+- It is evaluated when a size is reported or a bound value changes, never
+  per frame.
+- **Budget.** At most 10 redraws per second per page reach the renderer,
+  each changing at most 40×40 blocks (provisional, §7.3). Later redraws merge. State switches are unaffected:
+  they are local (§4.4).
+
+### 5.4 Animation
+
+- **System motion** runs on the UI thread at the display's frame rate: page
+  transitions, sheets, the dialog, her body being dragged, and the dock.
+  Layers move by physical pixels, so blocks stay crisp.
+- **World animation** moves in whole blocks. `frames` play at 4–12 fps;
+  palette cycling runs at up to 10 steps per second. Playback is the
+  renderer's.
+- **Provisional limits per page** (§7.3): 30 animated art pieces, and
+  palette cycling over 30% of the visible area.
+- **Reduced motion.** Frames hold frame 0 and cycling stops. System motion
+  follows the navigation rules.
+
+### 5.5 Interaction
+
+- Controls and `me` handle their own events (§4.7).
+- A `tap-area` reports
+  `{ type: 'event'; node; event: 'tap'; value: { x, y, sheet, block } }`:
+  block coordinates in its art, and the `BlockRef` of the topmost block
+  there (absent on an empty cell). She can look up its properties
+  (§4.2.1).
+- **Hit priority, highest first:**
+  1. the platform bands (§5.8);
+  2. `me`;
+  3. her controls and `tap-area`s, topmost first;
+  4. art, which passes taps through.
+
+  So a `tap-area` covering `me` never receives the tap; `me` opens the
+  dialog once. Covering `me` with a `tap-area` is also a checker error.
+- Dragging on art is deferred (§8).
+
+### 5.6 Pack switching
+
+Switching packs clears the stage A and B caches, re-resolves every block,
+and redoes layout for the new fonts. Unchanged:
+- saved structures;
+- anchors and explicit canvas coordinates;
+- states and data.
+
+Flow-laid-out nodes may move on screen when the new fonts change text
+metrics. A pack that fails its gate cannot be selected.
+
+### 5.7 Starter layout
+
+The app bundles a starter Today and her starter room. They are built from
+official blocks in the format of §4, and from official blueprints whose
+bundled code supplies their data and behaviour. They are presented as what
+she brought when she moved in, and they work with her scripts switched off.
+From the first launch they are hers: every change goes through the
+decorating diary and can be undone (building system §14).
+
+### 5.8 Platform bands and the navigation bar
+
+From the top, above her world:
+1. system (dialogs and toasts);
+2. navigation (the bar and the back button);
+3. her body (navigation §4.8).
+
+Nothing she builds draws above these bands.
+
+The bar's look comes from the pack's `chrome.navBar`:
+- `pixel`: official block art;
+- `smooth`: a native translucent bar with platform blur, a smooth outline
+  and radius, and no blocks.
+
+Its icons are official half-grain art in both variants. Her body in its band
+is drawn on the 3pt block grid, like her figure in a room. Both keep the bar's
+geometry, tap targets and rules (navigation §5.4).
+
+## 6. Invariants
+
+1. She refers to blocks only by `BlockRef`. No colour value appears in her
+   source, art, scripts or stored structures.
+2. One block is one colour, aligned to physical pixels. Her world has one
+   resolution: half blocks appear only in official icon art in the platform
+   bands, made of `paint`.
+3. A pack swap never changes saved structures, anchors, explicit canvas
+   coordinates, states or data. Only colours, fonts, the navigation bar
+   variant and flow-layout positions change.
+4. Elevation effects depend only on block types, thickness and order, never
+   on a layer index.
+5. Text is never made of blocks. It is drawn above its own node's art, and
+   its size follows the system text size.
+6. Every control's hit box is at least the minimum of §4.1, whatever its art.
+7. Every shipped pack passes contrast for every pair in `textOn`, including
+   ramp and shadow colours. Pages use only declared pairs.
+8. Nothing she builds draws over the platform bands (§5.8).
+9. A pattern is keyed to sheet-local positions with a fixed seed, so
+   identical art resolves identically wherever it is placed. Scene effects
+   are recomputed per scene.
+10. State and step variants switch in the renderer without a message round
+    trip. Script art never runs per frame.
+11. Every page she can build works with her scripts switched off, given
+    official blueprints, the data layer and her structural patches (§4.10).
+    Script art only adds to it.
+12. `me` always opens the floating dialog on tap, once, whatever surrounds or
+    covers it. Only the platform bands rank above it in hit priority.
+13. Reserved behaviours are never executed in this version. When they are,
+    they never damage functional blocks or their data, and damaged
+    decoration can be undone.
+14. A block's properties come from its type alone, through the property
+    registry. No pack, colour or placement changes them, and no stored
+    structure contains a property value.
+
+## 7. Failure Modes and Validation
+
+### 7.1 Checks
+
+**Where the checker renders.** Every page, at:
+- the narrowest column (§4.1);
+- the largest system text size;
+- each of English, Simplified Chinese and the pseudo-locale;
+- the current pack, and every pack listed for release.
+
+The renderer re-checks at run time and reports a `problem`.
+
+| Check | Rule | Where |
+|---|---|---|
+| Unknown reference | Every `BlockRef` names an existing type and colour | Checker |
+| Properties | Every official block type's properties are registry ids with values of the right kind and range | Content gate |
+| Grain | Her art is block grain. Official half-grain art uses only `paint`, is at most 32×32 and appears only in the platform bands. | Checker, content gate |
+| Skin present | Every control (`button`, `input`, `checkbox`, `switch`, `portal`) has a skin or art. `text-frame`, `image`, `scroll` and `tap-area` need none: a text frame relies on what is beneath it, and the contrast check covers it. | Checker |
+| Skin fits | A skin covers its node's content box at every checked size | Checker |
+| Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
+| Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
+| Text pairing | Text colour is allowed on the material beneath it (`textOn`) | Checker |
+| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text | Checker, pack gate |
+| Tap targets | Hit box at least the §4.1 minimum at every supported density | Checker, renderer |
+| `me` uncovered | No `tap-area` overlaps `me` | Checker |
+| Text uncovered | No art drawn later covers any glyph of a text frame. In every room. | Checker, renderer |
+| Controls usable | Judged by outcome, in every room. Art drawn later may overlap a control's skin, but not its label (its text, or its inner art when it has no text) or the cells its `focus` variant adds. No `tap-area` above a control overlaps its hit box. | Checker, renderer |
+| Depth | At most the depth cap per cell | Checker, renderer |
+| Data steps | Neighbouring steps differ visibly: at least 12 blocks change | Checker |
+| Containment | A child's art stays inside its container unless the container allows overflow | Checker |
+| Canvas width | Canvas content stays within the narrowest column from its anchor | Checker (warning) |
+
+### 7.2 Independent visual review
+
+In the studies, automatic checks passed pages with visible bugs: a
+misplaced checkbox and an unskinned input. So after the checker passes, a
+review model other than the builder looks at the rendered pages at the
+checked sizes. It reports problems back to her (building system §12). The
+choice of review model and the schedule are open (plan_block_world §12).
+
+### 7.3 Provisional limits
+
+The values below were checked on the Android emulator, release builds, in a
+standard phone profile and a 2-core low-spec profile (2026-11-24; report in
+`local_notes/pixel_test/`, plan_block_world Track). The emulator uses the
+host's GPU, so its numbers are optimistic, and steady 60 fps is not yet
+shown. All limits stay provisional until a physical low-end phone is
+measured.
+
+| Limit | Value | Emulator evidence (Skia, fps average/lowest second) |
+|---|---|---|
+| Sheets covering one cell | 16 | Scrolling 16 and 32 sheets: about 52–57 standard, 55–57 low-spec; 16 leaves room for animation and effects |
+| Animated art pieces per page | 30 | 30 pieces at 8 fps: 56.5/55 standard, 52.5/51 low-spec |
+| Palette cycling area | 30% of the visible area, 10 steps per second | 51.2/48 standard, 50.7/42 low-spec, with the JS thread dropping to 9 fps. Cycling must run on the UI side, never stepped from JS |
+| Script-art redraws per page | 10 per second, each at most 40×40 blocks | 10 Hz updates all visible: P95 about 48 ms standard, 19 ms low-spec. 20 Hz at 40×40 dropped slots |
+| Data steps per literal art | 12 | Not a performance limit |
+| Art frame rates | 4, 6, 8 or 12 fps | 8 fps measured; 12 fps not yet measured |
+
+### 7.4 Failure handling
+
+| Failure | Behaviour |
+|---|---|
+| Unknown block or colour at run time | Drawn in the pack's `missing` colour; `problem` reported |
+| Script art throws or exceeds limits | Last good art kept; `problem` reported (engine rules). Redraws beyond 10 per second merge into later ones (§5.3). A redraw that changes more than 40×40 blocks still applies, and a `problem` is reported. |
+| Pack fails its gate | Not selectable; the previous pack stays |
+| Depth cap exceeded | Top 16 sheets drawn; `problem` reported |
+| Font missing for a script | Platform default font for that script |
+
+### 7.5 Acceptance
+
+1. **Her rebuilt room.** `me.room`, rebuilt in blocks, renders at the
+   narrowest column and the largest text size. Tapping her in the room opens
+   the floating dialog, and a screen reader announces her as a button. With
+   a `tap-area` forced over her at run time, one tap opens the dialog once
+   and the `tap-area` receives nothing.
+2. **Starter Today with her scripts off.** At the narrowest column, the
+   largest text size, in English and Simplified Chinese, and after a pack
+   swap:
+   - tasks can be added, checked and unchecked;
+   - the progress art steps with the data;
+   - a short press and keyboard focus show their state variants at once;
+   - every check in §7.1 passes.
+3. **Pack swap.** The same structures render with each release pack. Saved
+   structures, coordinates and data stay identical.
+4. **Her change with scripts off.** With the switch off:
+   - she replaces Today's progress art with new literal art through a
+     structural patch;
+   - the room is closed and reopened, and the new art is still there;
+   - checking a task still moves it to the next data step;
+   - undo restores the previous art.
+5. **Variants together.** A checkbox is checked and focused, then pressed
+   and released. While pressed, the check mark, the pressed offset and the
+   focus ring all show. After release, only the press drops.
+6. **Text pairings.** A test pack lets `ink` on `paint:white` and `paper` on
+   `paint:plum`. Both pages pass, and swapping the two text colours is
+   rejected.
+7. **Covering by outcome.** A washi-tape strip laid over the edge of a
+   button passes when the button's label, focus ring and hit box are
+   untouched. A sticker over one digit of an amount, and a `tap-area` laid
+   over a button, are both rejected, in her room as well.
+8. **Text without a skin.** A text frame placed directly on its parent's
+   skin, as in the building system's minimal example, passes when its
+   composited contrast does.
+
+## 8. Deferred Scope
+
+- Logic blocks (plan_block_world §13).
+- Executing block behaviours (fire, falling, growth) and their undo, under
+  invariant 13. Each one activates the reserved properties it reads
+  (§4.2.1), and the first one that needs it adds per-block state to the
+  stored format. Recorded now for that design:
+  - **Transform, never vanish.** A behaviour turns blocks into other block
+    types (wood → `wood-charred` → `ash`) instead of deleting them. Today the
+    decorating diary already traces every removal she makes.
+  - **Splitting.** When a behaviour cuts an art piece apart (a plank burnt
+    through the middle), the piece splits by face connectivity inside it.
+    Each part keeps a traceable link to the original piece.
+- Building by the user. When the user builds with blocks, they get the same
+  blocks, rules and checks as her; only who decides differs. The same holds
+  for logic blocks.
+- Dragging on art, and grid simulations driven by her scripts. Both wait for
+  device measurements.
+- In-block microtexture (ADR-0004 option F).
+- Her official character art and its states (navigation §5.6). It is
+  produced separately: GPT-generated images converted to pixel art on the
+  3pt grid and refined by hand.
+- More pattern kinds, block types and packs. The shop and pricing.
+
+## 9. Changelog
+
+Full history: [Block World Changelog](../changelog/design_block_world.md).

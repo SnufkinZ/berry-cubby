@@ -2,6 +2,19 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.11.0
+
+- Pixel blocks replace components and tokens as the visual system (ADR-0004, design_block_world.md):
+  - Everything visible is built from official 3pt blocks with materials and properties; she draws art and uses it as skins. The platform ships functional blocks (text frame, button, input, checkbox, switch, scroll, image, portal, `me`, tap area) and no ready-made visual components.
+  - §5: the 48-column fine grid and per-room-kind snapping are replaced by one 3pt block grid for every room kind; depth comes from stacking; no rotation or filters.
+  - §6 is rewritten around blocks, art and functional blocks; pickers and charts are still to design.
+  - §11: structural patches can carry art, skins and bound values, and are stored as a per-room overlay for bundled rooms.
+  - §12, §13: block world checks and an independent visual review; layout quotas are removed in favour of teaching. Readability, touch, uncovered controls and one of her per page stay hard.
+  - §15: her manual covers block types and properties; her view gains an exact block view.
+  - §8 points to logic blocks; §19 adds block behaviours, logic blocks and user building.
+  - Appendices A and B use the block world; Appendix D notes its older component names.
+  - Covering is judged by outcome in every room. Pickers and charts are open needs, each to pass the sandbox test.
+
 ## 0.10.0
 
 - Align the room lifecycle, data socket and Appendix A with durable named state, declarative reads and synchronous buffered writes. Document optional-field clearing and distinguish the future custom-type sketches from the device API.

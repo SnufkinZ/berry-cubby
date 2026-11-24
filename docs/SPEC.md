@@ -5,7 +5,7 @@ companion-secretary who "lives in your phone": a character with her own
 personality, life and memory, and the app is her home. She keeps the user
 company and seriously helps them record, schedule and organize their goals. She
 can also build personal mini-apps for the user (budgeting, timetables,
-flashcards…) from the components and capabilities we provide. The app's primary
+flashcards…) from the official blocks and capabilities we provide. The app's primary
 language is English; Chinese is supported, and the design works for any
 language.
 
@@ -90,7 +90,7 @@ later").
 - Designers set value ranges for **gender, personality and appearance**; the system combines them randomly within the ranges.
 - **No age attribute.** (Art never draws an obviously child-like body, and the base rules forbid any romantic or sexual content; see §8.)
 - Suggested: generate personality from a few numeric dimensions (e.g. extraversion, conscientiousness, stubbornness, sensitivity) plus a few small quirks, excluding contradictory combinations.
-- Suggested: modular "paper doll" art for appearance (hair, face, outfit, colors combined separately) so any combination looks good. This is a significant art production cost.
+- Suggested: modular "paper doll" art for appearance (hair, face, outfit, colors combined separately) so any combination looks good. Her art is pixel art on the same 3pt block grid as her world (ADR-0004). This is a significant art production cost.
 
 ### How the user addresses her
 
@@ -269,14 +269,15 @@ Take the original design's home page: every box on the page was placed by her, t
 
 ### The building-material system
 
-Think of it as: **we build a home-building game that an AI can play. We are the game designers; we give her basic materials and decorations, and she designs her home.**
+Think of it as: **we build a home-building game that an AI can play, like Minecraft. We are the game designers; we give her official blocks and rules, and she builds her home and everything in it.**
 
-- **Visual materials:** sticky notes, cards, checklists, progress bars, timers, badges, stickers, picture frames, furniture, etc., each with a limited set of style options.
+- **Blocks:** every visible thing is built from 3pt blocks of official block types (wood, brick, paper, wool, glass, washi tape, …). Each type has curated named colours and properties such as thickness and light, and later gravity and flammability. All block types are official; she only places them (ADR-0004).
+- **Functional blocks:** text frames, buttons, inputs, checkboxes, image frames, portals and her own figure. Behaviour is the platform's; their look is what she builds around them.
 - **Logic blocks:** counters, streaks, conditions, timers, etc. E.g. "light up this badge after 7 straight days of vocabulary practice". This lets her "invent" new features.
-- Colors, fonts and corner radii follow the designer's design system, so the product's style holds however things are arranged. **Designers set the aesthetic ceiling, and the floor is guaranteed.**
-- Her room uses decorative materials; service spaces use functional materials plus a few personal touches.
+- **Style packs** decide what every material looks like: colours, patterns and fonts. A pack restyles everything she built without touching it. **Designers set the materials and the aesthetic floor; what she builds from them is hers.**
+- **One resolution.** Her room, service spaces and apps are built from the same blocks on the same grid. Her freedom matches her world's resolution.
 
-The original design's task cards, timers, badges, progress rings, calendar views and so on can all become materials.
+The original design's task cards, timers, badges, progress rings, calendar views and so on become things she builds from blocks; official versions ship as blueprints and in the starter layout ("what she brought when she moved in").
 
 ---
 
@@ -355,7 +356,7 @@ When the user shows danger signals:
 
 ### Additional revenue
 
-1. **Regularly updated** materials.
+1. **Regularly updated** block types and style packs.
 2. **DLC:** material packs that add features. Used well, this can add a lot of revenue.
    - What is sold is **value-added features and content** (e.g. "receipt scanning and auto-filing", official blueprint packs, style packs), not device built-in capabilities such as "permission to use the camera". Under Apple's App Review Guideline 4.10, built-in device capabilities cannot be unlocked for a fee; they are free to all users and usable once the user grants permission. See [design_building_system.md](design_building_system.md) §7 and [ADR-0001](decisions/ADR-0001-store-compliance.md).
 3. **Gifts:** unique gifts that make her happy.
@@ -396,7 +397,7 @@ The exact form is undecided. What's settled:
 Principles only; the building system's contract is [design_building_system.md](design_building_system.md), and module design docs (`design_*.md`) hold the details.
 
 1. **She may be silly, but the system has her back.** Important things (exams, deadlines, appointments) can't live only in her memory; they are stored as structured data, the system fires reminders on time, and she says them in her own voice. Importance can be judged by her or marked manually by the user.
-2. **Material language: she chooses, she doesn't draw.** Pages are described structurally (e.g. a JSON component tree): no compilation, limited freedom. See industry server-driven UI (e.g. Airbnb's and Lyft's approaches) and Microsoft Adaptive Cards.
+2. **Material language: she builds from official blocks, she doesn't paint.** Pages are described structurally (a JSON component tree with art made of named blocks): no compilation, no colour values, and a freedom bounded by official materials rather than ready-made shapes. See industry server-driven UI (e.g. Airbnb's and Lyft's approaches) and Microsoft Adaptive Cards.
 3. **Data separate from arrangement.** Tasks, notes, goals and other data are one layer; page layout is another, and layout only **references** data. Otherwise, when a task changes, the sticky note on the wall goes stale.
 4. **Incremental changes.** She changes pages through patch operations like "add, move, change property, delete" rather than redrawing the whole page each time. This saves cost, enables animation and undo, eases validation, and can become a "decorating diary".
 5. **Validation layer.** Invalid structures are sent back for her to redo; overflow, contrast and similar issues are fixed automatically.
@@ -421,7 +422,7 @@ If this loop makes people feel "she really gets me, and she's doing things for m
 - Her room + one service space (e.g. the "Today" home page).
 - Chat.
 - Diary + public notes + memory weaving during sleep.
-- A small set of materials (sticky note, checklist, timer, badge, progress bar) + a few logic blocks.
+- Official blocks, one style pack and a starter layout; official blueprints built from blocks (sticky note, checklist, timer, badge, progress), whose bundled code supplies their logic. The MVP does not depend on logic blocks; they follow as their own design (plan_block_world §13).
 - System-backed important reminders.
 - Safety floors (crisis response, content boundaries).
 

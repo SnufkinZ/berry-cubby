@@ -1,6 +1,6 @@
 # Priority Board
 
-**Snapshot date:** 2026-11-23
+**Snapshot date:** 2026-11-24
 
 > Single source of truth for active prioritization (the installer stamps the
 > snapshot date). Refresh at sprint milestones: update the rows and the
@@ -11,7 +11,8 @@
 
 | Doc | Priority | Status | Next action |
 |---|---|---|---|
-| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Choose the art direction for her room. In parallel, measure the engine on a physical Android phone before setting limits, and validate the iOS build. |
+| [plan_block_world.md](plan_block_world.md) | High | In progress | `docs/ui/design_block_world.md` 0.1.4 approved for implementation (Skia, ADR-0005). Next: block catalog v0 and pack v0 (settle edge and join rules), then the block renderer, starter layout, and the rebuild (§9 steps 5–6). Patch overlay, decorating diary and undo storage belong to the separate data-and-history work. |
+| [plan_roadmap.md](plan_roadmap.md) | High | In progress | Art direction chosen (pixel blocks, see plan_block_world). In parallel, measure the engine on a physical Android phone before setting limits, and validate the iOS build. |
 
 ## Completed — kept for history, do not maintain
 
@@ -20,4 +21,13 @@ plan file and gives a one-line outcome)
 
 ## Superseded sections still living in active docs
 
-(none)
+Superseded by `docs/ui/design_block_world.md` (ADR-0004). They describe the
+running code until the block renderer lands (plan_block_world §9 steps 5–6),
+then they are rewritten.
+
+| Doc | Sections |
+|---|---|
+| [design_visual_system.md](../ui/design_visual_system.md) | §4.1, §4.3, §4.4, §5, §6.1, §6.2 |
+| [design_renderer.md](../ui/design_renderer.md) | §4.4; §5.3 canvas |
+| [design_navigation.md](../ui/design_navigation.md) | §5.4 dock look; §5.6 her figure's art |
+| [design_i18n.md](../ui/design_i18n.md) | §4.4 font column |

@@ -17,7 +17,8 @@
    reminders, pins, quality floors); she owns expression, content and domain
    logic. Neither side crosses the line: the platform never forces her out of
    character, and her personality never breaks a platform promise. The
-   platform builds only what her sandbox cannot do.
+   platform builds only what her sandbox cannot do. What she creates, she can see
+   into, change in part and check (resolution alignment, §2.5).
 
 The two look opposed but are complementary: decoupling governs **code
 structure**; the domain principle governs **behavioral relationship**. In the
@@ -88,7 +89,7 @@ clear:
   walls), data that is never lost or corrupted, permissions and "on whose
   behalf" an action runs, on-time reminders, hard pins, formatting of values
   for the user's language and region, and quality floors (minimum importance,
-  quotas, contrast, tap-target size).
+  contrast, tap-target size).
 - **Content (owned by her).** What she says and writes, how she decorates, how
   she reacts, what she remembers, whether she stands her ground: all decided by
   her personality. Also the **domain logic** of what she builds: how a budget
@@ -117,6 +118,12 @@ test to existing docs too; a capability already written down is not exempt.
 
 Example: exact money arithmetic is hers (integer minor units or `BigInt`);
 displaying an amount in the user's locale is the platform's.
+
+Recorded exception: official block types, their colours and their properties
+are content we produce, like official blueprints. Inventing materials or
+colours is closed to her by product decision (ADR-0004), not because her
+sandbox could not do it. Placing blocks, and everything she builds from them,
+is hers.
 
 Two prohibitions, pointing in opposite directions:
 
@@ -147,8 +154,37 @@ Two prohibitions, pointing in opposite directions:
 - The platform ships domain logic or a domain type for her (a scheduling
   algorithm, money arithmetic, a scoring rule) that her sandbox could already
   do (§2.2): platform work grows and her room to create shrinks.
-- A service space sacrifices the user's familiarity and predictability "for
-  personality" (the stability of service spaces is itself a promise).
+- Service-space stability enforced by restricting her layout. A service
+  space must stay familiar and predictable for the user, but that comes from
+  teaching and guiding her (her manual, the styling guide, what she learns
+  about the user), never from a system restriction. Her freedom ranks above
+  stability gained by tying her hands. Platform promises (reminders fire, data
+  is saved, pins hold) are unrelated to layout and unchanged.
+
+### 2.5 Resolution alignment: her freedom matches her world
+
+Freedom she cannot act on is not freedom. If she can imagine anything but her
+world offers only ready-made pieces, she can only pick. So:
+
+1. **She can see, change and check what she creates.** Whatever is given to
+   her to create, she can see what it is made of, change any meaningful part
+   of it on its own, and verify the result.
+2. **Her world has no coarser black boxes.** Everything in her world is
+   built at the same resolution from the same parts. Exceptions are named
+   and kept few: today they are text, the user's photos, her own figure and
+   the platform's bands above her world (design_block_world.md).
+
+Test: can she replace just the lid of the bean jar she made? If the design
+only lets her pick another jar, it fails, however well its pixels line up.
+The concrete resolution (the 3pt block) is a product decision in ADR-0004,
+not part of this principle.
+
+Anti-pattern signals:
+- A ready-made piece in her world that she can only place or restyle as a
+  whole.
+- Something in her world she cannot inspect from her view (building system
+  §15).
+- A finer or coarser grid for one kind of thing in her world.
 
 ## 3. How the two fit together
 

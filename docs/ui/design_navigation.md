@@ -7,6 +7,8 @@
 > **Location:** `docs/ui/design_navigation.md`
 > **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/index.ts`
 
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the bar comes in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6).
+
 ## 0. Design Intent
 
 **The mechanism is ours, the content is hers** (building system §3). We decide
@@ -243,6 +245,8 @@ protocol changes land.
 
 ### 4.5 `me` and her body
 
+> Extended by [design_block_world.md](design_block_world.md) §4.7 and §5.5: `me` is a functional block; nothing she builds can take its tap.
+
 Tapping a rendered `me` node, in any room, opens the floating dialog. This is
 platform behavior: `me` gains no event a script can handle, and her scripts
 cannot open or block the dialog.
@@ -387,6 +391,8 @@ the platform's problem log for her (building system §12).
 
 ### 5.4 The dock
 
+> Its material, colours and icons are superseded by [design_block_world.md](design_block_world.md) §5.8 (pixel or smooth bar from the pack, half-block icons). Geometry, entries and rules stay.
+
 - A pill floating above the bottom safe area with a gap of `space.m`,
   horizontally inset `space.m` within the content column, height 64.
 - Up to 5 entries: her slots in her order, then Chat at the end. Entries
@@ -424,6 +430,8 @@ the platform's problem log for her (building system §12).
   inset is `space.l`.
 
 ### 5.6 Her body
+
+> Her figure's art is official pixel art on the 3pt block grid ([design_block_world.md](design_block_world.md) §4.7). Placement and dragging rules stay.
 
 Her figure is her body (§0). It is not part of any room's layout: its place
 is not in a component tree, changing it is not a patch, and neither the

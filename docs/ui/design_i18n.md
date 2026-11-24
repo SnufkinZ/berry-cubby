@@ -7,6 +7,8 @@
 > **Location:** `docs/ui/design_i18n.md`
 > **Code:** `app/src/i18n/**`
 
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) §4.3 (ADR-0004) moves fonts into the style pack, per script, licensed for commercial use. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6).
+
 ## 0. Design Intent
 
 The app is designed for any language and ships with two: English (primary) and
@@ -156,6 +158,8 @@ interface MoneyAmount { readonly currency: string; readonly amount: string }
 ```
 
 ### 4.4 Scripts and direction
+
+> The Font column is superseded by [design_block_world.md](design_block_world.md) §4.3: each style pack names its fonts per script. Scripts, locales and direction rules stay.
 
 | Script | Locales now | Font | Status |
 |---|---|---|---|

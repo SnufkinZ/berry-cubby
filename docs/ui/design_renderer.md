@@ -7,6 +7,8 @@
 > **Location:** `docs/ui/design_renderer.md`
 > **Code:** `app/src/protocol/index.ts`, `app/src/protocol/tree.ts`, `app/src/protocol/__tests__/**`, `app/src/render/**`, `app/src/logic/**`, `app/src/template/**`, `app/scripts/compile-rooms.mjs`, `app/src/dev/rooms/**`, `app/src/dev/RoomsDemo.tsx`, `app/src/dev/brokenRoom.ts`
 
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) replaces the component vocabulary and the 48-column canvas with functional blocks, art and the 3pt block grid, and extends protocol v0 (§4.2–§4.3) with `skin`, `art`, `value` and the `art` and `size` messages (block world §4.9). This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6).
+
 ## 0. Design Intent
 
 She describes rooms; she never ships code that touches the screen. The render
@@ -223,6 +225,8 @@ interface Problem { node?: NodeId; code: string; detail: string }
 
 ### 4.4 Vocabulary
 
+> Superseded by [design_block_world.md](design_block_world.md) §4.7 (functional blocks) and §4.4–§4.6 (art and skins).
+
 `vocabulary.ts` declares each component type: its props, each prop's kind,
 its default, and its events. Prop kinds:
 
@@ -317,6 +321,8 @@ parser.
   is handled as input then tap, and the field adopts the cleared value.
 
 ### 5.3 Layout
+
+> The **Canvas** part is superseded by [design_block_world.md](design_block_world.md) §4.1 and §4.5 (block coordinates, anchors, stacking). The content column and flow containers stay; flow spacing becomes whole blocks.
 
 **Content column.** A room is laid out in a column of width
 `min(window width, 480)`, centered. Outside the column, the room's background

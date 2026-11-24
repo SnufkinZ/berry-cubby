@@ -7,6 +7,8 @@
 > **Location:** `docs/ui/design_visual_system.md`
 > **Code:** `app/src/design/**`, `app/scripts/generate-showcase-tokens.mjs`, `design/showcase.html`
 
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) replaces tokens, themes, base components, room scopes and quotas with official blocks, style packs and art. §4.2 (text layout) carries over to text frames. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6).
+
 ## 0. Design Intent
 
 Light lavender and warm cream are the home; strawberry is the one bright
@@ -68,6 +70,8 @@ can change.
 ## 4. Interfaces and Data Shapes
 
 ### 4.1 Tokens (values of the `default` theme)
+
+> Superseded by [design_block_world.md](design_block_world.md) §4.2–§4.3 (block types, named colours, style packs).
 
 **Palette** (base tokens; components never reference these directly)
 
@@ -179,6 +183,8 @@ A pinned body displays the 16-unit `pin` icon in `ink` on a rounded
 
 ### 4.3 First components: props, defaults and token mapping
 
+> Superseded by [design_block_world.md](design_block_world.md) §4.6–§4.8 (her art as skins, functional blocks, text frames).
+
 ```ts
 type Tint = 'lavender' | 'berry' | 'leaf' | 'sky' | 'honey' | 'cream'
 type Space = 'xs' | 's' | 'm' | 'l' | 'xl' | 'xxl'
@@ -224,6 +230,8 @@ and `headline` roles carry the heading role.
 
 ### 4.4 Component motion
 
+> Superseded by [design_block_world.md](design_block_world.md) §5.4 (art frames, palette cycling, system motion).
+
 Every transition uses a `motion` duration and easing; no component sets its
 own timing.
 
@@ -241,6 +249,8 @@ This section supersedes the illustrative token names in
 [design_building_system.md](../design_building_system.md) Appendix A.
 
 ## 5. Runtime / Lifecycle Semantics
+
+> Superseded by [design_block_world.md](design_block_world.md) §4.1, §5.6 and design_building_system.md §5: one block grid and the same blocks in every room kind; packs replace themes.
 
 **What each room type exposes** (the checker validates her component trees
 against this)
@@ -270,6 +280,8 @@ decided when the component appears; a later answer never replays it.
 
 ### 6.1 Readability — hard, no exceptions
 
+> Superseded by [design_block_world.md](design_block_world.md) §4.3 and §7.1 (text pairings, contrast after compositing) and design_building_system.md §13.
+
 Enforced by the checker on every component tree she submits and by tests on
 every theme in `tokens.ts`.
 
@@ -295,6 +307,8 @@ every theme in `tokens.ts`.
    fails any of these does not ship.
 
 ### 6.2 Quotas — tiered
+
+> Superseded by design_building_system.md §13: no layout quotas; taste is taught.
 
 Quotas govern visual emphasis, never function.
 
