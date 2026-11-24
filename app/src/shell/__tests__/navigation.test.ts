@@ -140,9 +140,10 @@ describe('Chat from the dialog (§5.7)', () => {
 });
 
 describe('links (§5.1)', () => {
-  it('on cold start puts Today beneath a target that is not a base', () => {
+  it('on cold start puts Today beneath every valid target other than Today itself', () => {
     expect(coldStart(world, page('budget', 'detail', { id: '1' }))).toEqual([today, page('budget', 'detail', { id: '1' })]);
-    expect(coldStart(world, roomRoot('me'))).toEqual([roomRoot('me')]);
+    expect(coldStart(world, roomRoot('me'))).toEqual([today, roomRoot('me')]);
+    expect(coldStart(world, { kind: 'chat' })).toEqual([today, { kind: 'chat' }]);
     expect(coldStart(world, page('nope', 'x'))).toEqual([today]);
     expect(coldStart(world, null)).toEqual([today]);
   });

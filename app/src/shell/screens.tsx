@@ -2,9 +2,9 @@
  * The shell's screens (docs/ui/design_navigation.md §4.1, §5.5, §5.8): a
  * room page (root, sub-page or sheet), Chat, profile and settings.
  */
-import { router, useRoute } from 'expo-router';
+import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -54,6 +54,11 @@ export function RoomScreen() {
   const sheet = entry?.kind === 'room' && !!entry.sheet;
   const isBase = shell.onBase && shell.top?.key === route.key;
   const isTop = shell.top?.key === route.key;
+  const [headerHeight, measureHeader] = useState(0);
+  const { setHeaderHeight } = shell;
+  useLayoutEffect(() => {
+    if (isTop) setHeaderHeight(headerHeight);
+  }, [headerHeight, isTop, setHeaderHeight]);
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
   const instance = shell.instanceFor(route.key);
@@ -77,7 +82,7 @@ export function RoomScreen() {
   const header = nativeSheet
     ? undefined
     : (title: Segment[] | string | undefined) => (
-        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={isBase} reserveBack={!isBase} />
+        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={isBase} reserveBack={!isBase} onHeight={measureHeader} />
       );
 
   return (
@@ -137,6 +142,7 @@ export function ChatScreen() {
 }
 
 export function ProfileScreen() {
+  const router = useRouter();
   const t = useT();
   return (
     <ScreenFrame title={t('shell.profile_title')}>
@@ -151,6 +157,7 @@ export function ProfileScreen() {
 }
 
 export function SettingsScreen() {
+  const router = useRouter();
   const t = useT();
   return (
     <ScreenFrame title={t('shell.settings_title')}>

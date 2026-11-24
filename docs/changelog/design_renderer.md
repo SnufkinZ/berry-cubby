@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.3
+
+- Document the scroll offset exchange between a base page and the shell, including restoration after layout.
+
 ## 0.3.2
 
 - The shell mounts page instances on shared room sessions. Page views accept shell insets, headers, scroll activity and a scroll-to-top request when the selected dock entry is tapped again. Official and sample rooms use the same compiler.

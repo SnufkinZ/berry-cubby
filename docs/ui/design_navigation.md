@@ -1,11 +1,11 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.3.0
-> **Status:** In Review
+> **Version:** 0.3.1
+> **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
-> **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/index.ts`
+> **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/index.ts`
 
 ## 0. Design Intent
 
@@ -137,7 +137,8 @@ characters. They are meant for ids, never for user content, because they
 appear in web URLs and deep links. The names `roomId` and `page`, and names
 starting with `_`, are the platform's and are refused. Numbers and booleans
 keep their type through a URL: the platform's `_t` param lists them
-(`count:n,done:b`).
+(`count:n,done:b`). Within that list each key is percent-encoded, so a comma
+or colon in the key survives the round trip.
 
 ### 4.2 Shell configuration
 
@@ -293,6 +294,7 @@ interface HerBody {
   /** Her own move: she walks there. No effect, and false, while pinned. */
   move(room: string, to: BodyPlacement): boolean
   subscribe(listener: () => void): () => void
+  onEvent(listener: (event: BodyEvent) => void): () => void
 }
 
 /** What she is told, so she can react (records for her side; §5.6). */
@@ -301,13 +303,16 @@ type BodyEvent =
   | { kind: 'pinned' | 'unpinned'; room: string }
 ```
 
-- The **band** is the area a body may occupy: below the top safe area and
-  the header row, above the dock (base pages) or the bottom inset, across
-  the window's width.
+- The **band** spans the window below the top safe area and the current
+  page's measured header. Its lower edge follows the page's bottom inset,
+  which reserves space for the dock on base pages. Coordinates run from 0
+  to 1 across the travel available to the whole visible figure. Increasing
+  `x` moves her toward the reading direction's end.
 - `move` is called by her side (the companion's own decisions), never by
   room scripts, templates or patches; rooms have no access to her body.
-  Until her side is connected, nothing calls it outside tests and the
-  development gallery.
+  A move with non-finite coordinates returns false. Finite coordinates
+  outside the band are clamped. Only an accepted move starts the room's
+  ten-second cooldown.
 - The user's drag, pin and unpin come from gestures (§5.6) and are reported
   to her as `BodyEvent`s.
 
@@ -319,7 +324,8 @@ type BodyEvent =
 - **Resume** from the background keeps everything where it was (the OS keeps
   the app's state; nothing is restored by us).
 - **Deep link** (a notification, a web URL) on cold start: Today becomes the
-  base and the target is pushed above it, so back leads to Today.
+  base and the target is pushed above it, so back leads to Today. This also
+  applies to links to Chat and her room. A link to Today opens it directly.
 - **Deep link while the app is running or in the background:** the dialog
   and any sheet close, and the target is pushed on the current stack, so
   back returns to where the user was (e.g. Chat, if they left the app
@@ -327,6 +333,10 @@ type BodyEvent =
   is pushed.
 - A link to an unknown room or page opens Today (cold start) or changes
   nothing (running), and is reported.
+
+The shell applies the cold-start rule on launch. For links received while
+running, the stack model defines the rule above. Expo Router handles URL
+delivery; integration of that rule with incoming platform links is pending.
 
 ### 5.2 The stack
 
@@ -443,6 +453,9 @@ the nearest place that does not (`motion.base`).
 - Press and hold (500) without moving: a small menu with **Pin here** or
   **Unpin**.
 - Each drag, pin and unpin is reported to her (`BodyEvent`).
+- On Android the `body-gesture` module reserves the figure's touch box from
+  the system back gesture while she accepts touches. An inward drag can
+  start on her at either edge. The rest of the edge still supports Back.
 
 **She moves herself, at any time,** by `move` (§4.8): she walks to the new
 place (`motion.gentle`; with reduced motion she appears there). That
@@ -463,7 +476,10 @@ Either way she takes no touches until scrolling stops.
 **Accessibility.** Her figure is a button ("Talk to {name}"), announced as
 pinned when pinned, with actions *Move to the start edge*, *Move to the end
 edge*, *Move up*, *Move down*, and *Pin* or *Unpin*, since dragging is not
-available to everyone.
+available to everyone. With the figure focused on the web, Left and Right
+move her to the corresponding physical edge. Up and Down adjust her height.
+Shift+F10 or the context-menu key opens the pin menu. A pinned figure
+remains available for conversation and offers Unpin.
 
 Placeholder art until the art direction. Her final art needs the states
 this section uses: peeking, standing, walking, being dragged and pinned;
@@ -549,7 +565,8 @@ The peeking figure is not shown there. Its content is the chat design's.
 | Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
 
-**Automated tests** (`app/src/shell/__tests__/`):
+**Navigation acceptance cases** (model and routed tests live in
+`app/src/shell/__tests__/`):
 
 - the stack rules of §5.2 as a pure model: base replacement, push, sheet,
   go and back, Android back at Today and at another base, every refusal;

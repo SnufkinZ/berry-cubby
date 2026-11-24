@@ -14,7 +14,7 @@ app/
 |-- eslint.config.js   # eslint-config-expo (run via `npx expo lint`)
 |-- LICENSE            # MIT license shipped with the Expo template
 |-- assets/            # icons, splash, favicon
-|-- modules/           # local Expo module, shared C core and pinned QuickJS source
+|-- modules/           # local Expo modules for the QuickJS engine and the Android body gesture area
 |-- public/            # browser Worker and compiled WebAssembly
 |-- scripts/           # generate-showcase-tokens.mjs (showcase token block); compile-rooms.mjs (*.room -> generated/*.ts)
 `-- src/
@@ -67,10 +67,10 @@ npx expo install --fix      # fix incompatible package versions
 
 ## Navigation
 
-The current entry is `App.tsx`. When adding navigation, use Expo Router:
+The entry is `index.ts`. When adding navigation, use Expo Router:
 routes belong in `src/app/`, `_layout.tsx` files define navigators, and
 non-route components, hooks, and utilities stay outside `src/app/`.
-Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
+Use `useRouter()` in components so actions follow the currently mounted router.
 Docs: https://docs.expo.dev/router/introduction.md
 
 ## EAS

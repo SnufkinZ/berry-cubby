@@ -4,7 +4,7 @@
  * decides script requests, dock taps and system back with the stack rules,
  * and holds the dialog, the conversation and the problem log.
  */
-import { router, useRootNavigationState } from 'expo-router';
+import { useRootNavigationState, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BackHandler, Keyboard, Platform } from 'react-native';
 
@@ -13,7 +13,8 @@ import { platform } from '../engine/platform';
 import { useT } from '../i18n';
 import type { NavigateRequest, Problem } from '../protocol/index.ts';
 import type { RoomSession } from '../render/session';
-import { ROOM_PACKAGES, WORLD, type Text } from './config';
+import { RoomBodies } from './body';
+import { DEFAULT_BODY, ROOMS, ROOM_PACKAGES, WORLD, type Text } from './config';
 import { createConversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
 import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
@@ -30,6 +31,9 @@ export interface LoggedProblem {
 }
 
 interface ShellValue {
+  body: RoomBodies;
+  headerHeight: number;
+  setHeaderHeight(height: number): void;
   stack: StackItem[];
   top: StackItem | undefined;
   /** The dock shows: a base is the only entry. */
@@ -89,12 +93,15 @@ function readStack(state: NavState | undefined): StackItem[] {
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const t = useT();
   const navState = useRootNavigationState() as unknown as NavState | undefined;
   const stack = useMemo(() => readStack(navState), [navState]);
   const stackRef = useRef(stack);
   const topKey = stack[stack.length - 1]?.key;
 
+  const [body] = useState(() => new RoomBodies((room) => ROOMS[room]?.body ?? DEFAULT_BODY));
+  const [headerHeight, setHeaderHeight] = useState(0);
   const herName = t('companion.placeholder_name');
   const [conversation] = useState(() => createConversation(() => t('shell.placeholder_reply')));
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
@@ -140,7 +147,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         }
       });
     },
-    [dialogHistory],
+    [dialogHistory, router],
   );
 
   const apply = useCallback(
@@ -181,19 +188,21 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     });
   }, [apply, host]);
 
-  // ── launch (§5.1): Today is beneath anything that is not a base ─────────
+  // ── launch (§5.1): external targets open above Today ────────────────────
   const launched = useRef(false);
   useEffect(() => {
     if (launched.current || !stack.length) return;
     launched.current = true;
-    if (stack.length !== 1 || isBase(WORLD, stack[0].entry)) return;
+    if (stack.length !== 1) return;
+    const first = stack[0].entry;
+    if (first.kind === 'room' && first.room === WORLD.home && first.page === null) return;
     const [home, target] = coldStart(WORLD, stack[0].entry);
     // The router accepts navigation only after its first render has finished.
     setTimeout(() => {
       router.replace(hrefFor(home) as never);
       if (target) router.push(hrefFor(target) as never);
     }, 0);
-  }, [stack]);
+  }, [stack, router]);
 
   // ── Android back (§5.2): the dialog first, then the stack rules at a base ─
   useEffect(() => {
@@ -231,6 +240,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return {
       stack,
       top: stack[stack.length - 1],
+      body, headerHeight, setHeaderHeight,
       onBase: stack.length === 1 && isBase(WORLD, stack[0].entry),
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
@@ -263,7 +273,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
+  }, [stack, body, headerHeight, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
 
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

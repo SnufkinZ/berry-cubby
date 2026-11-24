@@ -221,6 +221,19 @@ including routed room interaction. In Chrome the production export loaded
 the QuickJS WebAssembly core, opened a Today task and returned to the list.
 **Next:** Choose the art direction for her room.
 
+### Companion body interaction
+**Date:** 2026-11-23
+**Author:** Codex
+**Change:** The navigation shell owns per-room body placement, pinning and the
+companion movement API. A user's drag or pin is available to the companion
+as an event.
+**Result:** Chrome checks covered dragging, pinning by keyboard, RTL touch,
+scroll pass-through and returning from Chat to Today. On the Android API 36.1
+emulator, an inward drag moved the figure, a swipe elsewhere on the edge
+went back, and Profile and Settings opened after switching to double font size.
+**Next:** Check the gestures on iOS hardware and try movement and pinning
+with a screen reader. Companion decisions about moving remain part of chat.
+
 ### Isolated engine integrated on main
 **Date:** 2026-11-23
 **Author:** Codex

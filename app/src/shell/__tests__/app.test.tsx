@@ -135,6 +135,26 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(dockShown()).toBe(false);
   });
 
+  it('moves and pins the shell body through accessibility actions across room visits', async () => {
+    await launch();
+    const figure = () => screen.getByTestId('companion-body');
+    const perform = (actionName: string) => fireEvent(figure(), 'accessibilityAction', { nativeEvent: { actionName } });
+    await perform('start');
+    await perform('down');
+    await perform('pin');
+    expect(figure()).toHaveAccessibleName('Talk to Momo, pinned');
+    expect(figure().props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['unpin']);
+    await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+    await see('Watered 0 times');
+    expect(screen.queryByTestId('companion-body')).toBeNull();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
+    await see('Morning walk');
+    expect(figure()).toHaveAccessibleName('Talk to Momo, pinned');
+    await perform('unpin');
+    await fireEvent.press(figure());
+    expect(screen.getByLabelText('Message')).toBeOnTheScreen();
+  });
+
   it('puts Today beneath a cold-start link to a sub-page', async () => {
     const r = await renderRouter(appDir, { initialUrl: '/room/today/detail?id=2' });
     await act(async () => jest.runOnlyPendingTimers()); // the cold-start redirect

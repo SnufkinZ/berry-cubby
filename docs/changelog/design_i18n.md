@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.4
+
+- Add English and Simplified Chinese labels for body movement, pinned state, the pin menu and keyboard shortcuts.
+
 ## 0.2.3
 
 - Add English and Simplified Chinese copy for the shell, its accessibility labels and the two bundled rooms. Her name is interpolated from the shell configuration with a localized placeholder.

@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.2
+> **Version:** 0.3.3
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -258,9 +258,11 @@ function RoomView(props: {
 ```
 
 The shell mounts each open page with `PageView` on its room session. It supplies
-insets and a scrolling header, receives scroll activity for the peeking figure,
-and wires a tappable `me` to the dialog. Tapping the current dock entry changes
-the page's scroll-to-top token while preserving its room connection.
+insets and a scrolling header. Scroll activity lets the shell duck or fade
+her body. A tap on `me` opens the dialog. On a dock room's base page,
+`onScrollY` reports the offset to the shell. On return, `initialScrollY`
+restores that offset once the measured content and viewport allow it.
+Tapping the selected dock entry requests a scroll to the top.
 
 ### 4.6 Bundled room source
 

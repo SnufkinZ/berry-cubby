@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.2
+
+- Add the pin icon and its visible treatment on the companion's body.
+
 ## 0.3.1
 
 - Define overlay, dock and floating-button materials and the icon set used by navigation chrome.

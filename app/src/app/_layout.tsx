@@ -11,7 +11,7 @@ import { useAppFonts } from '../design/fonts';
 import { DesignProvider } from '../design/theme';
 import { I18nProvider, useDirection } from '../i18n';
 import { Dock } from '../shell/chrome';
-import { FloatingDialog, PeekingFigure } from '../shell/her';
+import { CompanionBody, FloatingDialog } from '../shell/her';
 import { ROUTE } from '../shell/routes';
 import { ShellProvider } from '../shell/ShellProvider';
 
@@ -42,7 +42,7 @@ export default function RootLayout() {
                 />
                 <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
               </Stack>
-              <PeekingFigure />
+              <CompanionBody />
               <Dock />
               <FloatingDialog />
             </ShellRoot>

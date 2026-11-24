@@ -1,28 +1,23 @@
 /**
  * Bundled shell configuration (docs/ui/design_navigation.md §4.2): the room
- * registry, her dock slots and her figure's place in each room. Bundled until
- * the data layer stores them and she edits them through structural patches.
+ * registry, dock slots and the initial placement of her body in each room.
  */
 import type { IconName } from '../design/icons';
 import type { RoomKind } from '../protocol/index.ts';
 import { rooms as packages } from '../rooms/generated';
+import type { BodyPlacement } from './body';
 import type { World } from './navigation';
 
 /** A translation key (official rooms) or her own words. */
 export type Text = { key: string; vars?: 'herName' } | { text: string };
 
-export interface FigurePosition {
-  edge: 'start' | 'end';
-  /** 0..1 along the band between the header row and the dock. */
-  at: number;
-  pinnedBy?: 'user';
-}
+export const DEFAULT_BODY: BodyPlacement = { edge: 'end', at: 0.6 };
 
 export interface RoomEntry {
   id: string;
   kind: RoomKind;
   title?: Text;
-  figure?: FigurePosition;
+  body?: BodyPlacement;
 }
 
 export interface DockSlot {
@@ -32,12 +27,12 @@ export interface DockSlot {
   pinnedBy?: 'user';
 }
 
-export const DEFAULT_FIGURE: FigurePosition = { edge: 'end', at: 0.6 };
+
 /** Her slots at most; Chat is added after them. */
 export const MAX_DOCK_SLOTS = 4;
 
 export const ROOMS: Record<string, RoomEntry> = {
-  today: { id: 'today', kind: 'service', title: { key: 'today.title' }, figure: { edge: 'end', at: 0.55 } },
+  today: { id: 'today', kind: 'service', title: { key: 'today.title' }, body: { edge: 'end', at: 0.55 } },
   me: { id: 'me', kind: 'her', title: { key: 'shell.her_room', vars: 'herName' } },
 };
 

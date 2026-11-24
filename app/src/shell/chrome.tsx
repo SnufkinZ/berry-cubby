@@ -158,12 +158,12 @@ export function Dock() {
 }
 
 /** The header row (§5.5): part of the page's scrolling content. */
-export function HeaderRow({ title, profile, reserveBack }: { title?: string; profile: boolean; reserveBack: boolean }) {
+export function HeaderRow({ title, profile, reserveBack, onHeight }: { title?: string; profile: boolean; reserveBack: boolean; onHeight?: (height: number) => void }) {
   const shell = useShell();
   const t = useT();
   const s = useTheme().semantic;
   return (
-    <View style={{ minHeight: HEADER_ROW, flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m }}>
+    <View onLayout={onHeight && ((e) => onHeight(e.nativeEvent.layout.height))} style={{ minHeight: HEADER_ROW, flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m }}>
       {reserveBack ? <View style={{ width: 44 }} /> : null}
       <View style={{ flex: 1 }}>{title ? <Text role="title">{title}</Text> : null}</View>
       {profile ? (

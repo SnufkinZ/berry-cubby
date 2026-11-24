@@ -144,6 +144,15 @@
     "placeholder_name": "桃桃"
   },
   "shell": {
+    "body_pin": "固定在这里",
+    "body_unpin": "取消固定",
+    "body_start": "移到起始侧边缘",
+    "body_end": "移到结束侧边缘",
+    "body_up": "向上移动",
+    "body_down": "向下移动",
+    "body_pinned_label": "和{{name}}说话，已固定",
+    "body_hint": "长按可固定或取消固定。",
+    "body_keys": "用方向键移动，按 Shift+F10 打开固定菜单。",
     "dock": "房间",
     "today": "今天",
     "her_room": "{{name}}的房间",

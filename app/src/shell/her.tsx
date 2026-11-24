@@ -1,92 +1,197 @@
 /**
  * Her in the shell (docs/ui/design_navigation.md §5.6–5.7): the figure that
- * peeks in from a screen edge, the floating dialog that opens when she (or
+ * peeks from an edge or stands in a room, the dialog that opens when she (or
  * any `me` node) is tapped, and the message parts the dialog shares with
  * Chat.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated,
+  Easing,
+  Modal,
   PanResponder,
+  Platform,
   Pressable,
   Text as RNText,
   TextInput,
   View,
   useWindowDimensions,
+  type KeyDownEvent,
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Bubble, Me, Text } from '../design/components';
 import { Icon } from '../design/icons';
-import { NATIVE, usePop, useTransition } from '../design/motion';
+import { NATIVE, usePop, useReducedMotion, useTransition } from '../design/motion';
 import { useTheme, useTypography } from '../design/theme';
-import { chrome, radius, space, withAlpha } from '../design/tokens';
+import { chrome, motion, radius, shadow, space, withAlpha } from '../design/tokens';
 import { useDirection, useT } from '../i18n';
 import { columnWidth } from '../render/layout/RoomFrame';
+import { BodyGestureArea } from './BodyGestureArea';
 import { HEADER_ROW, useBottomInset } from './chrome';
-import { DEFAULT_FIGURE, ROOMS, WORLD } from './config';
+import { atPointer, bodyBox, PEEK_WIDTH, stepBody, type BodyAction, type Point } from './body';
+import { ROOMS, WORLD } from './config';
 import { useMessages, type Message } from './conversation';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
 
-const FIGURE = 96;
-/** How much of her shows: a head and a shoulder (§5.6). */
-const PEEK = 44;
-/** What remains while she ducks. */
-const SLIVER = 8;
-const TOUCH_HEIGHT = 64;
+const webTouch = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
 
-/** Whether the page on top shows her figure (§5.6). */
-export function useFigureVisible(): boolean {
+/** Hide the body on pages with their own figure or an active system overlay. */
+export function CompanionBody() {
   const shell = useShell();
   const top = shell.top?.entry;
-  if (!top || top.kind !== 'room' || top.sheet) return false;
-  if (ROOMS[top.room]?.kind === 'her') return false;
-  return !shell.dialogOpen && !shell.keyboardUp;
+  if (top?.kind !== 'room' || top.sheet || ROOMS[top.room]?.kind === 'her' || shell.dialogOpen || shell.keyboardUp) return null;
+  return <MovableBody key={shell.top?.key} room={top.room} />;
 }
 
-export function PeekingFigure() {
+function MovableBody({ room }: { room: string }) {
   const shell = useShell();
+  const body = shell.body;
+  const state = useSyncExternalStore(body.subscribe, () => body.state(room));
   const t = useT();
+  const colors = useTheme().semantic;
   const safe = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  const dir = useDirection();
-  const visible = useFigureVisible();
-  const bottomInset = useBottomInset(shell.onBase);
-  const ducked = useTransition(shell.scrolling ? 1 : 0, 'gentle', 'easeOut', true);
-  const top = shell.top?.entry;
-  if (!visible || top?.kind !== 'room') return null;
-  const pos = ROOMS[top.room]?.figure ?? DEFAULT_FIGURE;
-  const bandTop = safe.top + HEADER_ROW;
-  const bandBottom = height - bottomInset;
-  const y = bandTop + Math.max(0, Math.min(1, pos.at)) * Math.max(0, bandBottom - bandTop - FIGURE);
-  // `start`/`end` follow the reading direction.
-  const physicalEnd = (pos.edge === 'end') === (dir === 'ltr');
-  const away = PEEK - SLIVER;
+  const { width, height } = useWindowDimensions();
+  const rtl = useDirection() === 'rtl';
+  const bottom = height - useBottomInset(shell.onBase);
+  const top = safe.top + Math.max(HEADER_ROW, shell.headerHeight);
+  const band = useMemo(() => ({ width, top, bottom, rtl }), [width, top, bottom, rtl]);
+  const [drag, setDrag] = useState<Point | null>(null);
+  const [menu, setMenu] = useState(false);
+  const suppressTap = useRef(false);
+  const placement = drag ? atPointer(drag, band, false) : state.placement;
+  const box = bodyBox(placement, band);
+  const peeking = 'edge' in placement;
+  const peekLeft = peeking && (placement.edge === 'start') !== rtl;
+  const scrolling = shell.scrolling && !drag;
+  const duck = useTransition(scrolling ? 1 : 0, 'gentle', 'easeOut', true);
+  const reduced = useReducedMotion();
+  const [position] = useState(() => new Animated.ValueXY({ x: box.left, y: box.top - top }));
+  const y = box.top - top;
+  const duckOffset = peeking ? duck.interpolate({
+    inputRange: [0, 1], outputRange: [0, (peekLeft ? -1 : 1) * (PEEK_WIDTH - 8)],
+  }) : 0;
+  const opacity = peeking ? 1 : duck.interpolate({ inputRange: [0, 1], outputRange: [1, 0.3] });
+
+  useLayoutEffect(() => {
+    const toValue = { x: box.left, y };
+    if (drag || reduced) {
+      position.setValue(toValue);
+      return;
+    }
+    const walks = state.movedBy === 'her';
+    const [x1, y1, x2, y2] = walks ? motion.easeOut : motion.spring;
+    const animation = Animated.timing(position, {
+      toValue, duration: walks ? motion.gentle : motion.base,
+      easing: Easing.bezier(x1, y1, x2, y2), useNativeDriver: NATIVE,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [box.left, y, drag, state.movedBy, reduced, position]);
+
+  // PanResponder stores these callbacks. Only pointer events read or write the gesture ref.
+  // eslint-disable-next-line react-hooks/refs
+  const pan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponderCapture: () => { suppressTap.current = false; return false; },
+    onMoveShouldSetPanResponderCapture: (_, g) => Math.hypot(g.dx, g.dy) > 6 && !menu,
+    onPanResponderGrant: (e) => {
+      suppressTap.current = true;
+      if (!state.pinned) setDrag({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
+    },
+    onPanResponderMove: (e) => {
+      if (!state.pinned) setDrag({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
+    },
+    onPanResponderRelease: (e) => {
+      if (!state.pinned) body.drag(room, atPointer({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, band, true));
+      setDrag(null);
+    },
+    onPanResponderTerminate: () => setDrag(null),
+  }), [body, room, band, state.pinned, menu]);
+
+  const action = (name: string) => {
+    if (name === 'activate') shell.showDialog();
+    if (name === 'pin' || name === 'unpin') body.pin(room, name === 'pin');
+    if (name === 'start' || name === 'end' || name === 'up' || name === 'down') body.drag(room, stepBody(state.placement, name));
+  };
+  const actions: BodyAction[] = state.pinned ? ['unpin'] : ['start', 'end', 'up', 'down', 'pin'];
+  const pinAction = state.pinned ? 'unpin' : 'pin';
+  const talk = t('shell.talk_to_her', { name: shell.herName });
+  const showMenu = () => { suppressTap.current = true; setMenu(true); };
+  // Web screen readers and keyboard users can use the same operations as native custom actions.
+  const webKeys = Platform.OS === 'web' ? {
+    'aria-description': t('shell.body_keys'),
+    onKeyDown: (e: KeyDownEvent) => {
+      const { key, shiftKey } = e.nativeEvent;
+      if (key === 'ContextMenu' || (key === 'F10' && shiftKey)) {
+        e.preventDefault();
+        showMenu();
+        return;
+      }
+      const arrows: Record<string, BodyAction> = { ArrowLeft: rtl ? 'end' : 'start', ArrowRight: rtl ? 'start' : 'end', ArrowUp: 'up', ArrowDown: 'down' };
+      if (arrows[key]) {
+        e.preventDefault();
+        action(arrows[key]);
+      }
+      if (key === 'Enter' || key === ' ') suppressTap.current = false;
+    },
+  } : {};
+
   return (
-    <Animated.View
-      pointerEvents={shell.scrolling ? 'none' : 'box-none'}
-      style={{
-        position: 'absolute',
-        top: y,
-        [physicalEnd ? 'right' : 'left']: 0,
-        width: PEEK,
-        height: FIGURE,
-        overflow: 'hidden',
-        transform: [{ translateX: ducked.interpolate({ inputRange: [0, 1], outputRange: [0, physicalEnd ? away : -away] }) }],
-      }}
-    >
-      <Pressable
-        role="button"
-        aria-label={t('shell.talk_to_her', { name: shell.herName })}
-        onPress={shell.showDialog}
-        style={{ position: 'absolute', top: (FIGURE - TOUCH_HEIGHT) / 2, width: PEEK, height: TOUCH_HEIGHT }}
-      />
-      <View pointerEvents="none" style={{ position: 'absolute', top: 0, [physicalEnd ? 'left' : 'right']: 0, width: FIGURE }}>
-        <Me size="l" />
+    <>
+      <View
+        pointerEvents={scrolling ? 'none' : 'box-none'}
+        style={{ position: 'absolute', top, bottom: height - bottom, left: 0, right: 0, direction: 'ltr', overflow: 'hidden' }}
+      >
+        <Animated.View
+          {...pan.panHandlers}
+          style={{ position: 'absolute', start: 0, top: 0, width: box.width, height: box.height, overflow: 'hidden', ...webTouch,
+            transform: position.getTranslateTransform() }}
+        >
+          <Animated.View style={{ flex: 1, opacity, transform: [{ translateX: duckOffset }] }}>
+            <Pressable
+              {...webKeys}
+              testID="companion-body"
+              role="button"
+              aria-label={state.pinned ? t('shell.body_pinned_label', { name: shell.herName }) : talk}
+              accessibilityHint={t(Platform.OS === 'web' ? 'shell.body_keys' : 'shell.body_hint')}
+              accessibilityActions={actions.map((name) => ({ name, label: t(`shell.body_${name}`) }))}
+              onAccessibilityAction={(e) => action(e.nativeEvent.actionName)}
+              onPress={() => { if (!suppressTap.current) shell.showDialog(); }}
+              delayLongPress={500}
+              onLongPress={showMenu}
+              style={{ flex: 1, ...webTouch }}
+            >
+              {!scrolling && <BodyGestureArea />}
+              <View pointerEvents="none" style={{ position: 'absolute', top: 0, ...(peeking && peekLeft ? { end: 0 } : { start: 0 }) }}>
+                <Me size={peeking ? 'l' : 'm'} />
+              </View>
+              {state.pinned && <View pointerEvents="none" style={{ alignSelf: 'center', backgroundColor: colors['surface-raised'], borderRadius: radius.full, padding: space.xs }}>
+                <Icon name="pin" color={colors.ink} size={16} />
+              </View>}
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
       </View>
-    </Animated.View>
+      {menu && (
+        <Modal transparent visible onRequestClose={() => setMenu(false)} animationType="none">
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <Pressable role="button" aria-label={t('shell.dialog_close')} onPress={() => setMenu(false)} style={{ position: 'absolute', inset: 0 }} />
+            <Pressable
+              role="button"
+              onPress={() => {
+                action(pinAction);
+                setMenu(false);
+              }}
+              style={{ backgroundColor: colors['surface-raised'], borderRadius: radius.m, padding: space.m, boxShadow: shadow.m }}
+            >
+              <Text role="label">{t(`shell.body_${pinAction}`)}</Text>
+            </Pressable>
+          </View>
+        </Modal>
+      )}
+    </>
   );
 }
 

@@ -2,6 +2,11 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.1
+
+- Shipped per-room placement, drag, pin, companion moves and user events. Android reserves the figure's touch box for dragging. Web keyboard users can move the figure and open its pin menu.
+- Cold-start links to Chat and her room put Today underneath. Typed URL parameters preserve keys containing separators. Profile and Settings use the active router after Android recreates the screen on a system font-size change.
+
 ## 0.3.0
 
 - Her figure becomes her body (§4.8, §5.6): it moves live, by her own `move` or the user's drag, without arrange mode, patches or the checker; it may peek from an edge or stand anywhere in the band, may cover room content but never the dock, back button or profile button; only a user's pin holds it, set from a long-press menu; her moves are limited to one per room every 10 seconds; drags and pins are reported to her as `BodyEvent`s; accessibility actions move and pin her. Room configuration holds only her starting place (`body`).

@@ -164,11 +164,11 @@ export function openChat(stack: Entry[]): Decision {
   return ok({ type: 'push', entry: { kind: 'chat' } });
 }
 
-/** The stack to start with for a cold-start link: the target, with the home room beneath unless it is a base. */
+/** A cold-start link opens above Today, including links to another dock entry. */
 export function coldStart(world: World, target: Entry | null): Entry[] {
   const home = roomRoot(world.home);
   if (!target || !valid(world, target)) return [home];
-  return isBase(world, target) ? [target] : [home, target];
+  return sameEntry(home, target) ? [home] : [home, target];
 }
 
 /** A link while running: pushed on the current stack, unless that very page is already on top. */

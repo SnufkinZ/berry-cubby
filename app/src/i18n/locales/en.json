@@ -150,6 +150,15 @@
     "placeholder_name": "Momo"
   },
   "shell": {
+    "body_pin": "Pin here",
+    "body_unpin": "Unpin",
+    "body_start": "Move to the start edge",
+    "body_end": "Move to the end edge",
+    "body_up": "Move up",
+    "body_down": "Move down",
+    "body_pinned_label": "Talk to {{name}}, pinned",
+    "body_hint": "Press and hold to pin or unpin.",
+    "body_keys": "Use arrow keys to move. Shift+F10 opens the pin menu.",
     "dock": "Rooms",
     "today": "Today",
     "her_room": "{{name}}'s room",

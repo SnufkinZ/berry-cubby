@@ -25,7 +25,9 @@ function pageParams(raw: RawParams): Params {
   if (typeof t === 'string') {
     for (const pair of t.split(',')) {
       const [k, kind] = pair.split(':');
-      if (k && (kind === 'n' || kind === 'b')) types.set(k, kind);
+      if (k && (kind === 'n' || kind === 'b')) {
+        try { types.set(decodeURIComponent(k), kind); } catch { /* Ignore malformed URL metadata. */ }
+      }
     }
   }
   const out: Params = {};
@@ -74,8 +76,8 @@ function encode(p: Params): Record<string, string> {
   for (const [k, v] of Object.entries(p)) {
     if (k === 'roomId' || k === 'page' || k.startsWith('_')) continue;
     out[k] = String(v);
-    if (typeof v === 'number') types.push(`${k}:n`);
-    if (typeof v === 'boolean') types.push(`${k}:b`);
+    if (typeof v === 'number') types.push(`${encodeURIComponent(k)}:n`);
+    if (typeof v === 'boolean') types.push(`${encodeURIComponent(k)}:b`);
   }
   if (types.length) out._t = types.join(',');
   return out;

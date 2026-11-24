@@ -134,7 +134,7 @@ describe('routes (§4.1)', () => {
   });
 
   it('keeps numbers and booleans through the URL, and never lets a param replace the room or page', () => {
-    const entry: Entry = { kind: 'room', room: 'budget', page: 'detail', params: { id: '7', count: 3, done: false, label: 'false' } };
+    const entry: Entry = { kind: 'room', room: 'budget', page: 'detail', params: { id: '7', count: 3, done: false, label: 'false', 'a:b,c%': 4 } };
     const href = hrefFor(entry);
     expect(entryFromRoute(ROUTE.page, href.params)).toEqual(entry);
     const sneaky = hrefFor({ kind: 'room', room: 'today', page: 'detail', params: { roomId: 'me', page: 'x' } as never });
