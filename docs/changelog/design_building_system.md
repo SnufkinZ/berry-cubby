@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.9.0
+
+- The sandbox test (PRINCIPLES.md §2.2) applied to money: the platform stores amounts exactly (integer minor units plus currency) and formats them (`fmt.money`); arithmetic, comparison and rounding are her scripts' job. Removed the `Money` arithmetic API and `db.sum`; the budgeting example (Appendix D.2) totals in integer minor units.
+
 ## 0.8.0
 
 - Her figure is her body (§3, §14, §15): the one thing that moves freely, by her or the user, in use mode and without patches; only a user's pin holds it.

@@ -1,0 +1,471 @@
+# On-Device Data Layer (Records, Room State and the `db` Socket)
+
+> **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup.
+> **Version:** 0.1.1
+> **Status:** In Review
+> **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
+> **Location:** `docs/design_data_layer.md`
+
+Once implemented, this doc owns `app/src/data/**`; add it to a `> **Code:**`
+line when it exists. It changes contracts owned by the isolated engine doc
+and building system Appendix A (§3, "Upstream changes").
+
+## 0. Design Intent
+
+The user's records live on the user's phone (ADR-0003). Two promises rest on
+this layer: **what you entered is never lost or half-written**, and **a room
+sees and changes only what it is allowed to**. Both are platform mechanism; a
+room's code cannot be trusted to keep them.
+
+The layer stays small by the sandbox test (PRINCIPLES.md §2.2). It provides
+what a room's sandbox cannot: durable storage, data shared between rooms,
+permissions, and filtering where the data lives. It does not provide domain
+logic: no aggregation helpers, no money arithmetic, no scheduling algorithms.
+A room reads records and computes what it needs itself.
+
+## 1. Overview
+
+```
+ engine thread                       app JS thread (host)                    disk
+ ─────────────                       ────────────────────                    ────
+ room runtime ── turn result ──────▶ engine host ──▶ DataStore ── one ───▶ SQLite
+   writes, subscriptions,             validate        · schema       transaction  (records,
+   state checkpoint                   permissions     · permissions               room_state,
+                                      ──────────────  · queries                   change_log)
+ room runtime ◀── data turn ───────── changed query results ◀────────────────────
+```
+
+- A room **subscribes** to queries (`useQuery`, `useRecord`) and **buffers
+  writes** (`db.insert`, `db.update`, `db.remove`) during a turn. Nothing
+  touches storage inside the sandbox.
+- When the turn succeeds, the host commits the room's persisted state, its
+  writes and their change-log entries in **one SQLite transaction**, then
+  publishes the turn's render messages.
+- After a commit, the host re-runs the subscriptions the writes may affect,
+  in every open room, and delivers changed results as a **data turn**.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- **On the device:** a save is committed completely or rolled back
+  completely; a crash at any point leaves the last committed state.
+- **On a new or restored device:** data is recovered up to the last
+  successful operating-system backup, and no further (ADR-0003).
+- `useState` survives closing a room, restarting the app and replacing the
+  room's package.
+- Rooms share records of the built-in types; a write in one room shows in
+  every open room that queries it.
+- A room reads and writes only the types its manifest grants.
+- Every committed write is recorded with who made it, from which room and
+  when.
+- The store is included in the operating system's app-data backup.
+
+**Non-Goals (this version)**
+- Types she defines, and schema patches for them (building system §10, §11).
+- Her writes from conversation, proposals for changes to the user's data,
+  and writes triggered by recurring tasks or durable events (only `user`
+  turns exist; §5.8 keeps the seat).
+- Reads inside a handler (`await db.query(...)`); all reads are
+  subscriptions.
+- Aggregation, full-text search, joins.
+- Images and other files.
+- Our own encrypted backup and sync between devices (ADR-0003).
+- Undo of record changes; a user-visible trash; purging deleted records.
+- Anything stored on the server.
+
+## 3. Boundary and Ownership
+
+| Item | Owner |
+|---|---|
+| `DataStore`: open, migrate, commit a turn, run queries, change log | `app/src/data/` |
+| Built-in type schemas and field validation | `app/src/data/schema.ts` (platform-owned) |
+| Query evaluation (filters, order, limit) and subscription matching | `app/src/data/query.ts` |
+| Permission checks against a room's manifest | `app/src/data/permissions.ts` |
+| Storage engine: `expo-sqlite`, one database file | `app/src/data/sqlite.ts` |
+| Calling `DataStore` at turn commit; scheduling data turns | Engine host (`app/src/engine/host/`) |
+| The script API (`useQuery`, `useRecord`, `db`) and write buffering | Guest runtime (`app/src/engine/guest/`) |
+| A room's manifest | Its package (§4.4); bundled packages declare it in the `.room` source |
+| Formatting record values for display | Render layer and i18n, as for all values |
+
+**Upstream changes, applied when this design is approved:**
+- Isolated engine: turns carry data results and return subscriptions and
+  writes (§4.5); a committed checkpoint's state is persisted, and an actual
+  `close()` releases only memory, not the persisted state (§5.2); package
+  hash changes load the persisted state as an upgrade (§5.3).
+- Building system Appendix A: the `db` API becomes §4.2's synchronous,
+  buffered form with declarative queries; `useQuery` and `useRecord` take a
+  query description, not a callback.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 Records and built-in types
+
+```ts
+interface RecordBase {
+  readonly id: string            // unique on this device
+  readonly type: TypeName
+  readonly owner: 'user' | 'me'  // building system §10 ownership
+  readonly createdAt: string     // ISO 8601 instant
+  readonly updatedAt: string
+}
+type TypeName = 'task' | 'note' | 'goal' | 'event'
+```
+
+| Type | Fields (provisional) |
+|---|---|
+| `task` | `title: text` (required), `done: boolean`, `due?: date`, `important: boolean`, `note?: text`, `goal?: ref goal` |
+| `note` | `title?: text`, `body: text` (required) |
+| `goal` | `title: text` (required), `done: boolean`, `due?: date` |
+| `event` | `title: text` (required), `start: datetime` (required), `end?: datetime`, `allDay: boolean`, `place?: text` |
+
+Field kinds of this version: `text` (at most 10,000 characters), `number`
+(finite), `boolean`, `date` (a calendar date, `YYYY-MM-DD`), `datetime` (an
+ISO 8601 instant), `ref` (the id of a record of the named type). Optional
+fields may be absent; booleans default to `false`. System fields cannot be
+written by rooms.
+
+The built-in types are the shared contract between rooms, her and the
+conversation; that interoperability is why they are platform-owned. Their
+fields grow only by the rules of building system §10 (add, alias on rename,
+never delete or narrow).
+
+### 4.2 Script API
+
+```ts
+/** A live list of records; updates when matching records change. */
+declare function useQuery<T extends TypeName>(q: Query<T> | (() => Query<T> | null)): Readonly<Ref<Result<T> | undefined>>
+interface Result<T extends TypeName> { items: Rec<T>[]; total: number }   // total: all matching records, beyond limit
+/** One record by id; null when it does not exist or was removed. */
+declare function useRecord<T extends TypeName>(type: T, id: string | (() => string | null)): Readonly<Ref<Rec<T> | null | undefined>>
+
+interface Query<T extends TypeName> {
+  type: T
+  where?: { [F in FieldOf<T>]?: Value | { eq?: Value; ne?: Value; lt?: Value; lte?: Value; gt?: Value; gte?: Value; in?: Value[] } }
+  orderBy?: [FieldOf<T> | 'createdAt' | 'updatedAt', 'asc' | 'desc'][]
+  limit?: number                 // default and maximum: the result cap (§5.6)
+}
+
+declare const db: {
+  /** Buffered; takes effect when the turn commits. Returns the new record. */
+  insert<T extends TypeName>(type: T, fields: Fields<T>): Rec<T>
+  update<T extends TypeName>(type: T, id: string, fields: Partial<Fields<T>>): void
+  remove(type: TypeName, id: string): void
+}
+```
+
+- A query is **data**, not a function, so the host can evaluate it where the
+  records are. `where` terms are combined with AND. A function form returns a
+  new description when the state it reads changes; `null` means no query.
+- **Order is stable:** after the `orderBy` terms, ties are broken by `id`.
+  Without `orderBy`, results are ordered by `createdAt`, then `id`.
+- **More than one batch:** `items` holds at most `limit` records; `total`
+  counts every match. A room reads further by changing its query (a later
+  range in `where`, a different order, a narrower filter). A room never
+  needs every record to show a correct count: it shows `total`.
+- Results are `undefined` until the first result arrives. The first result
+  of every subscription made during load arrives before the room's first
+  snapshot (§5.3), so a room never renders a loading state on open.
+- **Writes are buffered.** Within the turn that writes, queries still show
+  the records as they were; the new results arrive in the next data turn
+  (§5.4). `insert` returns the record immediately (with its id) so the
+  script can refer to it in a later write of the same turn (a task whose
+  `goal` is a goal inserted just before) or navigate to it.
+- **Only turns that handle user input may write:** an `event` or `input`
+  message (engine §5.2). In `load`, `pages`, `resync` and `data` turns, and
+  in any reconstruction, `db.insert`, `db.update` and `db.remove` throw. So
+  recovery, replay and refresh can never write twice, and a watcher reacting
+  to new data cannot write in a loop.
+- A write that cannot be valid (unknown type, field or kind, a type the
+  manifest does not grant) throws at once in the sandbox. Writes that depend
+  on the store (an `update` of a record that no longer exists, a `ref` to a
+  missing record) are checked at commit (§5.4).
+
+### 4.3 Ids
+
+The host gives every turn an `idBase` (a device-unique prefix that never
+repeats). Ids are `idBase` plus a per-turn counter, so they are unique without
+consulting the store and are deterministic under replay (engine §5.8).
+
+### 4.4 Permission manifest
+
+```ts
+interface DataManifest { read: TypeName[]; write: TypeName[] }   // write implies read
+```
+
+`RoomPackage` gains `data?: DataManifest` (absent means no access).
+Bundled rooms declare it in their `.room` source; the compiler copies it into
+the package. Granting a manifest to an external room is the user's consent
+step (building system §10), deferred with external rooms.
+
+### 4.5 Engine turn additions
+
+```ts
+// Turn
+| { kind: 'load'; …; checkpoint?: Checkpoint; idBase: string }          // checkpoint may come from disk
+| { kind: 'message'; …; idBase: string; data?: DataResults }
+| { kind: 'data'; data: DataResults; idBase: string; now: string; budgetMs: number }
+
+type DataResults = Record<SubscriptionId, { items: Rec[]; total: number } | Rec | null>   // full results of new or changed subscriptions
+
+// Successful TurnResult gains
+  subscriptions?: { id: SubscriptionId; query: Query | { type: TypeName; id: string } }[]   // full list, when it changed
+  writes: Write[]
+type Write =
+  | { op: 'insert'; type: TypeName; id: string; fields: Json }
+  | { op: 'update'; type: TypeName; id: string; fields: Json }
+  | { op: 'remove'; type: TypeName; id: string }
+```
+
+A `data` turn runs like a message turn (engine §5.2): watchers, render,
+diff, one patch, all or nothing. Writes and subscriptions count toward the
+turn's effects budget (engine §5.5).
+
+### 4.6 Problems
+
+| Code | When |
+|---|---|
+| `data_denied` | A subscription or write names a type the manifest does not grant |
+| `data_rejected` | A write failed validation at commit (missing record, broken `ref`, field rules) |
+| `data_limit` | A query, a turn's writes or the persisted state exceeded a limit (§5.6) |
+| `data_unavailable` | The store could not be opened, migrated or written |
+
+## 5. Runtime / Lifecycle Semantics
+
+### 5.1 Storage
+
+- One SQLite database file on the device, through `expo-sqlite`, in its
+  default database directory, with WAL journaling. The host uses the
+  synchronous API on the app's JavaScript thread; every transaction is short
+  (one turn's writes).
+- Tables: `records` (one row per record: id, type, owner, times, fields as
+  JSON, `deletedAt`), `room_state` (per room), `change_log` (append-only),
+  and the migration version (`PRAGMA user_version`).
+- Removing a record sets `deletedAt`; removed records are invisible to
+  queries and `useRecord`. Nothing is physically deleted in this version.
+- On the web, `expo-sqlite`'s WebAssembly build is used. It requires the
+  cross-origin isolation headers of its documentation and is a development
+  target, like the web engine.
+
+### 5.2 Persisted room state
+
+- A room's committed checkpoint (engine §5.4) is persisted: its `useState`
+  values, date paths and random-generator position, keyed by room id, with
+  the package hash it was written under. Input acknowledgements and pages
+  are not persisted; they belong to the session.
+- It is written in the same transaction as the turn's writes (§5.4), only
+  when it changed.
+- Opening a room loads its persisted checkpoint if one exists. An actual
+  `close()` releases the connection's memory; the persisted state stays.
+- `useState` is for a room's own small state (a timer's end time, the
+  selected tab, a flashcard position). The user's records belong in `db`;
+  the checker warns when `useState` holds record-like collections. The
+  persisted state has its own size cap (§5.6).
+
+### 5.3 Opening
+
+1. Load the persisted checkpoint (if any) and run the engine's `load` turn
+   with it. If the stored package hash differs from the room's current
+   package, this is an **upgrade load**: names the new `setup` no longer
+   declares are kept in the stored state untouched, and the engine's
+   "reconstruction must not change state" check does not apply.
+2. The load result lists the room's subscriptions. The host checks them
+   against the manifest and runs them.
+3. The first `pages` turn carries their results, so the first snapshot is
+   rendered from real data.
+4. If an upgrade load fails, the room is suspended (engine §5.4) and the
+   stored state is left exactly as it was.
+
+### 5.4 Committing a turn
+
+For a successful turn of the live generation, in order:
+
+1. **Check subscriptions:** every new or changed subscription names a type
+   the manifest grants.
+2. **Commit** one SQLite transaction. Take the writes **in the order the
+   script made them**; validate each against the store as already changed
+   by the earlier writes of this batch, then apply it and append its
+   change-log entry. A write is valid when the manifest grants its type, its
+   fields match the schema, an `update` or `remove` targets an existing, not
+   removed record of that type, and a `ref` points to an existing record of
+   the named type. The host sets `owner` from the turn's trigger (§5.8) and
+   `updatedAt`. Finally upsert the room's persisted state if it changed. If
+   any step fails, the whole transaction rolls back.
+3. **Publish** the turn's render messages and `navigate` requests (engine
+   §5.2), then adopt its checkpoint. "Nothing is shown before it is on disk"
+   applies to what the room publishes; text the user is typing still appears
+   at once, as the renderer's input contract already requires.
+4. **Refresh:** run every new or changed subscription of the committing
+   room, and, if the turn wrote, every open subscription whose type had a
+   write, in every open room including the writer. Schedule a data turn for
+   each room with new or changed results. A result is delivered only to the
+   subscription that still asks for it: if a room changed a query again
+   before the result arrived, the stale result is dropped and the newer
+   query is run. Data turns queue like any other turn (engine §5.1).
+
+If a write is invalid, the turn is a failed turn: nothing from it is
+committed or published, `data_rejected` is reported, and the engine's
+rebuild path applies (engine §5.4). If the transaction itself fails (disk
+full, I/O error), report `data_unavailable`, publish nothing, and suspend the
+room; the store and every other room's committed state are unchanged.
+
+Because the commit happens before publication, the screen never shows a
+change that is not on disk. If the app is killed between commit and
+publication, the next launch shows the committed state.
+
+### 5.5 Change log
+
+Each committed write appends: sequence number, time, actor (`user` in this
+version), room id and package hash, operation, type, record id, and the
+fields it set (all fields for an insert, only the changed fields' new values
+for an update, none for a remove). The log is not a source of truth: the
+`records` table is. It feeds the decorating diary's data entries and lets
+her see what changed; undo, backup and sync will extend it (ADR-0003). It is
+bounded by size (§5.6): when over its cap, the oldest entries are removed in
+the same transaction.
+
+### 5.6 Limits
+
+Provisional, in the platform's limits configuration with the engine's:
+
+| Limit | Value | On breach |
+|---|---|---|
+| Records per query result (`limit`) | 500 | A larger `limit` makes the turn fail, `data_limit`; more matches are counted in `total`, not an error |
+| Subscriptions per room | 32 | Turn fails, `data_limit` |
+| Writes per turn | 100 | Turn fails, `data_limit` |
+| Persisted room state (encoded JSON) | 64 KiB | Turn fails, `data_limit` |
+| Data turns in a row without a user turn, per room | 8 | `data_limit` reported; further refreshes wait for the next user turn |
+| Change log | 4 MiB | Oldest entries removed (§5.5) |
+| `text` field length | 10,000 characters | Write throws in the sandbox |
+
+Results delivered to a room also count against its memory cap.
+
+### 5.7 Migrations and backup
+
+- The store's own tables and the built-in types' fields change only through
+  numbered, forward-only migrations that add, never remove or narrow.
+  A migration runs in one transaction at open; failure reports
+  `data_unavailable` and leaves the file untouched.
+- The database lives in the app's default data directory, which both
+  platforms include in their app-data backup. The first version relies on
+  that (ADR-0003). Android's cloud backup quota is 25 MB per app; above it,
+  new cloud backups stop. The store stays well below it (the change log is
+  capped), and files (deferred) will live outside it.
+
+### 5.8 On whose behalf
+
+Every turn carries its trigger (engine §5.9). In this version all room turns
+are `user` turns: their writes are on the user's behalf, `owner` is `user`
+for inserted records, and the change log's actor is `user`. Her writes and
+room-triggered writes (recurring tasks, durable events) will use the same
+commit path with a different actor and the rules of building system §10;
+the store already records the actor for every change.
+
+### 5.9 Determinism
+
+Data results are turn inputs. Full replay (engine §5.8) records each turn's
+`data` and `idBase` with its messages, and reproduces the same writes and
+render output.
+
+### 5.10 The sandbox test, applied
+
+| Capability | Why the platform provides it |
+|---|---|
+| Durable storage, transactions | The sandbox has no storage and is discarded on failure |
+| Shared records between rooms | A room's runtime cannot reach another room |
+| Permissions, ownership, change log | Promises a room's code cannot be trusted to keep |
+| `where`, `orderBy`, `limit`, `total` | The records are outside the sandbox and do not fit inside it; filtering and counting must happen where they are |
+| Built-in types | The shared contract between rooms, her and conversation |
+| Not provided: sums, averages, grouping, money arithmetic, domain types | A room computes these from its results. Aggregation over more records than fit in the sandbox would pass the test; it is judged again when her own types arrive |
+
+## 6. Invariants
+
+1. A room's persisted state, its record writes and their change-log entries
+   from one turn are committed in one transaction, or not at all.
+2. Nothing from a turn reaches the screen before its commit succeeds.
+3. A room reads and writes only the types its manifest grants; the host
+   checks every subscription and write.
+4. Rooms never touch storage; they only subscribe and buffer writes.
+   Only turns handling user input may write; a turn's writes are validated
+   and applied in script order within one transaction.
+5. A new or changed subscription receives its results without waiting for
+   a write; a result reaches only the subscription that still asks for it.
+6. Every committed write has a change-log entry with its actor and room.
+7. No record is physically deleted; removal sets `deletedAt`.
+8. Migrations only add; a failed migration leaves the file unchanged.
+9. Persisted room state survives closing, restarting and package upgrades;
+   a failed upgrade load leaves it untouched.
+10. System fields (`id`, `type`, `owner`, times) are set only by the host.
+11. The data layer provides no domain logic (§5.10).
+
+## 7. Failure Modes and Validation
+
+| Failure | Result |
+|---|---|
+| Write to an ungranted type, unknown field, wrong kind | Throws in the sandbox; the turn fails as an `engine_error` with that detail |
+| `update`/`remove` of a missing record, broken `ref` | `data_rejected`; turn failed; room rebuilt from its last commit |
+| Query or write over a limit | `data_limit`; turn failed |
+| `db` write outside a user-input turn | Throws in the sandbox; the turn fails as an `engine_error` |
+| Disk full or I/O error during commit | `data_unavailable`; nothing published; room suspended |
+| Store cannot open or migrate | `data_unavailable`; rooms needing data show the placeholder; the file is not modified |
+| App killed during a commit | SQLite rolls the transaction back; the next launch shows the previous commit |
+| App killed after commit, before publication | The next launch shows the committed state |
+| Upgrade load fails | Room suspended; persisted state untouched |
+
+**Automated tests** (Node and the WebAssembly engine, with SQLite in memory
+or a temporary file):
+- a turn's state and writes commit together; a failing write leaves both
+  the store and the persisted state as they were;
+- inserting a goal and then a task whose `goal` refers to it, in one turn,
+  commits both; if the second write is invalid, neither is stored;
+- changing a query from task A to task B with no write delivers B's record
+  in the next data turn; a result for A arriving after the change is
+  dropped;
+- a forced rebuild (engine §5.4) of a room that wrote earlier leaves the
+  record count and the change log unchanged; `db` writes in `load`,
+  `pages`, `resync` and `data` turns throw;
+- a watcher that changes its query on every data turn stops at the data-turn
+  limit with `data_limit`;
+- a write in one room updates a second open room's query through a data
+  turn, and the writer's own query updates in its next data turn;
+- `where`/`orderBy`/`limit` match a reference evaluation on generated data;
+  removed records never appear;
+- manifest checks reject ungranted subscriptions and writes;
+- persisted state is restored after close and reopen, and after a simulated
+  restart; an upgrade load keeps undeclared names; a failing upgrade load
+  leaves the stored row unchanged;
+- each limit fails its turn with `data_limit`; the change log stays under
+  its cap and the records are unaffected by trimming;
+- ids are unique across turns and rooms and identical under replay;
+- migrations from every earlier version produce the same schema as a fresh
+  store.
+
+**Acceptance on Android and web:** Today keeps its tasks as `task` records:
+add, complete and reopen survive killing and relaunching the app; "Save"
+inserts the task and clears the draft in one commit before the sheet closes;
+a second development room listing open tasks updates when Today changes one;
+the flashcard room resumes at its card after a restart. With 501 tasks,
+Today opens, its open-task count shows the true total, and earlier tasks
+remain reachable through its queries.
+
+**Backup and restore on Android:** add records, run a backup and a restore
+with the platform's backup tool on an emulator, and confirm the records and
+room state return as of that backup.
+
+## 8. Deferred Scope
+
+- Types she defines and their schema patches; field kinds `money`, `choice`,
+  `duration`, `image`.
+- Her writes and proposals; room-triggered writes (recurring tasks, durable
+  events).
+- Reads inside handlers; aggregation and search, if the sandbox test ever
+  justifies them.
+- Undo, a user-visible trash and purge policy for removed records.
+- Our end-to-end encrypted backup and multi-device sync, built on the change
+  log.
+- Exporting the user's data.
+- What she may read from the device for conversation, and how it leaves the
+  device (chat and memory design).
+
+## 9. Changelog
+
+Full history: [On-Device Data Layer Changelog](changelog/design_data_layer.md).

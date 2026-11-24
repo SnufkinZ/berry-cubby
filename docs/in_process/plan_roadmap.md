@@ -83,7 +83,10 @@ blueprint sharing; capability DLC.
 
 1. Product MVP: choose the art direction for her room from mockups, then
    design the assets and the image, shape and sticker components it needs.
-2. Define the platform Money type (building system Appendix A) for formatting.
+2. Persisted state and the data layer (`useState` that survives closing and
+   restarts, `db`, transactions, permission manifests): decide local-first
+   or cloud-first, then the design doc. A money display segment is added
+   only when the first room shows an amount; arithmetic on amounts is hers.
 3. Technical prototype, in parallel: measure the engine on a low-end Android
    phone, then set the resource limits from those data. Build and validate
    the iOS adapter on an Apple toolchain. Keep external scripts gated.
@@ -244,3 +247,27 @@ resource faults, neighbor isolation and recovery. The iOS adapter is present;
 its native build and acceptance run are pending.
 **Next:** Measure deadline overrun, neighbor wait, frame timing and process
 memory on a low-end Android phone before finalizing the resource limits.
+
+### The sandbox test made a principle
+**Date:** 2026-11-23
+**Author:** Claude
+**Change:** The author rejected a platform Money type with arithmetic: her
+sandbox can already compute amounts exactly. PRINCIPLES.md §2.2 now states
+that the platform builds only what her sandbox cannot do, and the root
+`CLAUDE.md` applies it to every proposal and to items already in the docs.
+Building system 0.9.0 keeps money storage and display on the platform and
+moves arithmetic to her scripts.
+**Result:** The Money type is off the near-term plan.
+**Next:** Persisted state and the data layer, starting with the
+local-first or cloud-first decision.
+
+### Storage location and data layer draft
+**Date:** 2026-11-23
+**Author:** Claude
+**Change:** The author decided that storage follows ownership (ADR-0003):
+the user's data on the device, her mind on the server, the chat log on both.
+The on-device data layer was drafted (`design_data_layer.md` 0.1.0, in
+review) with built-in types only, persisted `useState` for small room state,
+and OS backup for the first version.
+**Result:** Server-side storage waits for the chat and memory design.
+**Next:** Review the data layer draft.

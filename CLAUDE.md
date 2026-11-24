@@ -47,7 +47,10 @@ refer to her by name, in code she is `me`.
    L2/L3 docs; give its commit a `docs-sync: not-needed` trailer instead. The gate
    (`python scripts/check_docs_sync.py`) enforces the rest.
 6. **Evaluate every design proposal against `docs/PRINCIPLES.md`.** If a
-   proposal violates a principle, redesign before implementing.
+   proposal violates a principle, redesign before implementing. Before the
+   platform builds anything for her, apply the sandbox test (§2.2): if her
+   sandbox can already do it, it is hers. This holds for items already in
+   the docs too.
 7. **Commit messages follow Conventional Commits:** `<type>(<optional scope>): <summary>`,
    type one of `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`,
    `ci`, `style`, `perf`. Summary in English, imperative, no trailing period.

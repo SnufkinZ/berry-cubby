@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, components, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.8.0
+> **Version:** 0.9.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy)
 > **Location:** `docs/design_building_system.md`
@@ -21,7 +21,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 
 1. **Redstone-level creativity:** like Minecraft's redstone and command blocks, she can combine general-purpose blocks into complex works, including state machines, automation and mini-games, instead of just picking from a designer's handful of components.
 2. **The universal app:** she can build personal mini-apps such as a budget book, flashcards, habit tracking, timetables and a reading log, replacing most small apps. These apps all live in her home; their data can flow between them within granted permissions, and they are customized for you.
-3. **Reliable:** she may be silly, but the system holds the floor: pages don't break, user data isn't lost, critical calculations such as money are executed exactly by the platform, and unauthorized operations cannot run. The business logic she writes can't be proven fully correct, so three layers of assurance (§12) catch as many errors as possible and allow recovery when they slip through.
+3. **Reliable:** she may be silly, but the system holds the floor: pages don't break, user data isn't lost or altered (an amount is stored exactly as written), and unauthorized operations cannot run. The business logic she writes can't be proven fully correct, so three layers of assurance (§12) catch as many errors as possible and allow recovery when they slip through.
 4. **Good-looking:** however she builds, the aesthetic floor holds.
 5. **Good feel:** the real product is built with React Native, so interaction feels close to a native app.
 
@@ -38,7 +38,7 @@ live in [design_visual_system.md](ui/design_visual_system.md).
 | **The component tree is the original** | Templates are parsed into a JSON component tree for storage. The tree is the only original; the template is just a text view for her to read and write, and the two convert losslessly. |
 | **Programs compute, she doesn't** | Arithmetic, statistics and decisions are executed exactly by scripts. She writes the code; she doesn't do mental math. |
 | **Three layers of assurance** | Pre-release checks (the checker + her self-check), runtime limits, and recovery after failure. The more important something is, the more checking it gets. |
-| **The platform provides the floors** | Exact money arithmetic, data ownership and permissions, transactions and deduplication, important reminders: the platform implements these; her code only combines them. |
+| **The platform provides the floors** | Data ownership and permissions, transactions and deduplication, important reminders, formatting values for the user's language and region: the platform implements these; her code only combines them. The platform builds only what her sandbox cannot do (PRINCIPLES.md §2.2); domain logic, including arithmetic on amounts, is hers. |
 | **The system decides on whose behalf** | That she wrote the code doesn't mean every operation is on her behalf. An operation triggered by the user tapping a button is on the user's behalf; one she initiates is on hers. The host system decides this; a script cannot claim it. |
 | **Data is never destroyed** | Data structures can evolve, but old data is never deleted or corrupted. |
 | **Versions are traceable; undo has boundaries** | Every change has a version record, forming a "decorating diary". Layout and code can be undone, but undoing a layout never deletes data the user entered (§11). |
@@ -356,7 +356,7 @@ The minimum touch size of controls is set by the design rules (e.g. at least 44p
 | API | What it does | Examples |
 |---|---|---|
 | **State** | Declare state that gets saved, computed values, watch for changes | `useState`, `computed`, `watch` |
-| **Data** `db` | Query, add, update and delete records it has permission for; exact aggregation (money uses the platform's money type, not ordinary decimals) | `db.query('expense').where(...)`, `db.sum('expense', 'amount', ...)` |
+| **Data** `db` | Query, add, update and delete records it has permission for | `db.query('expense').where(...)`, `db.insert('expense', {...})` |
 | **Her** `me` | Say preset lines, make expressions; improvise (calls the LLM, counts toward quota) | `me.say('...')`, `me.think(...)` |
 | **Intelligence** `ai` | Have the LLM process some content and return a structured result: understand, classify, extract, summarize (counts toward quota) | `ai.extract(text, schema)` |
 | **Time** `time` | Current time, date arithmetic, timers, recurring schedules | `time.today()`, `time.every('day 00:00', fn)` |
@@ -542,7 +542,7 @@ She can define new data types. Field types include:
 |---|---|
 | Text | Notes, book titles |
 | Number | Page count, times |
-| Money | 32.50. The platform's exact money type, stored internally as an integer in minor units (cents); addition, subtraction and totals are exact with no decimal error |
+| Money | 32.50. Stored exactly as an integer in minor units (cents) plus its currency; the platform stores and displays it, and her scripts do the arithmetic |
 | Date / time / duration | Nov 21, 8:00, 25 minutes |
 | Boolean | Done |
 | Single / multiple choice | Category: food, transport, entertainment |
@@ -588,7 +588,7 @@ Every room has a **permission manifest** listing the data types it can read and 
 
 Scripts get data through `db.query()`, which supports filtering, sorting, grouping, aggregation (sum, count, average, max, min) and time ranges.
 
-Totals involving money should use platform aggregation methods such as `db.sum()`, computed by the platform with the exact money type, rather than accumulating ordinary decimals in the script.
+Arithmetic on amounts is hers: scripts add, compare and round amounts in integer minor units (or `BigInt`), never in ordinary decimals. The checker flags decimal arithmetic on money fields.
 
 ### Schema evolution: data is never destroyed
 
@@ -653,10 +653,10 @@ Static checks and a finite set of tests **cannot prove that arbitrary code she w
 | Layer | What it does | Who is responsible |
 |---|---|---|
 | **Pre-release checks** | Parsing, static checks, type checks, trial runs; her self-check | The checker + her |
-| **Runtime limits** | Sandbox, permission manifest, resource limits, transactions and deduplication, exact money | The platform |
+| **Runtime limits** | Sandbox, permission manifest, resource limits, transactions and deduplication | The platform |
 | **Recovery after failure** | Version rollback, compensating operations, errors reported to her, her fix | The platform + her |
 
-**The floors that truly must not fail are provided by the platform:** money arithmetic, data ownership and permissions, transactions and deduplication, on-time firing of important reminders. Her code only combines them.
+**The floors that truly must not fail are provided by the platform:** data ownership and permissions, transactions and deduplication, on-time firing of important reminders. Her code only combines them.
 
 ### Her self-check: the more important, the more careful
 
@@ -687,7 +687,7 @@ Examples you confirm **become test cases directly**. That way the tests rest on 
 - **Every round re-reads your request:** go back to your words and the confirmed examples, not just her own code.
 - **Tests first, code second:** tests come from the request and the examples, not from the code.
 - **Reread in a different role:** as a "reviewer", ignoring her earlier reasoning, reread the code against the request. This raises the chance of catching errors, but the same model in a different role may share the same misunderstanding, so **it is not an independent guarantee**.
-- **Verify by another method:** e.g. recompute the monthly total with the platform's `db.sum()` and compare with what the page shows.
+- **Verify by another method:** e.g. recompute the monthly total with a separate query and compare with what the page shows.
 - **Think of tricky cases:** empty data, zero amounts, month boundaries, double taps, two identical expenses on the same day.
 
 **4. This is part of her personality too**
@@ -1050,18 +1050,14 @@ interface ButtonProps { tone?: 'primary' | 'soft' | 'ghost'; disabled?: boolean 
 /** Herself. At most once per page in service spaces */
 interface MeProps { pose?: Pose; mood?: Mood; place?: Corner }
 
-// ── Exact money ──
-/** The platform's money type: stored as an integer in minor units, exact arithmetic. Never use plain numbers for money */
-interface Money {
-  readonly currency: string             // ISO 4217 code, e.g. 'USD', 'CNY'; arithmetic requires the same currency
-  plus(m: Money): Money
-  minus(m: Money): Money
-  times(factor: number): Money          // rounded to the minor unit by the defined rounding rule
-  greaterThan(m: Money): boolean
-  isPositive(): boolean
-  format(): string                      // in the user's formatting context, e.g. "$86.00" or "¥86.00"
+// ── Money amounts ──
+/** A stored amount: an exact integer in minor units plus its currency, e.g. { minor: 8600, currency: 'CNY' } is 86.00.
+ *  Arithmetic and rounding are the script's job (integers or BigInt, never decimals); the platform stores it exactly and formats it */
+interface Money { readonly minor: number; readonly currency: string }   // currency: ISO 4217 code, e.g. 'USD', 'CNY'
+declare const fmt: {
+  /** A display segment (renderer §4.2) the platform formats in the user's language and region, e.g. "¥86.00" or "$86.00" */
+  money(m: Money): Segment
 }
-declare function money(value: string, currency?: string): Money   // money('32.50'); currency defaults to the user's chosen currency
 
 // ── Capability APIs (sockets) ──
 declare const db: {
@@ -1071,8 +1067,6 @@ declare const db: {
   update<T extends TypeName>(type: T, value: Record<T>): Promise<void>
   /** Count the records matching a condition */
   count<T extends TypeName>(type: T, where?: (r: Record<T>) => boolean): Promise<number>
-  /** Exact aggregation. Money fields return Money */
-  sum<T extends TypeName>(type: T, field: keyof Record<T>, where?: (r: Record<T>) => boolean): Promise<Money | number>
 }
 
 declare const events: {
@@ -1330,9 +1324,9 @@ The vocabulary cards are your data. When you tap "Got it", `answer()` changes th
   <stack gap="m" padding="m">
     <card color="leaf" padding="m">
       <text role="caption">Spent this month</text>
-      <text role="display">{{ monthTotal.format() }}</text>
-      <progress :value="guitar.saved" :max="guitar.target" />
-      <text role="caption">Guitar fund: {{ guitar.target.minus(guitar.saved).format() }} to go</text>
+      <text role="display">{{ fmt.money(monthTotal) }}</text>
+      <progress :value="guitar.saved.minor" :max="guitar.target.minor" />
+      <text role="caption">Guitar fund: {{ fmt.money(toGo) }} to go</text>
     </card>
 
     <row gap="s">
@@ -1346,7 +1340,7 @@ The vocabulary cards are your data. When you tap "Got it", `answer()` changes th
         <icon :name="categoryIcon(e.category)" />
         <text>{{ e.note || e.category }}</text>
         <text role="caption">{{ e.date.format('M/D') }}</text>
-        <text>{{ e.amount.format() }}</text>
+        <text>{{ fmt.money(e.amount) }}</text>
       </row>
     </list>
   </stack>
@@ -1361,10 +1355,14 @@ const draft = ref('')
 const hint = ref('')
 const thisMonth = useQuery(() =>
   db.query('expense').where(e => e.date.inMonth(time.today())).sortBy('date', 'desc'))
-// Money totals are left to the platform: computed with the exact money type, never by summing ordinary decimals in the script
-const monthTotal = useValue(() =>
-  db.sum('expense', 'amount', e => e.date.inMonth(time.today())))
+// Amounts are added in integer minor units, never as ordinary decimals
+const sumMinor = list => list.reduce((total, e) => total + e.amount.minor, 0)
+const monthTotal = computed(() => ({ minor: sumMinor(thisMonth.value), currency: guitar.value.target.currency }))
 const guitar = useRecord('goal', 'guitar')
+const toGo = computed(() => ({
+  minor: Math.max(0, guitar.value.target.minor - guitar.value.saved.minor),
+  currency: guitar.value.target.currency,
+}))
 
 async function record() {
   // The fuzzy part goes to the intelligent node: understand the sentence
@@ -1382,7 +1380,7 @@ async function record() {
   // The exact part goes to the program: storage and arithmetic
   await db.insert('expense', { ...parsed, date: time.today() })
   draft.value = ''
-  hint.value = `Got it: ${parsed.category} ${parsed.amount.format()}`
+  hint.value = t('budget.recorded', { category: parsed.category, amount: fmt.money(parsed.amount) })
 }
 
 // Sunday evenings: if food spending this week is 30% above last week, ask her to say something (counts toward quota)
@@ -1390,14 +1388,15 @@ async function record() {
 time.every('sun 21:00', async () => {
   const week = await foodSpent(0)
   const last = await foodSpent(-1)
-  if (last.isPositive() && week.greaterThan(last.times(1.3))) {
+  if (last > 0 && week * 10 > last * 13) {   // integer comparison: more than 30% above
     me.think('Food spending this week is noticeably higher than last week; remind them gently', { week, last })
   }
 }, { catchUp: 'latest' })
 
 function foodSpent(weekOffset) {
   const range = time.week(weekOffset)
-  return db.sum('expense', 'amount', e => e.category === 'food' && e.date.in(range))
+  const spent = await db.query('expense').where(e => e.category === 'food' && e.date.in(range)).all()
+  return sumMinor(spent)
 }
 
 function categoryIcon(c) {
@@ -1410,11 +1409,11 @@ function categoryIcon(c) {
 
 ```js
 test('one-sentence budgeting: hotpot 86', async () => {
-  ai.mock({ amount: 86, category: 'food', note: 'hotpot' })
+  ai.mock({ amount: { minor: 8600, currency: 'CNY' }, category: 'food', note: 'hotpot' })
   await room.enter()
   await room.type('input', 'hotpot at lunch 86')
   await room.click('Add expense')
-  expect(room.read('monthTotal')).toEqual(money('86.00'))
+  expect(room.read('monthTotal')).toEqual({ minor: 8600, currency: 'CNY' })
   expect(await db.query('expense').count()).toBe(1)
 })
 
@@ -1428,7 +1427,7 @@ test('no amount: show a hint and record nothing', async () => {
 })
 ```
 
-Budgeting involves money and user data, so by platform rule it is at least "High" importance. Beyond these two tests she also self-checks over several rounds (§12): rereading the code as a reviewer against "I want to track spending and see how far the guitar is"; verifying the page's total with `db.sum()`; and adding tricky cases such as a zero amount, a month boundary, and tapping "Add expense" twice in a row.
+Budgeting involves money and user data, so by platform rule it is at least "High" importance. Beyond these two tests she also self-checks over several rounds (§12): rereading the code as a reviewer against "I want to track spending and see how far the guitar is"; recomputing the page's total with a separate query; and adding tricky cases such as a zero amount, a month boundary, and tapping "Add expense" twice in a row.
 
 #### Maintenance
 

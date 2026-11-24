@@ -1,0 +1,11 @@
+# On-Device Data Layer Changelog
+
+Source: [design_data_layer.md](../design_data_layer.md)
+
+## 0.1.1
+
+- Revised after review: only turns handling user input may write, so recovery, replay and refresh never write twice; a turn's writes are validated and applied in script order in one transaction, so later writes can refer to earlier ones; new or changed subscriptions are run without waiting for a write, and stale results are dropped; query results carry `total` with a stable order, and more matches than `limit` are not an error; a limit on data turns in a row; the change log stores only changed fields and is capped; "never lost" split into the on-device and restore promises; acceptance adds 501 tasks, a forced rebuild and an Android backup restore.
+
+## 0.1.0
+
+- First draft for review: one SQLite store on the device for the user's data (ADR-0003); built-in types only (task, note, goal, event); persisted `useState` with its own size cap; declarative subscriptions and buffered writes, so rooms never touch storage; one transaction per turn for room state, writes and change log, committed before anything is shown; manifests checked on every subscription and write; soft removal; additive migrations; OS backup; the sandbox test applied to every capability.
