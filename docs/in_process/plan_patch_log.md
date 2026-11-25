@@ -1,27 +1,31 @@
-# Patch Log: Storing and Undoing Changes to the Home
+# Room History: Versions, Undo and Saved Layouts
 
 **Type:** New Feat
 **Status:** Discussion note
 **Priority:** High
 **Date:** 2026-11-24
 **Owner:** fullstack
-**Related work:** `docs/ui/design_block_world.md` §4.10, `docs/design_building_system.md` §11, §14, §15, Appendix C, `docs/design_data_layer.md`, `docs/decisions/ADR-0003-storage-follows-ownership.md`, `docs/PRINCIPLES.md` §2.2, §2.5, `docs/in_process/plan_block_world.md`
+**Related work:** `docs/decisions/ADR-0006-room-history-snapshots.md`, `docs/design_patch_log.md`, `docs/ui/design_block_world.md` §4.10, `docs/design_building_system.md` §11, §14, §15, Appendix C, `docs/design_data_layer.md`, `docs/design_isolated_engine.md` §4.1, §5.4, `docs/decisions/ADR-0003-storage-follows-ownership.md`, `docs/PRINCIPLES.md` §2.2, §2.5, `docs/in_process/plan_block_world.md`
+
+The file keeps its original name, `plan_patch_log.md`, because other docs
+link to it. Since 2026-11-25 it plans the room history (Part I, "Revised
+direction").
 ---
 ## Part I — Requester Intent and Use Cases
 
-Source: the author, in conversation on 2026-11-24, after the block world work
-was split (plan_block_world, Track "Design approved; work split").
+Source: the author, in conversation on 2026-11-24 and 2026-11-25, after the
+block world work was split (plan_block_world, Track "Design approved; work
+split").
 
-**The split.** The block world agent owns a pure function: a bundled room tree
-plus an ordered list of structural patches gives the room the user sees. It
-computes and stores nothing. This plan owns everything else about those
-patches: where they are stored, their order, the record of who changed what,
-and how undo finds what to remove. The shared contract is the structural patch
-format (building system §11, Appendix C) and block world §4.10. The block world
-agent asked that the patch format change only after checking with them, and
-that this work take into account PRINCIPLES §2.5 and three questions: how long
-history is kept, whether she can see what the user deleted, and where her
-memory is stored.
+**The split.** The block world agent owns a pure function: a room tree plus
+structural patches gives the room the user sees. It computes and stores
+nothing. This plan owns everything else about changes to a room: where they
+are stored, their order, the record of who changed what, and undo. The shared
+contract is the structural patch format (building system §11, Appendix C) and
+block world §4.10. The block world agent asked that the patch format change
+only after checking with them, and that this work take into account
+PRINCIPLES §2.5 and three questions: how long history is kept, whether she can
+see what the user deleted, and where her memory is stored.
 
 **Scope: one layer of data only.** The author has not yet decided how she and
 her memory system are designed, and does not want to decide it now. Of the
@@ -37,214 +41,200 @@ Whether she remembers the content of the user's deleted records or chat
 belongs to layer 4 and is out of scope.
 
 **Not a diary.** The docs call this record the "decorating diary". The author
-rejected the name: she does not write it; it is a mechanical log. In theory
-the user should not touch this layer either. The author accepted the name
-**patch log**, and that the user learns about her changes in three ways
-instead of browsing the log:
+rejected the name: she does not write it; it is a mechanical record. In
+theory the user should not touch this layer either. The user learns about her
+changes in three ways instead of browsing it:
 1. a short system notice when she changes something, with an undo button;
 2. long-pressing an item shows that she placed it, with her reason, and
    offers undo;
 3. asking her in chat; she answers in her own words.
 
+The author first accepted the name **patch log**. With the revised direction
+below, the record holds versions of a room rather than only patches, and the
+plan calls it the **room history**.
+
 **Decisions (2026-11-24).**
-- **Undoing a change that later changes depend on:** undo only that change.
-  Later changes that depend on it become void and are marked so in the log.
-  No confirmation step.
+- *Superseded by "Revised direction" (2026-11-25):* undoing a change that
+  later changes depend on undoes only that change, and the dependents become
+  void.
 - **Who may undo what:** both may undo each other's changes. She cannot undo
   anything that touches an item the user pinned. Her undo of the user's
   change counts as an ordinary change of hers: it is checked, a major one
-  needs the user's consent, and it is logged. "The user's change wins" still
-  governs simultaneous edits (building system §11).
+  needs the user's consent, and it is recorded. "The user's change wins"
+  still governs simultaneous edits (building system §11).
 - **She knows when the user removes or undoes what she placed.** This covers
   the home's layout only, not the user's records or chat.
-- **App updates:** when a new bundled room no longer accepts one of her
-  earlier changes (for example its target was removed), that change is
-  skipped, marked as void in the log, and she is told. Her other changes
-  still apply.
+- *Superseded by "Revised direction":* when an app update no longer accepts
+  one of her changes, that change is skipped and she is told.
 
 **Why structural patches at all** (confirmed in conversation): they are
 needed even without the App Store question. The user's own arrange-mode edits
 are structural patches; small edits do not justify code changes; conflicts
-can be merged per component; undo can remove one change; and her changes
-survive official updates to bundled rooms.
+can be merged per component; and she and the user can change the layout
+without code.
 
-**Retention (decided 2026-11-24).** The patch log is kept for the life of
-the install.
+**Retention (decided 2026-11-24).** The history is kept for the life of the
+install.
 
-**Review decisions (2026-11-24).** The author accepted all five points of a
-GPT review of this plan (Track, "Review fixes"): a room revision that never
-goes back, undo permissions judged by outcome, no half-applied patch, an undo
-path for changes whose notice is gone, and node identities that are never
-reused across app versions.
+**Review decisions (2026-11-24).** The author accepted five points of a GPT
+review: a room revision that never goes back; undo permissions judged by
+outcome; no half-applied patch; an undo path for changes whose notice is
+gone; and node identities that are never reused across app versions. The
+last point is superseded by "Revised direction": official updates no longer
+reach existing rooms.
+
+**Restore and saved layouts (2026-11-25).** Undo alone is not enough. The
+author is concerned that after she undoes the user's change, the user cannot
+bring it back. The author asked for a simple form of version management, not
+a full one. Exporting and sharing patches is not wanted; blueprints will
+cover sharing later. The author kept three rules of design 0.1.1 without
+objection:
+- a pin in a list also stops insertions above the pinned item;
+- the user's undo is not page-checked;
+- a failed reload suspends the room with Retry.
+
+**Revised direction (2026-11-25).** The author stated what version management
+must do:
+1. If the user likes a layout, they can save it and switch back at any time.
+2. If they forgot to save, and she or the user changed things afterwards,
+   they can still go back.
+3. If they undo and then regret it, they can restore.
+4. If after an undo something else is changed, the undone change can no
+   longer be restored.
+
+The author does not want to separate official rooms from her rooms:
+- **An official room is a more authoritative blueprint.** It is only a
+  starting point. Once changed, the page belongs to the user, and official
+  updates are never forced on it.
+- **She may change official rooms with code too**, once her scripts are on.
+
+She changes a room in two ways:
+- she builds a component from blocks or uses an existing one, and places,
+  changes or deletes components on a page;
+- she writes JavaScript so that components, the UI and data change
+  dynamically.
+
+**Layout and appearance never need code.** New computation or behaviour
+does. The author found the earlier framing confusing, in which patches were
+temporary and code would make them permanent, because the UI itself needs
+no code.
+
+The plan author listed five approaches:
+- **A.** An operation log (the design up to 0.1.2).
+- **B.** Snapshots.
+- **C.** Git-like content-addressed snapshots.
+- **D.** An undo/redo stack.
+- **E.** CRDTs.
+
+The author asked whether C suits sync, and chose **C**: linear,
+content-addressed snapshots, with each version keeping the patch that
+produced it, for merging and sync later.
 ---
 ## Part II — Plan Author Analysis and Proposed Design
 
 This part is the plan author's (Claude's) analysis and proposal. Anything that
-does not cite Part I has not been approved by the author.
+does not cite Part I has not been approved by the author. The design contract
+is `docs/design_patch_log.md`; the choice and its alternatives are recorded
+in ADR-0006.
 
-### 1. Current state
+### 1. The model
 
-- The data layer has `records`, `room_state` and `change_log`. `change_log`
-  records the user's writes to records; its actor is always `user`, and it is
-  trimmed above 4 MiB. It is not the patch log and keeps its name.
-- Block world §4.10 says accepted patches are stored per room as an ordered
-  overlay and applied before the first snapshot, and that undo removes or
-  reverts the entries the diary names. Nothing of this exists in code.
-- **Gap at the seam:** Appendix C shows only a source patch. The operations of
-  a structural patch (add art, set a skin, move a node and so on) are listed
-  in §11 and §4.10 but have no concrete shape. They must be agreed with the
-  block world agent before either side builds on them.
+- **A room is the user's from the moment it is created.** Creating a room
+  from an official room (or, later, any blueprint) copies the blueprint into
+  the room's first version. App updates never change an existing room
+  (Part I). An official update may later be offered as a blueprint; adopting
+  it is an ordinary change.
+- **A room's document** is its UI (page trees and art) and, later, its code
+  (script) and data manifest. The user's records are never part of it, so
+  they never roll back (building system §11, undo boundaries).
+- **Every change makes a new version.** A version is a complete,
+  content-addressed snapshot of the document: unchanged parts (art above
+  all) are shared, not copied. The timeline of a room is linear and
+  append-only.
+- **Patches are how a change is expressed**, checked and transmitted. The
+  version keeps the patch that produced it, which serves merging, provenance
+  and later sync. Code changes are a second kind of change on the same
+  timeline, when her scripts are on.
 
-### 2. Concepts
+### 2. The author's four needs (Part I)
 
-- **Patch log.** Per device, append-only. Every structural patch ever
-  accepted, plus every undo, void and failure, as entries. It is the history.
-- **Overlay.** For one bundled room: the ordered list of log entries that are
-  currently in effect. It is derived from the log; it is the current state.
-- **Patch entry.** `id`, `room`, `base` (the room revision it was made
-  against), `actor` (`user` or `her`), `time`, `reason`, `size`,
-  `importance` (building system §11), the operations, and a status:
-  `active`, `undone`, `void`.
-- **Room revision.** Per room, a counter that only increases. Accepting a
-  patch, an undo, and voids from an app update each advance it. It is the
-  "base version" that §11's conflict rule compares. The overlay's length or
-  position is never used for this: after an undo and a new patch the overlay
-  can have the same length while the room differs. The data layer's
-  `room_state.revision` already works this way.
-- **Stable identity.** Every addressable node and art piece in an official
-  room keeps its id across app versions, and an id is never reused for a
-  different object. Otherwise a patch could apply to the wrong object after
-  an update without failing. The room compiler checks this against the
-  previous bundled version.
+| Need | Mechanism |
+|---|---|
+| Save a layout, switch back any time | A saved layout names a version; restoring copies it into a new version |
+| Go back after later changes | Every past state is a version; restoring any of them makes a new version |
+| Undo, then regret | Redo, while nothing has changed since the undo |
+| A new change after an undo ends redo | Redo is cleared by any new change |
 
-### 3. Proposed behaviour
+Because history is never rewritten, every state ever shown still exists as a
+version. Restoring an older version can therefore also bring back a state
+that redo can no longer reach, at the cost of what changed since. That is
+need 2, and need 4 limits only redo.
 
-**Accepting a patch.**
-1. A patch arrives: from arrange mode (actor `user`), or from her through the
-   server (actor `her`, later).
-2. The device checks what only it knows: the targets exist, no pinned item is
-   touched by her, and the base revision is current or can be merged (§11).
-3. Inside one SQLite transaction the device checks the expected revision,
-   appends the patch, and advances the revision. A stale revision fails the
-   transaction and goes back through §11's conflict rule.
-4. An open room is rebuilt with the new tree, keeping its persisted state.
+### 3. What this removes from design 0.1.x
 
-**Undo is replay.** Undo marks the entry `undone` and adds an undo entry
-(actor, time). The overlay is then replayed on the bundled tree. Any later
-entry that no longer applies (its target was created by the undone change)
-becomes `void`. App updates use the same path: replay on the new bundled tree
-and mark failures `void`, then tell her. One mechanism covers both decisions
-in Part I.
+Replay of an overlay, void patches, dependent voids, reinstating one patch,
+rebase on app updates, retired official ids for the history's sake, and
+read-only layouts while a rebase waits. Undo of an arbitrary older change is
+not offered. A "revert" that applies the inverse of one change as a new
+change can be added later.
 
-**A patch applies whole or not at all.** If any operation in a patch fails,
-none of its operations take effect: a patch that adds art and then binds it
-to a node the new version removed leaves no stray art behind. The next patch
-continues from the tree after the last patch that succeeded. This is building
-system §11's "all or nothing", applied per patch during replay.
+### 4. Kept from earlier decisions
 
-**One undo, one commit.** The undo entry, every `void` it causes, and the new
-revision are committed in one transaction. Each undo request carries its own
-id; retrying the same request does not undo twice. After the app is closed
-and reopened, the log and the screen agree.
+- Both may undo; her undo is checked like any change of hers. It is refused
+  if the outcome touches a pin, and it needs consent if the checker calls it
+  major (Part I).
+- Revision numbers never go back. A change must name the version it was made
+  against; a stale change goes back to its caller, who merges and checks
+  again (design 0.1.1).
+- A change is all or nothing; retries take effect once.
+- She learns of the user's changes through her view; the user meets the
+  history through notices, long-press and chat.
+- The user changes only rooms they may arrange; her room is hers (building
+  system §14).
+- Lifetime retention.
 
-**Undo permissions are judged by outcome.** Before committing her undo, the
-device replays it as a preview and compares the room before and after. The
-undo is refused if the difference touches anything the user pinned, and it
-needs the user's consent if the difference is a major change (building
-system §14). Example: she created a shelf, then put a clock on it, then the
-user pinned the clock; undoing the shelf would void the clock's patch and
-remove a pinned item, so it is refused, although the shelf patch never
-names the clock. The same check covers a sticky note she added and the user
-then edited. The user's own undos follow Part I: voids are applied without
-confirmation.
+### 5. Sync later
 
-This needs two things from the pure function, to be agreed with the block
-world agent:
-- it reports success or failure **per patch**, deterministically, instead of
-  failing the whole list;
-- a failed patch leaves no partial operations.
+Content-addressed objects are exchanged by asking which hashes the other side
+lacks. A new device receives every version exactly. Changes made on the
+server against an older version are merged by applying their patch to the
+newer version. Concurrent offline edits on two devices are merged the same
+way, or resolved by rule or by asking. Names used in an encrypted backup
+must be keyed hashes, so that the server cannot see that two users store
+the same content. Version ids are global (hashes) from the start, so that
+sync needs no renumbering.
 
-**Her knowledge of the user's changes.** Her view (building system §15) gains
-a short "recent changes" section derived from the log: who changed what, and
-when. It includes the user removing or undoing what she placed (Part I).
-Per node, her view can show which entry created or last changed it, so she
-can see what her work is made of and where it came from (PRINCIPLES §2.5).
+### 6. Impact on other docs
 
-**What the user sees.** Notices with undo, and long-press provenance (Part I).
-Both read the log; neither displays it.
-
-**Undoing a change whose notice is gone.** A notice disappears, and a removed
-shelf cannot be long-pressed. When the user asks about it in chat, she tells
-the story in her words and the platform attaches an undo action that names
-the specific patch id. Pressing it is recorded as the user's undo. This keeps
-the decision that the user never browses the log. It is a contract now; the
-chat interface implements it later. Acceptance: undo the change that removed
-a shelf last week while keeping yesterday's move of a lamp.
-
-**Undo scope.** Building system §14 currently allows undoing only the most
-recent change. Part I needs undo of any single change, so §14 is revised.
-
-### 4. Where it lives
-
-On the device, in the same SQLite store as the data layer, in new tables.
-Reasons: the room layout is the user's home and must work offline and with
-her scripts off; pins are the user's and are enforced at the moment of
-acceptance. ADR-0003 gains a row for the patch log.
-
-A server copy that feeds her memory ("what I did at home and how the user
-reacted") belongs to layer 4 and the chat design, and is not built now. The
-log keeps enough fields that it can be sent later without changing its shape.
-
-### 5. Retention (decided, Part I)
-
-The patch log is kept for the life of the install; undo of any change and
-provenance depend on it. Opening a room may use a cached current tree, which
-can be rebuilt from the log at any time.
-
-About 1 MiB per year is a metric to watch, not a limit. Measure it with real
-art patches: one 4 KiB art edit a day is already about 1.43 MiB a year
-before SQLite indexes. The size of the full history is measured separately
-from the cache.
-
-### 6. Sandbox test (PRINCIPLES §2.2)
-
-Platform work: storage outside her sandbox, and promises her code cannot be
-trusted to keep (pins, undo, the record of who changed what). What she does
-with the history (noticing, explaining, remembering) is hers.
+- **Block world §4.10.** Patches are applied once, when a change is made, to
+  the current version's tree. They are not replayed at every open. Official
+  rooms are copied, not updated. The id rules stay useful; the
+  retired-id list is no longer needed for history. To be agreed with the
+  block world agent; the patch format is unchanged.
+- **Building system.**
+  - §11: undo boundaries; layout undo becomes the room history.
+  - §14: undo, redo, restore and saved layouts.
+  - §15: her view.
+  - The "decorating diary" becomes the room history.
+- **Engine §5.4.** Reloading an open room with a new package.
+- **ADR-0003.** A row for the room history.
+- **Data layer.** The new tables.
 
 ### 7. Not in scope
 
-- Source patches and her own rooms (scripts on): their versions live in room
-  packages, later.
+- Code changes and her own rooms with scripts: the timeline admits them,
+  later.
 - Data-schema patches (building system §11).
-- Server storage, sync, and how her memory uses the log (layer 4).
-- Redo.
-- Arrange mode UI and her action pipeline; this plan provides the store they
-  will use.
+- Revert of an older single change.
+- Sync, backup and the server copy (§5 keeps the format ready).
+- Offering official updates as blueprints.
+- Arrange mode UI, her action pipeline and the chat UI.
 
-### 8. Doc changes when this lands
+### 8. Sequence
 
-Written once, at the end (document_maintenance):
-- rename "decorating diary" to "patch log" in SPEC, building system, block
-  world, the roadmap, the visual system and the navigation doc, and remove
-  the user-facing diary wording;
-- building system §14: undo any single change; "viewable afterwards" becomes
-  notices, long-press and asking her; §15 her view gains recent changes and
-  provenance;
-- block world §4.10: undo by replay, per-patch results;
-- data layer: the new tables;
-- ADR-0003: a patch log row.
-
-### 9. Sequence
-
-1. The author approves this plan.
-2. Agree with the block world agent:
-   - the structural patch operations;
-   - per-patch results, with no partial operations from a failed patch;
-   - stable, never-reused ids in official rooms, checked by the compiler.
-3. Write the design (likely a section of `design_data_layer.md` or its own
-   doc), then implement: tables, accept, undo by replay, void on update, the
-   her-view summary.
+1. The author approves this plan, ADR-0006 and design 0.2.0.
+2. Tell the block world agent what changes in §4.10.
+3. Implement the room history.
 ---
 ## Track
 
@@ -302,3 +292,110 @@ Two points came from this plan's review:
 - Renaming "decorating diary" in the other docs belongs to this work.
 **Result:** §2's "stable identity" and §9 step 2 are settled by §4.10.
 **Next:** Write the patch log design.
+---
+### Design draft
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The design is its own doc rather than a data layer section: it
+shares the database and the transaction helper but has its own concerns.
+`docs/design_patch_log.md` 0.1.0 adds what this plan left open:
+- table shapes;
+- the patch id format;
+- touched ids derived by comparing trees;
+- a tree-level definition of touching a pin;
+- merging stale requests by touched ids;
+- retries;
+- the patched package hash and reloading an open room through an upgrade
+  load;
+- provisional patch limits.
+
+A void patch is never revived, so the overlay always replays cleanly.
+**Result:** Design 0.1.0, In Review.
+**Next:** Review, then the author's approval.
+---
+### Design review fixes, 0.1.1
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** A GPT review of 0.1.0 found six issues, and the author accepted
+the fixes:
+- a consent retry was blocked by deduplication;
+- merged patches were not page-checked;
+- the layout key was used as the package hash;
+- a failed rebase left two trees;
+- update voids had no `system` actor;
+- an open room's reload had no acceptance.
+
+One fix differs from the review's proposal, by the author's choice: the
+device does not merge stale patches at all. Her pipeline on the server
+merges and checks again (building system §11), and arrange mode rebuilds the
+user's gesture. The reload of an open room reuses the engine's atomic
+recovery with a replacement package. That extends engine §5.4, which is
+revised when the patch log is implemented.
+**Result:** `docs/design_patch_log.md` 0.1.1, In Review.
+**Next:** The author approves the design.
+---
+### Restore and saved layouts, 0.1.2
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The author asked for a simple form of version management (Part
+I). A first idea was to compute the difference between two trees as a new
+patch. It was dropped because restored nodes would get new ids, breaking
+pins and provenance. Instead, a restore sets which patches are active and
+replays them; status may return to `active` only through a restore. Restore
+and saved layouts are the user's only, by the plan author's proposal.
+**Result:** Design 0.1.2, In Review.
+**Next:** The author approves the design.
+---
+### Rewrite: rooms as owned documents with linear snapshot history
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** A GPT review of 0.1.2 found that reinstating one patch could
+void the user's later changes, and that notices did not name which undo they
+reversed. Discussing it, the author stated the four needs, decided that
+official rooms are starting points never updated in place, and chose
+content-addressed linear snapshots (C) over the operation log, after
+checking that C suits sync (Part I, "Revised direction"). The plan is
+retitled and Part II rewritten. The design is rewritten as 0.2.0, and the
+choice is recorded in ADR-0006. The review's other points carry over:
+- the size classification is passed in with the request;
+- stale notices are refused by naming the expected version;
+- disk failure during reload has two outcomes;
+- the user edits only rooms they may arrange.
+**Result:** Plan, ADR-0006 and design 0.2.0, for approval.
+**Next:** The author approves; then the block world agent is told what
+changes in §4.10.
+---
+### ADR-0006 accepted; design 0.2.1
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** A GPT review supported C and found four gaps. The author
+accepted ADR-0006 and the fixes:
+- the room package carries an art table, so a redrawn art piece is shown;
+- her pipeline sends a stale change back to her when the user changed the
+  same thing meanwhile, even if every check passes;
+- undo and redo name the previewed head as well as the expected version;
+- snapshots record their document format and are read through adapters.
+
+The handoff to the block world agent adds the art table.
+**Result:** ADR-0006 Accepted; `docs/design_patch_log.md` 0.2.1, In Review.
+**Next:** The block world agent agrees the §4.10 changes; then the author
+approves the design.
+---
+### Block world agreement; design 0.2.2
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The block world agent accepted the §4.10 changes:
+- it drops the retired-id list and allows any existing id as a target;
+- patches are applied once;
+- `applyOverlay` takes `pages` and `arts` and passes other fields through;
+- an art piece's object hash is its `ArtRef`.
+
+It pointed out two decisions the author made in its session the same day,
+which the author confirmed here:
+- the user may change her room but not pin in it;
+- long-press reveals text in use mode and picks an item up in arrange mode,
+  so provenance moves to selecting an item in arrange mode.
+
+Building system §14 is revised when the room history is implemented.
+**Result:** `docs/design_patch_log.md` 0.2.2, In Review.
+**Next:** The author approves the design.

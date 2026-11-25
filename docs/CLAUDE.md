@@ -11,6 +11,7 @@ docs/
 |-- design_building_system.md # how she builds UI and mini-apps: templates, runtime, data, quality (L2, no code yet)
 |-- design_isolated_engine.md # room script engine: QuickJS runtimes, turns and rebuild; iOS acceptance and device limits pending
 |-- design_data_layer.md    # on-device store: records, persisted room state, db socket, per-turn transaction
+|-- design_patch_log.md     # room history: snapshot versions, undo/redo, restore, saved layouts, pins (in review)
 |-- WORKFLOW.md             # the human-AI collaboration contract
 |-- design_doc_sync.md      # how docs and code are kept in agreement (the 4 tiers)
 |-- ui/                     # design docs for the app's UI layer (visual system, i18n)
