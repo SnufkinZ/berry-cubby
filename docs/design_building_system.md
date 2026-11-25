@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.11.0
+> **Version:** 0.12.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
@@ -741,7 +741,7 @@ The checker runs on the server, is implemented in **TypeScript**, and checks eve
 |---|---|
 | Parsing | Is the syntax correct; can it be converted to a component tree |
 | Vocabulary | Are all tags functional blocks, containers, art or blueprints; do the props exist; is every block reference an official block type and colour |
-| Blocks and art | The block world checks: skins cover their nodes, every state and step resolves, text pairings and contrast, depth, containment (design_block_world §7.1) |
+| Blocks and art | The block world checks: skins cover their nodes, every state and step resolves, depth, containment; text pairings, contrast and covered text as warnings (design_block_world §7.1) |
 | Expressions | Only simple expressions in the template; referenced variables and functions exist in the script |
 | Layout | Out of bounds? Overlap in flow containers? Touch sizes met? Text, labels, focus rings and hit boxes left uncovered? (§13) |
 | Navigation | No dead pages or dead ends; nesting depth within limit; jump targets exist; dock valid ("Navigation rules" in §3) |
@@ -781,26 +781,43 @@ She revises and resubmits. After several consecutive failures she abandons the c
 ---
 
 ## 13. Decorating Rules (Rules for Her)
-The rules split into promises to the user, which the checker enforces, and
-taste, which is taught. The exact checks are in
-[design_block_world.md](ui/design_block_world.md) §7.
+The rules split into three groups:
+- promises to the user, which the checker enforces;
+- warnings, which she may follow or ignore;
+- taste, which is taught.
+
+The exact checks are in [design_block_world.md](ui/design_block_world.md)
+§7. The platform provides mechanisms; how she uses them is hers.
 
 ### Promises: hard, outcome-based, in every room
 
-- **Readable text.** Text colour must be a pairing the style pack allows on
-  the block beneath it, and the composited result must reach at least 4.5:1
-  contrast for small text and 3:1 for large text. A failing combination is
-  rejected, together with allowed alternatives.
+- **Text can always be read.** Long-pressing uncovered text reveals it
+  above her world, outlined, at 4.5:1 contrast or better, however she
+  coloured it. Text she covered with art shows when the user lifts the art
+  aside in arrange mode. Screen readers always read it (block world §4.8).
 - **Text size and touch.** Text sizes follow the system text size; hit boxes
   are at least 44pt; text stays inside its frame.
-- **Nothing hidden, judged by outcome.** In every room, art never covers
-  text, and never covers a control's label or focus ring or takes its taps.
-  Overlapping a control's edge (washi tape on a button's corner) is fine.
-  Nothing covers her figure's tap.
+- **Controls work, judged by outcome.** In every room, art never covers a
+  control's label or focus ring, and nothing takes its taps. Overlapping a
+  control's edge (washi tape on a button's corner) is fine. Nothing covers
+  her figure's tap.
 - **Her world's rules.** Official blocks only, by name; one block grid; at
   most one of her per page (she has one body).
 
 She cannot override these rules; they are promises to the user.
+
+### Warnings: hers to follow or ignore
+
+- **Contrast and text pairings.** The style pack recommends text colours per
+  block, and the checker computes contrast on the colours actually beneath
+  the text (4.5:1 for small text, 3:1 for large). Text outside the
+  recommendations, or below the minimum, gets a warning with readable
+  alternatives. The page is never rejected for it.
+- **Covered text.** Art drawn over text gets a warning. The long-press
+  reveal does not reach it; lifting the art aside in arrange mode shows it.
+
+She may ignore a warning on purpose: to hide a clue in a puzzle, or to make a
+quiet label. Official content follows the recommendations.
 
 ### No layout quotas: taste is taught
 
@@ -819,21 +836,21 @@ read by every one of her.
 ### Use mode and arrange mode
 
 - **Use mode** (default): tap, type and operate normally; the layout can't be dragged. Her body is the exception (below).
-- **Arrange mode:** entered by long-pressing empty space or through a menu (like long-pressing an icon on a phone's home screen to start editing); only then can the layout be adjusted.
+- **Arrange mode:** entered only through **Arrange this page** in the profile menu (the avatar button at the top end of every room page's header, sub-pages included, navigation §5.5), and left through **Done**. Only then can the layout be adjusted. A long press never enters it, because in use mode a long press reveals text (block world §4.8).
 
-In arrange mode the user can:
+In arrange mode, a long press on uncovered text still reveals it. A long press on anything else lifts it, showing what lies beneath; dropping it elsewhere moves it, and dropping it back in place changes nothing. The user can:
 
 | Action | Notes |
 |---|---|
-| Drag, resize | Adjust a component's position and size |
-| Pin | "Don't move this." A hard rule she must obey (see below) |
-| Prefer not to move | A soft preference she takes into account but may override by her own judgment (see below) |
+| Drag, resize | Long-press to pick up, then drag; adjust a component's position and size |
+| Pin | "Don't move this." A hard rule she must obey (see below). Not in her room |
+| Prefer not to move | A soft preference she takes into account but may override by her own judgment (see below). Not in her room |
 | Hide | Temporarily stop showing a component |
 | Undo | Undo the most recent change (hers or the user's) |
 
 All of these become structural patches and go through the checker as well.
 
-**Apps she builds have their layout locked by default**, serious and stable like a proper app; adjusting them requires entering arrange mode. Her room the user can only look at, not arrange.
+**Apps she builds have their layout locked by default**, serious and stable like a proper app; adjusting them requires entering arrange mode. **Her room can be arranged too, but it stays hers.** The user may drag, resize and hide things there; the user cannot pin or mark *prefer not to move*, because nothing in her room binds her. She notices the user's changes and answers them in character: she may keep them, comment, or move things back (her own patch, which the user sees and can undo like any other).
 
 ### Her body: the one thing that moves freely
 

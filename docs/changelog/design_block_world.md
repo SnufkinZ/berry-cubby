@@ -2,6 +2,57 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.1.7
+
+- **Room history (ADR-0006, design_patch_log 0.2.1).**
+  - A room is the user's own copy of its blueprint, and app updates never
+    change it, so the retired-id list and the room compiler's check are
+    dropped. Generated ids may now be targeted too.
+  - A patch is applied once, when the change is committed. Rooms open from
+    a stored version and never replay patches.
+  - `applyOverlay` takes any document with `pages` and `arts` (`RoomUi`)
+    and carries its other fields over unchanged.
+  - `ArtRef` is the room history's object hash. The logic layer turns art
+    names into hashes through the room package's art table, so a redrawn
+    art piece under the same name shows at once (acceptance 9).
+  - "Patch log" is renamed "room history".
+
+- **Text is free; reading is guaranteed.**
+  - Text pairings (`textOn`) are recommendations. On her pages, a colour
+    outside them, low contrast and art covering text are warnings, never
+    rejections. Official content still follows them.
+  - A long press reveals any uncovered text frame above her world at 4.5:1
+    or better (§4.8, invariant 15). The pack gains `reveal.plate`. Covered
+    text stays hidden until the covering art is lifted in arrange mode;
+    dropping it back in place changes nothing. Screen readers read all
+    text.
+  - The author's rule: the platform provides mechanisms; how she uses them,
+    hiding text included, is hers.
+- **Long press and arrange mode** (§5.5):
+  - Long press reveals text and never fires her controls.
+  - Arrange mode is entered only from the profile menu. In it, a long press
+    on anything other than uncovered text lifts the node and shows what lies
+    beneath.
+- **Material answers to light:**
+  - New active property `surface` (`matte`, `glossy`, `metal`).
+  - `LightTable` gives each surface its own response (tint, lift, extra
+    shadow), and the shader layer reads the same property.
+- **Water and glass in the quantized layer** (§5.1):
+  - `reflect` becomes active: mirrored rows with whole-block ripples
+    through `ReflectTable`.
+  - Liquids get waterline, foam, depth bands and glints (`LiquidRule`).
+  - Glass gets glare streaks (`GlareRule`).
+  - Glass and mist cover is set per material (`cover`), and a colour may
+    override it (`PackColour.cover`).
+  - From rendering GPT's studies: glass outlines and glare are opaque; a
+    liquid's open outline takes its deepest band; highlights stay above
+    reflections; a liquid does not mirror the material it lies on at its
+    surface; glass over water shows the water.
+  - Water reflection moves out of §8.
+- **Rule contents are now defined:** `EdgeRule` and `JoinRule` are spelled
+  out. Rounding needs straight edges of 4 or more blocks, and repeating
+  sheets continue past their edges (plan_block_world §12).
+
 ## 0.1.6
 
 - §4.10 defines the structural patch contract shared with the patch log

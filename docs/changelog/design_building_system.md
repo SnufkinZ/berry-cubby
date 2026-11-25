@@ -2,6 +2,19 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.12.0
+
+- §13: readable text is promised by mechanisms, not by restricting her: a
+  long-press reveal for uncovered text, and lifting covering art aside in
+  arrange mode. Contrast, text pairings and covered text become warnings she may
+  ignore on purpose. Controls working, touch and her figure's tap stay hard.
+  Official content follows the recommendations.
+- §14: arrange mode is entered only from **Arrange this page** in the
+  profile menu, on every room page including sub-pages, never by a long
+  press. The user may now arrange her room as well, without pins or
+  preferences; she may keep, comment on or move back the user's changes. In arrange mode a long press on text
+  reveals it, and on anything else lifts it, showing what lies beneath.
+
 ## 0.11.0
 
 - Pixel blocks replace components and tokens as the visual system (ADR-0004, design_block_world.md):

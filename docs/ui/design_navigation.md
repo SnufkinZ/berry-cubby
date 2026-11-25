@@ -413,6 +413,19 @@ the platform's problem log for her (building system §12).
 
 ### 5.5 Page chrome
 
+> **Pending (2026-11-25), not implemented yet.** The profile button opens a
+> small **profile menu** instead of pushing `/profile` directly. The menu
+> holds:
+> - **Profile**, which pushes `/profile`;
+> - **Arrange this page**, the only way into arrange mode (building system
+>   §14, block world §5.5). Every room page can be arranged, her room
+>   included (without pins there).
+>
+> While arrange mode is on, the button shows **Done**. Sub-pages also get
+> the profile button, at the top end of their header row, opposite the back
+> button at the top start, so every room page can be arranged. This section
+> is rewritten when arrange mode is built.
+
 - **No fixed top bar.** The status bar is transparent; its icons follow the
   room background's lightness.
 - **Header row** (height 56 below the top safe area), part of the page's

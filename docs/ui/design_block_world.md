@@ -11,9 +11,9 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.1.6
+> **Version:** 0.1.7
 > **Status:** Approved for implementation
-> **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
+> **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
 
 This is a pre-implementation contract; no code implements it yet. When code
@@ -233,10 +233,11 @@ interface PropertyDef {
 | `thickness` | number 0–8 | 1 | active | Elevation units the block adds (paper 1, felt 2, wood 3, …) (§4.5) |
 | `opacity` | enum `solid` · `glass` · `mist` | `solid` | active | What shows through it (§5.1) |
 | `light` | number 0–8, blocks | 0 | active | Light radius it emits; 0 emits none (§5.1) |
+| `surface` | enum `matte` · `glossy` · `metal` | `matte` | active | How its surface answers light: matte takes light evenly (wood, cloth, paper), glossy catches highlights (tile, ice, glaze), metal swings hard between lit and unlit and takes the light's colour (§5.1) |
+| `reflect` | bool | false | active | Its top surface mirrors what lies above it (water, ice) (§5.1) |
 | `gravity` | bool | false | reserved | Falls when nothing holds it up (sand, snow) |
 | `flammability` | number 0–3 | 0 | reserved | How easily it catches fire and how fast it burns; 0 never burns |
 | `growth` | bool | false | reserved | Grows or spreads over time (grass, vine, flower) |
-| `reflect` | bool | false | reserved | Its surface mirrors what is above it (water, polished floors) (§8) |
 | `beam` | enum `none` · `down` · `diagonal` | `none` | reserved | A translucent shaft of light that brightens what lies beneath it; the shader layer draws it as volumetric light (§5.9, §8) |
 
 **Rules.**
@@ -278,34 +279,74 @@ interface StylePack {
     pattern?: PatternRule
     edges?: EdgeRule
     joins?: Record<string /* neighbour type */, JoinRule>
+    cover?: number                   // glass and mist: how much of its colour covers what lies beneath, 0–1
+    liquid?: LiquidRule              // waterline, shore foam, depth bands, glints (§5.1)
+    glare?: GlareRule                // glass: diagonal glare streaks from the lit corner (§5.1)
   }>
   shadow: ShadowTable                // colours by depth step, per receiving material and colour
-  glass: GlassTable                  // how glass and mist map what lies beneath
-  light: LightTable                  // how emitted light tints neighbours
+  glass: GlassTable                  // default cover for glass and mist without their own
+  light: LightTable                  // how emitted light reaches neighbours, per surface (§5.1)
+  reflect: ReflectTable              // how reflecting surfaces mirror what lies above (§5.1)
   text: Record<string /* text colour name */, RGB>
-  textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* text colour names */>
+  textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* recommended text colour names */>
+  reveal: { plate: RGB }             // backing plate behind revealed text when outline and glow fall short (§4.8)
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
   chrome: { navBar: 'pixel' | 'smooth' }
   icons?: Record<string, ArtRef>
 }
-type PackColour = { base: RGB; ramp: RGB[] }   // ramp: 2–5 shades used by pattern and edges
+type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 2–5 shades used by pattern and edges;
+                                                               // cover overrides the material's (rose glass covers more than clear)
+
+type EdgeRule = { bevel: 'none' | 'n4' | 'n8'; round?: boolean }
+type JoinRule = { seam: 'none' | 'soft' | 'strong' }
+type LiquidRule = {
+  waterline: number                         // ramp offset of the top surface row
+  foam: number                              // ramp offset where the liquid meets another block
+  depth: { every: number; max: number }     // one ramp step darker every `every` rows, at most `max`
+  glint?: { density: number; fps: number }  // sparse cells that blink at the lightest shade
+}
+type GlareRule = { width: 1 | 2; streaks: 1 | 2; offset: number }  // offset: ramp steps lighter
+type ShadowTable = { tint: RGB; mix: [number, number, number] }   // by depth step 1–3
+type GlassTable = { glass: number; mist: number }
+type SurfaceResponse = {
+  tint: number      // how far lit cells move toward the light's colour at full strength
+  lift: number      // ramp steps lighter at full strength
+  shade: number     // extra shadow depth steps where it lies in shadow
+}
+type LightTable = { levels: number; surfaces: Record<'matte' | 'glossy' | 'metal', SurfaceResponse> }
+type ReflectTable = { mix: number; fade: number; ripple: { fps: number } }
 ```
+
+- **Edges, joins and patterns** are the block-level smoothing of ADR-0005:
+  - `bevel` shades a cluster's outline from 4 or 8 neighbours, with the
+    light at the top-start.
+  - `round` drops a corner block where two straight edges of 4 or more
+    blocks meet.
+  - A connected type (`placement.connects`) has no outline toward its
+    partner. A seam is drawn on the side away from the light instead.
+  - A sheet that repeats along an axis continues past its edges, so tiled
+    walls and floors get no outline at the page edge.
 
 - **Pattern kinds** are a fixed, versioned set: `flat`, `planks`, `bond`,
   `speckle`, `noise`, `dots`, `grid`, `stripe`, `fibre` and `cluster`. A
   pattern may declare `cycle` (palette cycling). A new kind is a platform
   change.
-- **Text pairings.** `textOn` lists the text colours allowed directly on a
-  block. A key may be a full `BlockRef` (`paint:white`) or a type id (`paper`).
-  A type id is the default for every colour of that type without its own
-  entry. Text with a colour not allowed on the block beneath is a checker
-  error. Example: `paint:white` allows `ink`, and `paint:plum` allows
-  `paper`. Ink on white and paper on plum pass; the reverse pairs are
-  rejected.
+- **Text pairings are recommendations.** `textOn` lists the text colours
+  recommended directly on a block. A key may be a full `BlockRef`
+  (`paint:white`) or a type id (`paper`). A type id is the default for every
+  colour of that type without its own entry. She may put any text colour on
+  any block. A colour not recommended for the block beneath, or a result
+  below the contrast minimum, is a checker **warning**, never a rejection.
+  She may follow it, or ignore it on purpose: to hide a clue, or to make a
+  quiet label. The user can always read any text by long-pressing it
+  (§4.8). Example: `paint:white` recommends `ink`, and `paint:plum`
+  recommends `paper`. Ink on white passes; paper on white renders with a
+  warning.
 - **Fonts.** Each pack names its fonts per script. Every font must be
   licensed for commercial use and embedding. A missing script falls back to
   the platform default for that script.
-- **Gate.** A pack ships only if every pair in `textOn` passes contrast.
+- **Gate.** A pack ships only if every recommended pair in `textOn` passes
+  contrast, so following the recommendations always gives readable text.
   Each pair is checked against the colours text can sit on inside a cluster
   of that block: its base colour, the colours its `pattern` uses, and its
   first shadow step from `ShadowTable`, at both text sizes. Edge and join
@@ -405,7 +446,7 @@ stickers and every other decoration in her world.
   provisional (§7.3).
 - **What is one thing.** Identity is declared when she places art: the
   blocks of one art piece are one thing, and separate art pieces never join
-  by touching. Bindings, patches, the patch log and taps all address
+  by touching. Bindings, patches, the room history and taps all address
   art pieces and nodes by id. Only a future behaviour that changes matter
   without her intent may split a piece (§8).
 
@@ -464,12 +505,48 @@ of its art.
 - A frame grows with its text, and the skin behind it is redrawn at the new
   size.
 
+**Reveal.** Any text she places in the open can be read on demand, however
+she coloured it:
+- **Long press.** Long-pressing a point (500 ms without moving) reveals:
+  - every uncovered text frame whose box contains that point;
+  - every uncovered text frame of the node whose skin or art is under the
+    finger, so pressing a sign reveals its words.
+- **Covered text stays hidden.** Text under art drawn later is not revealed.
+  It shows when the covering art is moved aside. In arrange mode, a long
+  press lifts the covering piece; while it is held, what lies beneath shows,
+  and dropping it back where it was changes nothing (§5.5).
+- **How it looks.** Revealed text is drawn above her world and below the
+  platform bands, without moving anything. It gets an outline and a glow in
+  the pack text colours with the highest contrast against the colours
+  beneath. If that still falls below 4.5:1, a plate in the pack's backing
+  colour is added behind it.
+- **How long.** The reveal lasts while the finger is down and for 2 seconds
+  after release, then fades. Under reduced motion it ends at once.
+- **What it never does.** It never fires her controls' events, never
+  reaches her scripts, and never changes stored structures.
+- **The system's increased-contrast setting** keeps every uncovered text
+  frame revealed. Screen readers read every text frame, covered or not:
+  accessibility is a floor, and a puzzle she hides under a sticker is still
+  read aloud.
+
+Reveal is a platform mechanism. It applies to all uncovered text alike;
+what she hides and why is hers.
+
 ### 4.9 Render description extension
 
 Protocol version 0 (renderer §4.2–§4.3) gains:
 
 - **On a node:** `skin: ArtRef`, `art: ArtRef` and `value: number` (the
-  bound data value for steps). `ArtRef` is a content hash.
+  bound data value for steps).
+- **`ArtRef` is the art's content hash.** It is the room history's object
+  hash: SHA-256 of the art's canonical JSON (design_patch_log §4.1). Storage,
+  the room package and the renderer's caches use the same hash.
+- **Names become hashes in the logic layer.** Templates and patches refer to
+  art by name (`<art name="jar">`, `skin="jar"`). The room package carries
+  an **art table**, name → content hash (design_patch_log §5.6). The logic
+  layer writes the hash into each node. A redrawn art piece under the same
+  name has a new hash, so its nodes change and the renderer shows the new
+  drawing at once, with the page tree unchanged.
 - **New logic message:** `{ type: 'art'; arts: Record<ArtRef, Art> }`. It
   delivers art the renderer does not yet have, before the patch that uses
   it. Art is cached by hash, so unchanged art is never resent.
@@ -481,15 +558,14 @@ Protocol version 0 (renderer §4.2–§4.3) gains:
 
 How her changes reach the screen depends on the scripts switch (ADR-0001).
 
-**Scripts off: structural patches.** Changes to a bundled room, hers and
-the user's from arrange mode, arrive as structural patches (building system
-§11). A patch never contains script code; handlers in a patch only name
-functions the room already has. The checker validates a patch when it is
-accepted.
+**Scripts off: structural patches.** Changes to a room, hers and the user's
+from arrange mode, arrive as structural patches (building system §11). A
+patch never contains script code; handlers in a patch only name functions
+the room already has. The checker validates a patch before it is committed.
 
 ```ts
 interface StructuralPatch {
-  id: string                 // unique, from the patch log
+  id: string                 // globally unique, in the room history's format
   ops: PatchOp[]             // applied in order, all or nothing
 }
 
@@ -509,44 +585,48 @@ type PatchOp =
   | { op: 'art.remove'; name: string }
 ```
 
-Who made a patch, its base revision, reason, size and importance belong to
-the patch log (plan_patch_log), not to the patch. Pins are user marks kept by
-the patch log, not tree content.
+Who made a patch, its base version, reason, size and importance belong to
+the room history (design_patch_log), not to the patch. Pins are user marks
+kept by the room history, not tree content.
+
+**A room is the user's own copy.** A room is created by copying its
+blueprint, and app updates never change it (ADR-0006). Patches therefore
+address one stable document. They never need to survive a new official
+version of the room.
 
 **Places in flow containers are relative.** A patch places a node next to a
-sibling by id, never at a numeric index: an index computed against one tree
-drifts when earlier siblings are undone or an app update adds one. If the
-anchor sibling no longer exists in that parent, the node goes last, with no
-failure. Canvas cells are absolute coordinates and do not drift.
+sibling by id, never at a numeric index. A patch made against an older
+version and merged onto the current one (design_patch_log §5.3) still finds
+its place. If the anchor sibling no longer exists in that parent, the node
+goes last, with no failure. Canvas cells are absolute coordinates and do
+not drift.
 
 **Ids.**
-- Patches address nodes by `id` and art by name. In an official room, every
-  node and art piece a patch may target has an explicit id in its source.
-  Generated ids (`n1`, `n2`, …, renderer §4.1) cannot be targeted.
-- An official id keeps meaning the same object across app versions and is
-  never reused for a different one. The room compiler keeps each room's list
-  of every id and art name it has ever shipped and rejects a build that
-  reuses a retired one.
+- Patches address nodes by `id` and art by name. Any id present in the
+  document may be targeted, including generated ones (`n1`, `n2`, …,
+  renderer §4.1): the copy keeps them for its whole life. Official rooms
+  still give meaningful ids to what she is likely to change, because they
+  help her read the room.
 - Ids and art names a patch creates have the form `u.<patch id>.<n>`, with
-  `n` counting from 1 within the patch. Patch ids are globally unique, in a
-  format the patch log defines, so whoever makes a patch, on the device or
-  the server, can mint one without asking; the patch log checks uniqueness
-  on acceptance. Created ids therefore never collide, and replay gives the
-  same ids every time. Official rooms never
-  use the `u.` prefix. Any other new id or name is `not-allowed`.
-- `art.put` on a current official name replaces that official art (she
-  redraws Today's jar). On a retired official name it fails with
-  `missing-target`, so the patch log marks it void and she is told. The
-  compiled room carries its retired ids and names for this check. On a `u.`
-  name from an earlier patch that no longer exists (that patch was undone),
-  it also fails with `missing-target`.
+  `n` counting from 1 within the patch. Patch ids are globally unique, in
+  the room history's format, so whoever makes a patch, on the device or the
+  server, can mint one without asking. Created ids therefore never collide.
+  Official rooms never use the `u.` prefix. Any other new id or name is
+  `not-allowed`.
+- `art.put` on an existing name replaces that art (she redraws Today's
+  jar). On a `u.` name that does not exist, for example one created by a
+  change since undone, it fails with `missing-target`.
 
-**Applying an overlay.** One pure function, shared by the device and the
+**Applying a patch.** One pure function, shared by the room history and the
 checker:
 
 ```ts
-function applyOverlay(base: RoomTree, patches: StructuralPatch[]): {
-  tree: RoomTree
+interface RoomUi {                      // the parts of a room document patches change
+  pages: { name: string; tree: TreeNode }[]
+  arts: Record<string, Art>             // by name
+}
+function applyOverlay<D extends RoomUi>(base: D, patches: StructuralPatch[]): {
+  tree: D                               // every other field of D is carried over unchanged
   results: Array<{ id: string; ok: true }
                | { id: string; ok: false; op: number; reason: PatchFailure }>
 }
@@ -554,26 +634,27 @@ type PatchFailure =
   | 'missing-target'      // a node, parent or art name does not exist
   | 'duplicate-id'        // an added node or art reuses an existing id
   | 'bad-place'           // a relative place in a canvas, a cell in a flow container
-  | 'not-allowed'         // e.g. removing the room root, a prop or type outside the
+  | 'not-allowed'         // e.g. removing a page root, a prop or type outside the
                           // vocabulary, or a created id not of the form u.<patch id>.<n>
 ```
 
+- **Input.** The room history passes its `RoomDocument` (pages, arts, and
+  its script and data manifest, which pass through untouched).
 - **Deterministic.** The same base and patches give the same tree and
   results. It reads nothing else: no pack, density, language, data or time.
-- **Per patch, all or nothing.** Each patch is applied to a copy of the tree.
-  If any of its operations fails, none takes effect, its result names the
-  first failing operation, and the next patch continues from the tree as it
-  was after the last successful patch.
-- **Structural only.** It checks what makes a tree well formed. Page checks
-  (contrast, covering, tap targets, §7.1) run when a patch is accepted; after
-  an app update, a replayed tree that breaks a page check still renders, and
-  the renderer reports a `problem` at run time.
+- **All or nothing.** Each patch is applied to a copy of the document. If
+  any of its operations fails, none takes effect, and its result names the
+  first failing operation. Given several patches, the next one continues
+  from the document as it was after the last successful patch.
+- **Structural only.** It checks what makes a document well formed. Page
+  checks (contrast, covering, tap targets, §7.1) run before a change is
+  committed.
 
-**Where it runs.** The patch log stores accepted patches per room and keeps
-which are in effect, with undo by replay (plan_patch_log). When a bundled room
-opens, the logic layer applies its overlay to the bundled tree before the
-first snapshot, or uses the patch log's cached result of the same function.
-This path is data only, so it works whatever the switch is.
+**Where it runs.** A patch is applied once, when the change is committed:
+the room history applies it to the head document. If it succeeds, the
+result is stored as the next version (design_patch_log §5.2). Opening a
+room, undo, redo and restore read a stored version and never replay
+patches. This path is data only, so it works whatever the switch is.
 
 **Scripts on.** In addition to patches, she may ship whole room packages
 with scripts and script art. They load through the engine's external room
@@ -593,35 +674,73 @@ Work happens in two stages, cached at different levels.
    the same art. There is one colour per block.
 2. **Placement rules.** `rim`, `edge: 'torn'` and `overlay` apply within the
    art.
+3. **Surface rules** of the material, within its cluster in the sheet:
+   - **Liquid** (`LiquidRule`):
+     - The top row of a liquid cluster is its **waterline**.
+     - Cells touching another block take the **foam** shade.
+     - Below the waterline the colour steps one ramp shade darker every
+       `every` rows, at most `max` steps: the **depth bands**. Cells on the
+       cluster's open outline below the waterline take the deepest band,
+       so a small puddle keeps a visible rim.
+     - **Glints** are sparse cells, chosen by the seed, that blink at the
+       lightest shade on the palette-cycling clock.
+   - **Glare** (`GlareRule`): one or two diagonal streaks run across a glass
+     cluster from its lit corner (top-start), `offset` shades lighter.
+   - Glare cells and a glass cluster's shaded outline are **opaque**: they
+     cover what lies beneath fully, so a pane reads as glass at any cover.
 
-The result is a local raster. Each cell keeps its resolved colour, its
-`BlockRef`, and the active properties stage B reads: thickness, opacity and
-light. A cell under
-glass or mist inside the same art also keeps the colour and `BlockRef` of
-the topmost solid block beneath it. The raster is independent of where the
-art is placed. Stage B reads `BlockRef` to look up shadow colours for the
-receiving block, and to find light sources.
+The result is a local raster. Each cell keeps:
+- its resolved colour, its ramp offset and its `BlockRef`;
+- the active properties stage B reads: thickness, opacity, light, surface
+  and reflect.
+
+A cell under glass or mist inside the same art also keeps the colour and
+`BlockRef` of the topmost solid block beneath it. The raster is independent
+of where the art is placed. Stage B reads `BlockRef` to look up shadow
+colours for the receiving block, and to find light sources.
 
 **Stage B: per page scene.** Placed rasters are composited in tree order
-into the height map. Then:
-- **Shadow.** A cell lower than its neighbour toward the light (top-start,
-  fixed) darkens by depth step `min(3, ceil(Δheight / 2))`, over the same
-  number of blocks. The colours come from `ShadowTable` for the receiving
-  material and colour.
-- **Glass and mist** show the composited colour beneath them, mapped through
-  `GlassTable`.
-- **Light** from emitting blocks tints cells within their radius through
-  `LightTable`.
+into the height map. Then, in this order:
+1. **Shadow.** A cell lower than its neighbour toward the light (top-start,
+   fixed) darkens by depth step `min(3, ceil(Δheight / 2))`, over the same
+   number of blocks. The colours come from `ShadowTable` for the receiving
+   material and colour, plus the surface's extra `shade` steps.
+2. **Reflection.** A reflecting cluster (`reflect`) mirrors the composited
+   cells above its top surface into itself: the row k blocks below the
+   surface shows the cell k blocks above it. The mirrored colour is mixed
+   toward the reflecting block's colour by `ReflectTable.mix`, and more
+   with each row by `fade`. **Ripples** shift alternate mirrored rows by one
+   whole block, stepping at `ripple.fps`. Any reflecting block she places
+   gets this; there is no reflection component. The liquid's highlights
+   (waterline, foam, glints) stay on top of the reflection. A column does
+   not mirror the material the liquid lies on at its surface, so a puddle on
+   planks and a tank against a wall are seen through rather than mirrored.
+3. **Glass and mist** show the colour composited beneath them so far
+   (glass over water shows the water), covered by
+   the colour's `cover`, else the material's, else the pack default in
+   `GlassTable`.
+4. **Light.** Emitting blocks reach cells within their radius, in
+   `LightTable.levels` quantized strengths that fall off with distance. Each
+   receiving cell answers by its `surface` (`SurfaceResponse`):
+   - **matte:** moves toward the light's colour;
+   - **glossy:** also lifts toward its ramp's lightest shade near the light;
+   - **metal:** takes the light's colour strongly, lifts furthest when lit,
+     and sinks deeper in shadow.
 
-All results are pack colours. Text frames and functional block contents are
-then drawn above their own node's art. The platform bands (§5.8) are drawn
-last.
+So a brass lamp, a tiled floor and a wool rug under the same candle each
+answer differently. The shader layer (§5.9) reads the same `surface`
+property for its smooth highlights.
+
+Every result is one colour per block, computed only from pack data. Text
+frames and functional block contents are then drawn above their own node's
+art. The platform bands (§5.8) are drawn last.
 
 **What invalidates stage B.** A region is recomposited when any of these
 change in or near it:
 - a placed raster within the region, or its position;
 - anything up to 3 blocks around it (shadow reach);
 - anything beneath a glass or mist cell;
+- anything above a reflecting surface, as far as its depth;
 - anything within the radius of a light;
 - the page size or the pack.
 
@@ -677,6 +796,16 @@ Stage A caches stay valid across moves.
 
   So a `tap-area` covering `me` never receives the tap; `me` opens the
   dialog once. Covering `me` with a `tap-area` is also a checker error.
+- **Long press** (500 ms without moving) belongs to the platform below the
+  bands and `me`, which keep their own long press (navigation §5.6):
+  - **Use mode:** on text, or on a node that holds text, it reveals the
+    text (§4.8). Elsewhere it does nothing. A long press never fires a
+    control's `click` or a `tap-area`'s `tap`.
+  - **Arrange mode** (building system §14), entered only from the profile
+    menu (navigation §5.5): on uncovered text it reveals the text; on
+    anything else it lifts the topmost node under the finger. While lifted,
+    what lies beneath it shows. Dropping it elsewhere moves it (a structural
+    patch); dropping it back in place changes nothing.
 - Dragging on art is deferred (§8).
 
 ### 5.6 Pack switching
@@ -697,7 +826,7 @@ official blocks in the format of §4, and from official blueprints whose
 bundled code supplies their data and behaviour. They are presented as what
 she brought when she moved in, and they work with her scripts switched off.
 From the first launch they are hers: every change goes through the
-patch log and can be undone (building system §14).
+room history and can be undone (design_patch_log).
 
 ### 5.8 Platform bands and the navigation bar
 
@@ -722,13 +851,16 @@ geometry, tap targets and rules (navigation §5.4).
 Light and water are drawn in two layers, like blocks and a shader pack in
 Minecraft:
 
-1. **Quantized light** (always on). Shadows, glass, light radius and, later,
-   reflection, beams and day and night are stage B rules (§5.1). Every
-   result is one pack colour per block. This is the whole picture on every
+1. **Quantized light** (always on). Shadows, glass, reflection, light by
+   surface and, later, beams and day and night are stage B rules (§5.1).
+   Water and glass already read as water and glass here: waterline, depth
+   bands, foam, glints, ripples and glare. Every result is one colour per
+   block. This is the whole picture on every
    device, and the picture the checker and the visual review judge.
 2. **The shader layer** (optional). A GPU post-processing pass over the
    composited block canvas adds what whole blocks cannot: smooth light
-   across block edges, bloom, volumetric beams and realistic water (§8). It
+   across block edges, bloom, volumetric beams, specular highlights by
+   `surface`, and realistic water with refraction and waves (§8). It
    is a user setting (off, low, high), off by default on devices below a
    measured performance tier. It never changes the cells beneath a text
    frame or a control's label, never moves a hit box, and stops under
@@ -751,10 +883,12 @@ Minecraft:
 5. Text is never made of blocks. It is drawn above its own node's art, and
    its size follows the system text size.
 6. Every control's hit box is at least the minimum of §4.1, whatever its art.
-7. Every shipped pack passes contrast for every pair in `textOn`, on the
-   block's interior colours and first shadow step. Pages use only declared
-   pairs, and every page passes contrast on the colour actually beneath its
-   text.
+7. Every shipped pack passes contrast for every recommended pair in
+   `textOn`, on the block's interior colours and first shadow step. Her pages
+   may use any text colour on any block, and may cover text. Low contrast and
+   covered text are warnings, never rejections. Official content (the
+   starter layout and the platform's own pages) follows the recommendations
+   and passes contrast.
 8. Nothing she builds draws over the platform bands (§5.8).
 9. A pattern is keyed to sheet-local positions with a fixed seed, so
    identical art resolves identically wherever it is placed. Scene effects
@@ -772,6 +906,10 @@ Minecraft:
 14. A block's properties come from its type alone, through the property
     registry. No pack, colour or placement changes them, and no stored
     structure contains a property value.
+15. Every text frame can be read on demand. Uncovered text is revealed by a
+    long press at 4.5:1 or better, above her world. Covered text shows when
+    the covering art is lifted in arrange mode (§4.8). Screen readers always
+    read it.
 
 ## 7. Failure Modes and Validation
 
@@ -794,11 +932,12 @@ The renderer re-checks at run time and reports a `problem`.
 | Skin fits | A skin covers its node's content box at every checked size | Checker |
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
 | Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
-| Text pairing | Text colour is allowed on the material beneath it (`textOn`) | Checker |
-| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. The shader layer leaves the cells beneath text untouched, so it does not change this result. | Checker, pack gate |
+| Text pairing | Text colour is recommended on the material beneath it (`textOn`). A warning on her pages; an error on official content. | Checker (warning) |
+| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. A warning on her pages; an error on official content and for a pack's recommended pairs. The shader layer leaves the cells beneath text untouched, so it does not change this result. | Checker (warning), pack gate |
+| Reveal | Every uncovered text frame is reachable by a long press, and its revealed form reaches 4.5:1 | Renderer |
 | Tap targets | Hit box at least the §4.1 minimum at every supported density | Checker, renderer |
 | `me` uncovered | No `tap-area` overlaps `me` | Checker |
-| Text uncovered | No art drawn later covers any glyph of a text frame. In every room. | Checker, renderer |
+| Text uncovered | Art drawn later covering a glyph of a text frame is a warning on her pages (lifting the art in arrange mode shows the text) and an error on official content | Checker (warning), renderer |
 | Controls usable | Judged by outcome, in every room. Art drawn later may overlap a control's skin, but not its label (its text, or its inner art when it has no text) or the cells its `focus` variant adds. No `tap-area` above a control overlaps its hit box. | Checker, renderer |
 | Depth | At most the depth cap per cell | Checker, renderer |
 | Data steps | Neighbouring steps differ visibly: at least 12 blocks change | Checker |
@@ -866,16 +1005,36 @@ measured.
 5. **Variants together.** A checkbox is checked and focused, then pressed
    and released. While pressed, the check mark, the pressed offset and the
    focus ring all show. After release, only the press drops.
-6. **Text pairings.** A test pack lets `ink` on `paint:white` and `paper` on
-   `paint:plum`. Both pages pass, and swapping the two text colours is
-   rejected.
-7. **Covering by outcome.** A washi-tape strip laid over the edge of a
-   button passes when the button's label, focus ring and hit box are
-   untouched. A sticker over one digit of an amount, and a `tap-area` laid
-   over a button, are both rejected, in her room as well.
+6. **Text pairings and reveal.** A test pack recommends `ink` on
+   `paint:white` and `paper` on `paint:plum`. Both pages pass. With the two
+   text colours swapped, both pages render, each with a warning. A long
+   press on the swapped text shows it at 4.5:1 or better, fires no `click`,
+   and fades 2 seconds after release.
+7. **Covering by outcome.**
+   - A washi-tape strip laid over the edge of a button passes when the
+     button's label, focus ring and hit box are untouched.
+   - A sticker over one digit of an amount renders with a warning. A long
+     press in use mode does not reveal the digit. In arrange mode, lifting
+     the sticker shows it, and dropping the sticker back in place leaves no
+     patch.
+   - A `tap-area` laid over a button is rejected, in her room as well.
 8. **Text without a skin.** A text frame placed directly on its parent's
    skin, as in the building system's minimal example, passes when its
    composited contrast does.
+9. **Redrawn art, same name.** She redraws Today's jar with `art.put`
+   under the same name; the page tree is unchanged. The room history
+   commits the new version, the room package's art table gives the jar a
+   new hash, and the new jar shows at once. It still shows after a restart,
+   and the user's undo shows the old jar again (design_patch_log scenario
+   10).
+10. **Water, glass and metal.** One scene holds a puddle, a window and a
+   brass lamp next to a wool rug, all under a candle.
+   - The puddle shows a waterline, darker depth bands, foam where it meets
+     the floor, and the cells above it mirrored, with rippling rows.
+   - The window shows its glare streaks and the colours behind it.
+   - Under the candle, the brass lamp lifts further and takes more of the
+     candle's colour than the rug does.
+   - With the shader layer off, every cell is one colour.
 
 ## 8. Deferred Scope
 
@@ -883,12 +1042,8 @@ measured.
 - **Light and water: the two layers of §5.9**, after the renderer's base is
   stable.
   - **Layer 1, quantized light** (always on; stage B rules on block
-    properties; output is one pack colour per block):
-    - **Water reflection** (`reflect`): the cells directly above a
-      reflecting surface are mirrored into it through a pack `ReflectTable`
-      (darker, toward the water's colour). Ripples shift reflected rows by
-      whole blocks. Any reflecting block she places gets this, with no
-      reflection component.
+    properties; output is one colour per block). Reflection, liquids, glare
+    and light by surface are in §5.1 now; still deferred:
     - **Light beams** (`beam`): a mist-like translucent block that maps what
       lies beneath it one step brighter through `LightTable`.
     - **Day and night**: an ambient light level by her local time maps
@@ -908,7 +1063,7 @@ measured.
   stored format. Recorded now for that design:
   - **Transform, never vanish.** A behaviour turns blocks into other block
     types (wood → `wood-charred` → `ash`) instead of deleting them. Today the
-    patch log already traces every removal she makes.
+    room history already keeps every state before a removal she makes.
   - **Splitting.** When a behaviour cuts an art piece apart (a plank burnt
     through the middle), the piece splits by face connectivity inside it.
     Each part keeps a traceable link to the original piece.

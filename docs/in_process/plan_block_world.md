@@ -318,7 +318,7 @@ The author's list, plus additions marked ★:
   paper, sticker rim, felt, ★cardboard.
 - **Solid colour:** 3pt (and 1.5pt for official icons only), with the most
   named colours (about 32–48).
-- **Special:** water, fire, light source, ★cloud, ★mist (translucent).
+- **Special:** water, ★stream (falling water, no reflection), fire, light source, ★cloud, ★mist (translucent).
 - **Functional:** the blocks in §3.
 
 Colours: 8–16 named colours per material, curated per material (Part I).
@@ -629,3 +629,146 @@ renamed by the patch log work.
 **Result:** Contract ready for the patch log side to review.
 **Next:** The patch log agent reviews §4.10. This side implements
 `applyOverlay` and the compiler's id check with the renderer.
+---
+### Block core: catalog v0, pack v0, stages A and B, overlay
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** New module `app/src/blocks/`, pure logic with tests (54):
+- Grid functions (§4.1), the property registry and block catalog v0. There
+  are 33 types with GPT's ids and colour names. `cloud` is solid; only
+  `mist` is see-through.
+- Pack v0 "Warm Cabin" with the pulled-back palette. Its text pairings are
+  derived by the gate (`scripts/derive-pairings.ts`), so the gate passes.
+- Stage A (variants, stretch, pattern, edges, joins, rim, torn edge,
+  overlay), stage B (height map, shadow, glass, light) and `applyOverlay`.
+
+The open question in §12 is answered in code, pending the visual review:
+- **Edges.** A rule shades from 4 or 8 neighbours, with light from the
+  top-start. Rounding drops a corner block only where two straight edges of
+  4 or more blocks meet. At 3, small pieces such as 3×3 swatches became
+  crosses.
+- **Seams.** A connected type draws its seam on the side away from the
+  light. The default is soft.
+- **Tiling.** A sheet that repeats along an axis continues past its edges,
+  so tiled walls and floors get no outline at the page edge.
+- **Scene tables.** Shadow, glass and light are small tables: a tint with a
+  mix per depth step, cover amounts, and quantized light levels. Colours
+  are mixed in OKLab.
+
+Gaps found:
+- Light text (`paper`, `honey`) passes on almost no material, so dark wood
+  cannot carry text directly.
+- The paper colours (ivory, vanilla, cream) nearly vanish on light plaster
+  walls.
+- Water over wood reads grey at the glass mix 0.4.
+
+Review images: `local_notes/pixel_test/showcase/` (`scripts/render-blocks.ts`).
+**Result:** Milestone 1 code; not committed. Design docs untouched.
+**Next:** An independent GPT visual review against the references, then the
+author's look. Then Skia (milestone 2).
+---
+### Free text, long-press reveal, surfaces, water and glass, design 0.1.7
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** After seeing the first renders, the author decided:
+- **Text.** Any text colour on any block is allowed. Low contrast and
+  covered text are warnings, not rejections. In exchange, a long press
+  reveals any text at 4.5:1 or better. The author's rule: the platform
+  gives mechanisms, and how she uses them (hiding a clue, a quiet label) is
+  hers. The reveal therefore applies to all text alike.
+- **Arrange mode.** It is entered only from the profile menu (option B of
+  four; the others were the header row, her dialog and the dock), so that
+  long press is free for reveal. In arrange mode, a long press on anything
+  but text picks it up.
+- **Surfaces.** Materials answer light by what they are. The new property
+  `surface` (matte, glossy, metal) drives a per-surface light response, the
+  quantized counterpart of a Minecraft labPBR material pack. The shader
+  layer reads the same property.
+- **Water and glass** are made convincing in the quantized layer, from
+  techniques in well-made 2D games:
+  - waterline, depth bands, shore foam and glints;
+  - mirrored reflection with whole-block ripples;
+  - diagonal glare on glass;
+  - cover set per material.
+
+  The shader layer adds refraction and smooth waves later.
+
+Docs updated: design 0.1.7, building system 0.12.0 (§13, §14), PRINCIPLES
+§2.1 (the readability floor is kept by a mechanism), SPEC validation layer,
+and a pending note in navigation §5.5.
+
+Follow-up the same day: covered text is not revealed by a long press; it
+shows when the user lifts the covering art in arrange mode, and dropping it
+back leaves no patch. Sub-pages get the profile button at the top end,
+opposite the back button. The user may arrange her room too, without pins
+or preferences; she may keep, comment on or move back what the user
+changed, so it stays entirely hers (SPEC).
+
+Left open:
+- a GPT reference sheet for water and glass in the Warm Cabin palette.
+**Result:** Design 0.1.7 written, then implemented in the block core
+(65 tests). GPT's water, glass and light study (`warm_cabin/07`–`09`,
+`water_glass_rules.md`) supplied the values; its re-derived 128 colour
+ramps were not taken, because their luma-based pull-back greys the palette,
+the look the author rejected. Rebuilding its scenes from blocks showed
+three gaps, now rules in §5.1:
+- Puddles and tanks mirrored the floor or wall they lie on.
+- Glass at cover 0.18 was invisible: outlines and glare are now opaque.
+- Glass over water showed the wall instead of the water.
+
+The tap stream still mirrors its pipe; falling water is left for later.
+**Next:** The GPT visual review of the block core renders.
+---
+### Room history replaces the patch log
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The data agent replaced the replayed patch log with a room
+history of content-addressed snapshots (ADR-0006, design_patch_log 0.2.1;
+both uncommitted on `main` at the time). Design 0.1.7 §4.9–§4.10 follows:
+- **No more replay.** A room is the user's own copy, so the retired-id list
+  and the generated-id restriction are dropped. A patch is applied once, at
+  commit.
+- **Shared document shape.** `applyOverlay` takes any document with `pages`
+  and `arts` and passes the other fields through.
+- **Art identity.** `ArtRef` is the history's object hash. Art names become
+  hashes through the package's art table, so redrawn art shows at once.
+
+Two conflicts were sent back to the data side:
+- **Her room.** Their doc makes it not editable by the user. The author
+  decided today that the user may arrange it, without pins.
+- **Long press.** Their doc uses it for provenance, but here it reveals text
+  and, in arrange mode, lifts things. Provenance is proposed for the
+  selection in arrange mode instead.
+**Result:** Design and `overlay.ts` updated (67 tests). The links to
+ADR-0006 and design_patch_log resolve once those files reach `main`.
+**Next:** The data agent aligns the two conflicts; the GPT visual review.
+---
+### First GPT visual review applied
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** GPT judged the pond and the rose glass on target. It ranked the
+fixes: the light study, then falling water and the puddle, then wall
+noise and paper. Applied:
+- **Ice.** As a see-through block, it skipped the light lift. Lit glass
+  and ice now lift their own shade before being seen over what lies
+  beneath. Ice no longer reflects; a cube mirroring the wall looked wrong.
+- **Falling water** is a new block type, `stream`. It shares water's
+  colours, has no reflection, and its vertical fibre cycles downward.
+- **Pack data:**
+  - wool `cluster 2`, metal and ice `stripe 5`, plaster noise 0.05;
+  - ice cover 0.72, mist cover 0.34, `water:brook` cover 0.68;
+  - new ramps for `planks:maple` and `torn:apricot`, so they separate from
+    oak and sand.
+- **Scenes:**
+  - The light study puts five materials around the candle on a cocoa wall.
+    The pink halo became a warm brown one.
+  - The room's paper sits on dark wood boards; the desk has legs; the lamp
+    has a dark cap.
+  - The fish are 8×5 with an eye; the jar has shoulders; mist is in
+    staggered short segments.
+
+Text stays as GPT advised for v0: ink on light paper or plaster signs, and
+cocoa paint signs for light text.
+**Result:** 68 tests. The stream type is catalog content; plan §10 gains it.
+**Next:** The author's look at the renders, then a commit and milestone 2
+(Skia).

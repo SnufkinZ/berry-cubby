@@ -89,7 +89,9 @@ clear:
   walls), data that is never lost or corrupted, permissions and "on whose
   behalf" an action runs, on-time reminders, hard pins, formatting of values
   for the user's language and region, and quality floors (minimum importance,
-  contrast, tap-target size).
+  text that can always be read on demand, tap-target size). A floor is kept
+  by a mechanism, such as a long-press reveal, never by forbidding her
+  choices: low contrast is a warning she may ignore.
 - **Content (owned by her).** What she says and writes, how she decorates, how
   she reacts, what she remembers, whether she stands her ground: all decided by
   her personality. Also the **domain logic** of what she builds: how a budget

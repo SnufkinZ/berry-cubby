@@ -253,7 +253,7 @@ She acts silly and forgets things, but she can go back to the chat log and notes
 | Space | Rule |
 |---|---|
 | **Load-bearing walls** | Fixed: her figure and the floating dialog for talking to her, the way back to the main space, global search, and a few other frames. |
-| **Her room** | **The only space entirely free for her**, her self-expression. How it's arranged indirectly reflects her inner state: what she's into lately, her mood, how close she is to you. Layer 4 is invisible, but you can read it in her room. |
+| **Her room** | **The only space entirely free for her**, her self-expression. The user may rearrange it, but nothing there binds her: she may keep the change or move things back. How it's arranged indirectly reflects her inner state: what she's into lately, her mood, how close she is to you. Layer 4 is invisible, but you can read it in her room. |
 | **Service spaces** | Home, schedule, tasks, goals, etc. She must **seriously support the user**, adapting to the user's needs and caring whether it's comfortable to look at. She can leave a few traces (a sticky note, herself standing in a corner) to keep the feeling that "she's looking after this for me". |
 
 ### How often service spaces change
@@ -400,7 +400,7 @@ Principles only; the building system's contract is [design_building_system.md](d
 2. **Material language: she builds from official blocks, she doesn't paint.** Pages are described structurally (a JSON component tree with art made of named blocks): no compilation, no colour values, and a freedom bounded by official materials rather than ready-made shapes. See industry server-driven UI (e.g. Airbnb's and Lyft's approaches) and Microsoft Adaptive Cards.
 3. **Data separate from arrangement.** Tasks, notes, goals and other data are one layer; page layout is another, and layout only **references** data. Otherwise, when a task changes, the sticky note on the wall goes stale.
 4. **Incremental changes.** She changes pages through patch operations like "add, move, change property, delete" rather than redrawing the whole page each time. This saves cost, enables animation and undo, eases validation, and can become a "decorating diary".
-5. **Validation layer.** Invalid structures are sent back for her to redo; overflow, contrast and similar issues are fixed automatically.
+5. **Validation layer.** Invalid structures are sent back for her to redo; overflow and similar issues are fixed automatically. Low contrast and covered text are warnings she may ignore; a long press reveals uncovered text, and covered text shows when its cover is moved aside.
 6. **Layer 4 acts on behavior, not as readable material.** It works as personality descriptions, behavior parameters and retrieval preferences; every entry has a source so deletions propagate.
 7. **Sleep is batch processing.** Diary tidying, memory weaving and writing up her life while the user was away all run in batch while she "sleeps".
 8. **Safety detection is independent of her.** Crisis-signal detection and content-boundary checks are handled by an independent system and don't rely on her output.
