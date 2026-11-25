@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.1.7
+> **Version:** 0.1.8
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -294,6 +294,7 @@ interface StylePack {
   reveal: { plate: RGB }             // backing plate behind revealed text when outline and glow fall short (§4.8)
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
   chrome: { navBar: 'pixel' | 'smooth' }
+  transitions: { add: string; remove: string; move: string; redraw: string }   // effect type ids (§5.10)
   icons?: Record<string, ArtRef>
 }
 type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 2–5 shades used by pattern and edges;
@@ -481,6 +482,7 @@ art she places inside.
 | `portal` | `click` | Navigates through the navigation rules (navigation §4.3) |
 | `me` | — | Her figure in a room (navigation §4.5). The platform owns its tap: it opens the floating dialog (navigation §5.7). Accessibility: a button, "Talk to {name}". Its art is her official character art: pixel art on the same 3pt block grid as her world, which she cannot edit. She chooses where it stands. |
 | `tap-area` | `tap` | Reports taps on art in block coordinates (§5.5) |
+| `effect` | — | Plays an official effect at its place (§5.10). It is drawn above the scene and never takes taps |
 
 Every control's hit box is at least the minimum in §4.1, whatever the size
 of its art.
@@ -774,9 +776,16 @@ Stage A caches stay valid across moves.
 - **System motion** runs on the UI thread at the display's frame rate: page
   transitions, sheets, the dialog, her body being dragged, and the dock.
   Layers move by physical pixels, so blocks stay crisp.
-- **World animation** moves in whole blocks. `frames` play at 4–12 fps;
-  palette cycling runs at up to 10 steps per second. Playback is the
+- **Movement is smooth; content changes in steps.** Anything that changes
+  position (a transition, a particle, a pressed offset) moves smoothly,
+  aligned to physical pixels, as a layer above the scene (§5.10). What a
+  block shows changes in steps, like pixel art: `frames` play at 4–12 fps,
+  and palette cycling runs at up to 10 steps per second. Playback is the
   renderer's.
+- **At rest, everything sits on the grid.** A moving piece lands on whole
+  blocks, and the scene's shadow, glass and light are recomputed there. A
+  block in motion is still one 3pt block of one colour, so motion never
+  adds a second resolution (§0).
 - **Provisional limits per page** (§7.3): 30 animated art pieces, and
   palette cycling over 30% of the visible area.
 - **Reduced motion.** Frames hold frame 0 and cycling stops. System motion
@@ -869,6 +878,65 @@ Minecraft:
    reduced motion and low-power mode. Block colours, art and structures are
    the same with it on or off.
 
+### 5.10 Effects and transitions
+
+Effects are made of blocks: every particle is one 3pt block of one pack
+colour, chosen by `BlockRef`. Particles move smoothly (§5.4).
+
+**Effect types are official**, like block types. She uses them by name and
+cannot invent new ones; when and where she plays them is hers.
+
+```ts
+interface EffectType {
+  id: string                                // 'puff', 'pop', 'sparkle', 'confetti', 'hearts', 'dust', …
+  blocks: BlockRef[]                        // default particle colours
+  count: number; life: number               // particles per play; lifetime in ms
+  motion: { speed: number; spread: number; gravity: number; drag: number }  // blocks per second, degrees, …
+  shrink?: true                             // particles shrink to nothing at the end of their life
+  params: ('blocks' | 'count' | 'direction')[]   // what a caller may set
+}
+```
+
+**Her effects.** An `effect` node plays its type when its bound `play`
+value changes to a new value, or once when it appears with `play="appear"`:
+
+```html
+<effect type="confetti" :play="doneCount" blocks="paint:honey, paint:rose" />
+```
+
+This works with her scripts off: a binding and a patch are enough. Taps
+pass through effects.
+
+**Transitions are the platform's.** Every change of a room's tree (hers,
+the user's from arrange mode, an undo, redo or restore) is animated:
+
+| Change | Transition (Warm Cabin v0; to be designed with the author) |
+|---|---|
+| Added | Pops in from a point with a small overshoot (`pop`) |
+| Removed | Squashes, then bursts into a puff of block smoke (`puff`) |
+| Moved | Hops along a short arc and lands with a little dust (`dust`) |
+| Art redrawn under the same name | A sparkle, then the new drawing (`sparkle`) |
+| Undo, redo, restore | The same transitions; a pack may play them reversed |
+
+- **What changed** comes from comparing the tree on screen with the next
+  one, by node id and art hash (§4.9). So every source of change is
+  animated alike. The room history's `changes` list (design_patch_log
+  §4.3) gives the same answer and serves as a check.
+- **The pack chooses the transitions** (`StylePack.transitions`, names of
+  effect types). Each style pack can have its own feel; the rule of what
+  is animated stays the platform's.
+- **Transitions never block input.** A tap during a transition goes to the
+  new tree. A transition lasts at most 400 ms; a change that arrives during
+  one finishes it at once.
+
+**Rules for both.**
+- Effects and transitions draw below the platform bands (§5.8).
+- They may pass over text and controls but never stay on them, and never
+  take taps.
+- **Reduced motion:** no particles; transitions become a short cross-fade.
+- **Provisional limit:** 300 live particles per page, measured with the
+  canvas (§7.3). Plays beyond it are dropped, oldest first.
+
 ## 6. Invariants
 
 1. She refers to blocks only by `BlockRef`. No colour value appears in her
@@ -912,6 +980,10 @@ Minecraft:
     long press at 4.5:1 or better, above her world. Covered text shows when
     the covering art is lifted in arrange mode (§4.8). Screen readers always
     read it.
+16. Every block, in motion or at rest, is one 3pt block of one colour.
+    Positions move smoothly; at rest, every block sits on the grid.
+    Effects and transitions never take taps and never draw over the
+    platform bands.
 
 ## 7. Failure Modes and Validation
 
@@ -966,6 +1038,7 @@ measured.
 | Limit | Value | Emulator evidence (Skia, fps average/lowest second) |
 |---|---|---|
 | Sheets covering one cell | 16 | Scrolling 16 and 32 sheets: about 52–57 standard, 55–57 low-spec; 16 leaves room for animation and effects |
+| Live particles per page | 300 | Not yet measured; set with the canvas (milestone 2) |
 | Animated art pieces per page | 30 | 30 pieces at 8 fps: 56.5/55 standard, 52.5/51 low-spec |
 | Palette cycling area | 30% of the visible area, 10 steps per second | 51.2/48 standard, 50.7/42 low-spec, with the JS thread dropping to 9 fps. Cycling must run on the UI side, never stepped from JS |
 | Script-art redraws per page | 10 per second, each at most 40×40 blocks | 10 Hz updates all visible: P95 about 48 ms standard, 19 ms low-spec. 20 Hz at 40×40 dropped slots |
@@ -1029,14 +1102,20 @@ measured.
    new hash, and the new jar shows at once. It still shows after a restart,
    and the user's undo shows the old jar again (design_patch_log scenario
    10).
-10. **Water, glass and metal.** One scene holds a puddle, a window and a
-   brass lamp next to a wool rug, all under a candle.
-   - The puddle shows a waterline, darker depth bands, foam where it meets
-     the floor, and the cells above it mirrored, with rippling rows.
+10. **Water, glass and metal.** One scene holds a pond, a puddle, a window
+   and a brass lamp next to a wool rug, all under a candle.
+   - The pond shows a waterline, darker depth bands, foam where it meets
+     the bank, and what stands above it mirrored, with rippling rows.
+   - The puddle shows the floor through it, with a darker rim.
    - The window shows its glare streaks and the colours behind it.
    - Under the candle, the brass lamp lifts further and takes more of the
      candle's colour than the rug does.
    - With the shader layer off, every cell is one colour.
+11. **Transitions and effects.** She removes a lamp: it bursts into a
+    puff of block smoke while the rest of the page is already usable. The
+    user's undo pops it back. A `confetti` effect bound to the done count
+    plays once per checked task, with her scripts off. With reduced motion,
+    both become a short cross-fade with no particles.
 
 ## 8. Deferred Scope
 

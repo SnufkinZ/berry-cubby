@@ -2,6 +2,22 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.1.8
+
+- **Movement is smooth; content changes in steps** (§5.4). Positions
+  (transitions, particles, pressed offsets) move smoothly, aligned to
+  physical pixels. Frames and palette cycling still change in steps. At
+  rest every block sits on the grid (invariant 16).
+- **Effects and transitions** (§5.10):
+  - Official effect types, made of 3pt blocks, which she plays through an
+    `effect` node, with her scripts off too.
+  - Platform transitions for every tree change (add, remove, move, redraw;
+    undo, redo and restore alike), found by comparing trees. The pack
+    chooses them (`StylePack.transitions`).
+  - They never block input or take taps, cross-fade under reduced motion,
+    and a page holds at most 300 live particles (provisional).
+- Acceptance 10 matches the puddle rule of 0.1.7; acceptance 11 is new.
+
 ## 0.1.7
 
 - **Room history (ADR-0006, design_patch_log 0.2.1).**

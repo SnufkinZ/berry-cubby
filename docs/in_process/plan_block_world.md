@@ -772,3 +772,24 @@ cocoa paint signs for light text.
 **Result:** 68 tests. The stream type is catalog content; plan §10 gains it.
 **Next:** The author's look at the renders, then a commit and milestone 2
 (Skia).
+---
+### Smooth movement, effects and transitions, design 0.1.8
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The author wants effects and smooth movement ("jumping block
+by block does not look good"). Design 0.1.8:
+- **Movement is smooth, content changes in steps.** Positions move
+  smoothly, aligned to physical pixels. Frames and palette cycling still
+  step, as pixel art does. At rest, everything sits on the grid. A moving
+  block is still one 3pt block, so motion adds no second resolution
+  (PRINCIPLES §2.5).
+- **Effect types are official, made of blocks.** She plays them through
+  an `effect` node; by the sandbox test her script art (10 redraws a
+  second) cannot do particles.
+- **Transitions are the platform's**, for every tree change. The cute
+  direction is recorded on the roadmap (`914febc`), and the exact styles
+  are still to be designed with the author. Packs name them.
+- **Weather and ambient effects** (rain, leaves, fireflies) stay with the
+  block behaviours; glow and bloom stay with the shader layer.
+**Result:** Design 0.1.8.
+**Next:** Milestone 2: the Skia canvas, with transitions and particles.
