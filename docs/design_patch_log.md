@@ -1,8 +1,8 @@
 # Room History (Versions, Undo, Restore and Saved Layouts)
 
 > **Scope:** The device's history of every room the user has. It covers: creating a room by copying a blueprint; the room's document; the linear timeline of content-addressed versions; changes by structural patch; undo, redo and restore; saved layouts; pins; editing rights; the package a room opens with; and the history and provenance read by her view, notices and chat.
-> **Version:** 0.2.2
-> **Status:** In Review
+> **Version:** 0.2.3
+> **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0006](decisions/ADR-0006-room-history-snapshots.md); [plan_patch_log.md](in_process/plan_patch_log.md); [design_block_world.md](ui/design_block_world.md) §4.10; [design_data_layer.md](design_data_layer.md) §5.1–§5.4, §5.7; [design_building_system.md](design_building_system.md) §11, §14, §15; [design_isolated_engine.md](design_isolated_engine.md) §4.1, §5.4; [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [PRINCIPLES.md](PRINCIPLES.md) §2.2, §2.5
 > **Location:** `docs/design_patch_log.md`
 
@@ -201,7 +201,8 @@ interface RoomHistory {
                to: { version: number } | { layout: string } }): Result
   saveLayout(r: { room: string; name: string }): { id: string }
   deleteLayout(id: string): void
-  pin(r: { room: string; node: string; pinned: boolean }): void
+  pin(r: { room: string; node: string; pinned: boolean }):
+    { ok: true } | { ok: false; reason: 'not-allowed' }
 }
 
 type Result =
@@ -228,7 +229,9 @@ type Result =
 - **A change touches a pinned node `P`** when, comparing the head document
   with the outcome, any of these differs:
   - whether `P` exists, its parent, and its place (in a flow container, the
-    ids of the siblings before it, in order; on a canvas, its cell);
+    ids of the siblings before it, in order; on a canvas, its cell and its
+    drawing order among the overlapping siblings, since a move re-appends a
+    node and can bring it in front of another);
   - `P`'s props, bindings, text and hidden flag;
   - `P`'s subtree, compared the same way;
   - any ancestor's parent, place or hidden flag;
@@ -329,7 +332,8 @@ In one SQLite transaction:
    stack and clear the redo stack.
 
 `changes` is found by comparing the parent and the new document: node ids
-whose existence, parent, place, props, bindings, text or hidden flag differ,
+whose existence, parent, place (on a canvas including drawing order),
+props, bindings, text or hidden flag differ,
 and art names whose art differs.
 
 A refusal commits nothing. After a commit, `onChange` fires and an open room
@@ -505,7 +509,10 @@ block world `applyOverlay`):
 - a version that only redraws an art piece under the same name yields a
   different package hash;
 - a format-1 snapshot opened through a newer adapter is unchanged in
-  storage.
+  storage;
+- two overlapping canvas items that swap front and back without moving count
+  as changed, for pins, `changedSince` and provenance;
+- `pin` in her room returns `not-allowed`.
 
 **Acceptance scenarios:**
 1. **Bring back what she undid.** The user moves the lamp. She undoes it,

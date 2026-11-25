@@ -1,7 +1,7 @@
 # Room History: Versions, Undo and Saved Layouts
 
 **Type:** New Feat
-**Status:** Discussion note
+**Status:** In progress
 **Priority:** High
 **Date:** 2026-11-24
 **Owner:** fullstack
@@ -399,3 +399,18 @@ which the author confirmed here:
 Building system §14 is revised when the room history is implemented.
 **Result:** `docs/design_patch_log.md` 0.2.2, In Review.
 **Next:** The author approves the design.
+---
+### Design approved, 0.2.3
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** A GPT re-review recommended approval and two local fixes:
+- drawing order on a canvas counts as a change;
+- `pin` returns `not-allowed`.
+
+The author approved the design. Implementation follows the usual split: GPT
+implements and Claude reviews. Art storage, `ArtRef` and the art table in
+the package are built now; only the visual check of a redrawn art piece
+waits for the block renderer.
+**Result:** `docs/design_patch_log.md` 0.2.3, Approved for implementation.
+**Next:** GPT implements the storage core, opening rooms from history,
+reloading open rooms and a development page; Claude reviews.

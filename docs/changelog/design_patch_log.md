@@ -2,6 +2,10 @@
 
 Source: [design_patch_log.md](../design_patch_log.md)
 
+## 0.2.3
+
+- Approved for implementation. On a canvas, a node's place includes its drawing order among overlapping siblings, so a move that only brings an item to the front counts as a change. `pin` returns `not-allowed` in rooms that are not pinnable.
+
 ## 0.2.2
 
 - Aligned with the block world agent and the author's decisions of 2026-11-25. Page trees are `TreeNode`; an art piece's object hash is its `ArtRef`, shared by storage, the package hash and the renderer. The user may change every room, her room included; pins are allowed everywhere except her room. Provenance and undo of an item move from long-press to selecting the item in arrange mode; long-press reveals text in use mode and picks an item up in arrange mode.
