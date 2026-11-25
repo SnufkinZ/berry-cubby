@@ -11,7 +11,8 @@
 
 | Doc | Priority | Status | Next action |
 |---|---|---|---|
-| [plan_block_world.md](plan_block_world.md) | High | In progress | `docs/ui/design_block_world.md` 0.1.4 approved for implementation (Skia, ADR-0005). Next: block catalog v0 and pack v0 (settle edge and join rules), then the block renderer, starter layout, and the rebuild (§9 steps 5–6). Patch overlay, decorating diary and undo storage belong to the separate data-and-history work. |
+| [plan_block_world.md](plan_block_world.md) | High | In progress | `docs/ui/design_block_world.md` 0.1.4 approved for implementation (Skia, ADR-0005). Next: block catalog v0 and pack v0 (settle edge and join rules), then the block renderer, starter layout, and the rebuild (§9 steps 5–6). Patch overlay, patch log and undo storage belong to plan_patch_log. |
+| [plan_patch_log.md](plan_patch_log.md) | High | Discussion note | Storing, ordering and undoing structural patches on the device (the "decorating diary", renamed patch log). Review fixes in; retention decided (life of the install). Patch contract agreed in design_block_world 0.1.6 §4.10. Next: write the patch log design. |
 | [plan_roadmap.md](plan_roadmap.md) | High | In progress | Art direction chosen (pixel blocks, see plan_block_world). In parallel, measure the engine on a physical Android phone before setting limits, and validate the iOS build. |
 
 ## Completed — kept for history, do not maintain

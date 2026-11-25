@@ -27,5 +27,6 @@ docs/in_process/
 |-- CLAUDE.md        # this map
 |-- priority.md      # the priority board
 |-- plan_roadmap.md  # phases, MVP scope, open questions
-`-- plan_block_world.md # pixel blocks as the visual system (ADR-0004)
+|-- plan_block_world.md # pixel blocks as the visual system (ADR-0004)
+`-- plan_patch_log.md   # storing, ordering and undoing structural patches on the device
 ```
