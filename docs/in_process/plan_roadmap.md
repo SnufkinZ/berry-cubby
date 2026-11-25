@@ -28,6 +28,20 @@ Source: the project author, in design conversations on 2026-11-20 and
 - The author has not yet decided: product name, launch regions, data storage
   location, pricing, community form, art production approach (see the open
   questions below, which remain the author's to decide).
+- **Room change animation and sound (2026-11-25).**
+  - Changes to a room need transition animation: undo, restore, her changes
+    and the user's. The author prefers cute effects, such as an item
+    vanishing with a "pop" and shrinking into a puff of smoke. The details
+    are to be discussed later.
+  - Sound is not in the MVP and will be designed on its own. By resolution
+    alignment (PRINCIPLES §2.5), she composes with official instruments,
+    rather than picking from a library of ready-made sound effects.
+  - The author dislikes chiptune music as too noisy. Official instruments
+    should sound pleasant, at least like *Sky: Children of the Light*.
+    Official pre-written scores are offered as well.
+  - She may play sound and music on her own, not only when the user taps.
+    She cannot change the volume. Scores keep dynamics (louder and softer
+    notes).
 ---
 ## Part II — Plan Author Analysis and Proposed Design
 
@@ -138,6 +152,10 @@ blueprint sharing; capability DLC.
 - [ ] The list of differences from Vue and how the manual explains them.
 
 **Product**
+- [ ] Sound design (after the MVP): official instruments and their curated
+  ranges, official scores, when she may play on her own, and the user's
+  mute control.
+- [ ] Transition animation for room changes (with the block renderer).
 - [ ] The product's official name.
 - [ ] Conditions for opening the diary to the user.
 - [ ] The intimacy level that unlocks private notes, and how it's judged.
@@ -278,3 +296,15 @@ its upstream contracts describe the implemented behavior.
 **Result:** Today uses shared task records. Passive rooms receive successive
 commits. SQLite persists named room state and record updates together.
 **Next:** iOS acceptance and physical-device budget measurements remain open.
+
+### Room history, transition animation and sound direction
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** The author chose linear content-addressed snapshots for room
+history (ADR-0006, `design_patch_log.md`). Official rooms are starting points
+copied into the user's room and never updated in place. The author also set
+directions for room transition animation and for sound (Part I).
+**Result:** Sound is deferred until after the MVP with a recorded direction;
+transition animation is an open item with the block renderer.
+**Next:** Approve the room history design; design sound on its own after the
+MVP.
