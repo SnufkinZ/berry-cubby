@@ -15,3 +15,6 @@ __pycache__/
 # Personal Chinese drafts (originals of the English specs in docs/)
 local_notes/
 .engine-build/
+
+# Android Gradle cache for the body gesture module
+/app/modules/body-gesture/android/.gradle/
