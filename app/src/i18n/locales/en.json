@@ -152,6 +152,31 @@
   "companion": {
     "placeholder_name": "Momo"
   },
+  "history": {
+    "title": "Room history",
+    "today": "Today",
+    "home": "Companion’s room",
+    "head": "Head {{head}} · Undo {{undo}} · Redo {{redo}}",
+    "user": "User",
+    "her": "Companion",
+    "node": "Node ID",
+    "apply": "Apply sample",
+    "undo": "Undo",
+    "redo": "Redo",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "provenance": "Item provenance",
+    "version": "Version to restore",
+    "restore": "Restore version",
+    "name": "Layout name",
+    "save": "Save layout",
+    "layout": "Restore {{name}} (v{{n}})",
+    "entries": "Recent history",
+    "earlier": "Show earlier versions",
+    "typing": "Test typing on Today",
+    "checks": "Run device checks",
+    "reloaded": "Reloaded v{{n}}"
+  },
   "shell": {
     "body_pin": "Pin here",
     "body_unpin": "Unpin",
