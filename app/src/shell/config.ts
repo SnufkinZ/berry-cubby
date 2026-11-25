@@ -43,7 +43,7 @@ export const DOCK: DockSlot[] = [
 
 export const HOME_ROOM = 'today';
 
-/** The room packages the logic layer may open. */
+/** First-install blueprints. Existing rooms open from their stored heads. */
 export const ROOM_PACKAGES = packages;
 
 /** What the stack rules need to know about rooms (§5.2). */

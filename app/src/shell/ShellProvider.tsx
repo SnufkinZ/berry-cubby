@@ -22,7 +22,8 @@ import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
 import { deviceStore } from '../data/sqlite';
-const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore);
+import { onCatalogChange, prepareRoomCatalog, roomSource } from './roomHistory';
+const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore, roomSource);
 
 export type StackItem = HostedEntry;
 
@@ -115,6 +116,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [dialogHistory] = useState(() => createDialogHistory(() => setDialogFor(null)));
   useEffect(() => dialogHistory.attach(), [dialogHistory]);
   const [scrollMemory] = useState(() => new Map<string, number>());
+  const [catalogReady, setCatalogReady] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    // A failed read is retried by the connection, which owns suspension and Retry.
+    prepareRoomCatalog().catch(() => {}).finally(() => { if (mounted) setCatalogReady(true); });
+    return () => { mounted = false; };
+  }, []);
 
   const log = useCallback((room: string, problem: Problem) => {
     if (__DEV__) console.warn(`[room ${room}] ${problem.code}: ${problem.detail}`);
@@ -162,11 +170,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // ── rooms (§4.4, §5.3) ───────────────────────────────────────────────────
   const [host] = useState(() => new RoomHost(logic, WORLD, (room, p) => log(room, p)));
   const hostVersion = useSyncExternalStore(host.subscribe, host.getVersion);
+  useEffect(() => onCatalogChange(() => host.sync(stackRef.current)), [host]);
 
   useEffect(() => {
     stackRef.current = stack;
-    host.sync(stack);
-  }, [stack, host]);
+    if (catalogReady) host.sync(stack);
+  }, [stack, host, catalogReady]);
 
   useEffect(() => () => host.close(), [host]);
 
@@ -192,7 +201,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // ── launch (§5.1): external targets open above Today ────────────────────
   const launched = useRef(false);
   useEffect(() => {
-    if (launched.current || !stack.length) return;
+    if (!catalogReady || launched.current || !stack.length) return;
     launched.current = true;
     if (stack.length !== 1) return;
     const first = stack[0].entry;
@@ -203,7 +212,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       router.replace(hrefFor(home) as never);
       if (target) router.push(hrefFor(target) as never);
     }, 0);
-  }, [stack, router]);
+  }, [stack, router, catalogReady]);
 
   // ── Android back (§5.2): the dialog first, then the stack rules at a base ─
   useEffect(() => {

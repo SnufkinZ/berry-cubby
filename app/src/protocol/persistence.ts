@@ -5,6 +5,10 @@ export const dataLimits = Object.freeze({
   dataTurns: 8, changeLogBytes: 4 * 1024 * 1024,
 });
 
+export const historyLimits = Object.freeze({
+  patchBytes: 256 * 1024, operations: 500, layouts: 50, layoutName: 80,
+});
+
 export interface StoredCheckpoint {
   state: Record<string, Json>;
   dates: (string | number)[][];

@@ -41,6 +41,9 @@ export default function RootLayout() {
                   options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
                 />
                 <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
+                <Stack.Protected guard={__DEV__}>
+                  <Stack.Screen name={ROUTE.dev} />
+                </Stack.Protected>
               </Stack>
               <CompanionBody />
               <Dock />

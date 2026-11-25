@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.1.3
+
+- Migration 3 adds the room history's tables on the store's connection, with `read` and `write` helpers. History limits join the shared limits.
+
 ## 0.1.2
 
 - The author approved 0.1.1 and two amendments: only a room's own query changes count toward the eight-turn limit, and `db.update` clears optional fields with `null`. Implemented the SQLite store, persisted checkpoints, shared data contracts, declared subscriptions and buffered writes. The web worker patch checks the reviewed dependency version on install.

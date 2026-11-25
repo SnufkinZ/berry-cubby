@@ -2,6 +2,10 @@
 
 Source: [design_patch_log.md](../design_patch_log.md)
 
+## 0.3.0
+
+- Implemented storage, opening rooms from their history, reloading open rooms and a development page. Adding or removing other items no longer moves a node: place is compared only against siblings present in both versions. History records the fewest moved nodes, while a pin is touched by any change in its order or front/back relation with an existing item; a new item may cover a pinned one. Ambiguous swaps keep the other node for `changedSince`. A derived `owners` table keeps the cost of `affectsHers` independent of the history's length. Canonical JSON and the package source are specified; several heads behind one turn reload once.
+
 ## 0.2.3
 
 - Approved for implementation. On a canvas, a node's place includes its drawing order among overlapping siblings, so a move that only brings an item to the front counts as a change. `pin` returns `not-allowed` in rooms that are not pinnable.

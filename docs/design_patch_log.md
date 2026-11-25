@@ -1,19 +1,14 @@
 # Room History (Versions, Undo, Restore and Saved Layouts)
 
 > **Scope:** The device's history of every room the user has. It covers: creating a room by copying a blueprint; the room's document; the linear timeline of content-addressed versions; changes by structural patch; undo, redo and restore; saved layouts; pins; editing rights; the package a room opens with; and the history and provenance read by her view, notices and chat.
-> **Version:** 0.2.3
-> **Status:** Approved for implementation
+> **Version:** 0.3.0
+> **Status:** Partially built (storage, opening and reloading rooms, development page; arrange mode, notices and her pipeline pending)
 > **Prerequisite:** [ADR-0006](decisions/ADR-0006-room-history-snapshots.md); [plan_patch_log.md](in_process/plan_patch_log.md); [design_block_world.md](ui/design_block_world.md) §4.10; [design_data_layer.md](design_data_layer.md) §5.1–§5.4, §5.7; [design_building_system.md](design_building_system.md) §11, §14, §15; [design_isolated_engine.md](design_isolated_engine.md) §4.1, §5.4; [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [PRINCIPLES.md](PRINCIPLES.md) §2.2, §2.5
 > **Location:** `docs/design_patch_log.md`
+> **Code:** `app/src/history/**`, `app/src/protocol/canonical.ts`, `app/src/shell/roomHistory.ts`, `app/src/dev/HistoryPanel.tsx`, `app/src/dev/HistoryTypingSheet.tsx`, `app/src/dev/historyChecks.ts`, `app/scripts/accept-history-*`
 
-This is a pre-implementation contract; no code implements it yet. When code
-lands, this doc gains a `Code` line covering a new module under
-`app/src/history/` and the data layer migration that adds its tables. The
-file keeps its earlier name, `design_patch_log.md`, because other docs link
-to it.
-
-This doc replaces the "decorating diary" of the upstream docs, which are
-revised when it is implemented (plan_patch_log §6).
+The file keeps its earlier name, `design_patch_log.md`, because other docs
+link to it. The tables are added by data layer migration 3 (data layer §4.1).
 
 ## 0. Design Intent
 
@@ -106,7 +101,10 @@ The history treats page trees and art as opaque values passed to and from
   `<12 hex digits of Unix time in ms><16 hex random digits>`. They fit block
   world's created ids, `u.<patch id>.<n>`.
 - **Object hashes** are SHA-256 of an object's canonical JSON, in lowercase
-  hex. An encrypted backup may name objects differently (ADR-0006).
+  hex. Canonical JSON is `JSON.stringify` with object keys sorted and array
+  order kept (`protocol/canonical.ts`); the room compiler, snapshots and
+  package hashes share it. An encrypted backup may name objects differently
+  (ADR-0006).
 - **A version** has a per-room number `n`, its revision, starting at 1 and
   never reused. It also has a global `id`: the hash of its record (room,
   `n`, parent id, manifest hash, kind, time). The global id lets sync exchange
@@ -158,6 +156,7 @@ versions(id PK, room, n, parent, manifest, time, actor, kind,
 rooms(room PK, head, blueprint, pinnable, undo JSON, redo JSON)
 pins(room, node, time, PRIMARY KEY(room, node))
 layouts(id PK, room, name, time, version)
+owners(room, part, id, creator, last, PRIMARY KEY(room, part, id))
 ```
 
 - `kind` is `create`, `change`, `undo`, `redo` or `restore`. `actor` is
@@ -166,9 +165,17 @@ layouts(id PK, room, name, time, version)
   is the change's patch; `source` is the version an undo, redo or restore
   copied, or the blueprint for `create`.
 - `changes` lists what differs from the parent: node ids added, removed and
-  changed, and art names added, removed and changed (§5.2).
+  changed, and art names added, removed and changed (§5.2). When a move
+  could be attributed to either of two nodes, it also lists the other in
+  `ambiguousMoves`, which only `changedSince` reads.
 - `rooms.undo` and `rooms.redo` are stacks of version numbers (§5.4).
   `pinnable` records whether the user may pin items in the room (§4.7).
+- `owners` is derived from `versions` and can be rebuilt from it. For each
+  node id or art name (`part` is `nodes` or `arts`), `creator` is the actor
+  of the first version that added it, and `last` is the actor of the latest
+  version that touched it. A trigger updates it in the transaction that
+  inserts the version. `affectsHers` reads it with one indexed lookup per
+  id, so the cost of a commit does not grow with the history.
 - Nothing in `objects` or `versions` is ever updated or deleted. Deleting a
   saved layout deletes only its row.
 
@@ -228,20 +235,46 @@ type Result =
   restrict only actor `her`.
 - **A change touches a pinned node `P`** when, comparing the head document
   with the outcome, any of these differs:
-  - whether `P` exists, its parent, and its place (in a flow container, the
-    ids of the siblings before it, in order; on a canvas, its cell and its
-    drawing order among the overlapping siblings, since a move re-appends a
-    node and can bring it in front of another);
+  - whether `P` exists, its parent, and its place (§4.5.1);
   - `P`'s props, bindings, text and hidden flag;
   - `P`'s subtree, compared the same way;
   - any ancestor's parent, place or hidden flag;
   - an art piece referenced by `P` or its subtree.
 
   Layout effects of content elsewhere (a longer text above `P`) do not
-  touch `P`. The tree, not the rendered layout, is compared.
+  touch `P`. The tree, not the rendered layout, is compared. A pin protects
+  `P`'s place and its relations with existing items, not its visibility: a
+  new item may cover it.
 - Pins are the user's current marks. They are not part of a version and are
   not changed by undo, redo or restore. A pin whose node is absent stays
   dormant and holds again when the node returns.
+
+#### 4.5.1 Place
+
+Adding or removing other items never moves a node. Place is compared only
+against the **common siblings**: the children of the same parent that exist
+under that parent in both documents.
+- **Flow container.** A node's place is its order relative to the common
+  siblings.
+  - For a pin, `P` is touched when its order relative to any common sibling
+    changed.
+  - For `changes`, the moved nodes are those outside a longest subsequence
+    of common siblings whose order did not change. At each length the
+    subsequence keeps the smallest old index, so `A B` to `B A` records `B`.
+    Moving one item to the bottom of a list records only that item.
+- **Canvas.** A node's place is its cell, plus its front/back relation with
+  each common sibling it overlaps. A move re-appends a node, so it can bring
+  it in front of another.
+  - For a pin, `P` is touched when its cell changed, or when its overlap or
+    front/back relation with a common sibling changed. A new item placed
+    over `P` does not touch it. An existing item moved onto `P`, or brought
+    in front of it, does.
+  - For `changes`, a node is moved when its own cell changed. A front/back
+    swap between two overlapping items that keep their cells records one
+    of them by the same longest-subsequence rule. An overlap appearing or
+    disappearing because the other item moved does not move this one.
+- When the rule picks one of two nodes in an ambiguous swap, the other is
+  kept in `ambiguousMoves`, and `changedSince` returns both (§5.3).
 
 ### 4.6 Reading
 
@@ -302,8 +335,7 @@ A room's `pinnable` is set at creation from its kind. Pins are allowed in
 service spaces and in the apps she builds, but not in her room: there, the
 user's changes are ordinary changes she may change back. `pin` in a room
 that is not pinnable returns `not-allowed`, and arrange mode does not offer
-it there. This revises building system §14, under which the user could only
-look at her room.
+it there (building system §14).
 
 ## 5. Runtime / Lifecycle Semantics
 
@@ -332,9 +364,8 @@ In one SQLite transaction:
    stack and clear the redo stack.
 
 `changes` is found by comparing the parent and the new document: node ids
-whose existence, parent, place (on a canvas including drawing order),
-props, bindings, text or hidden flag differ,
-and art names whose art differs.
+whose existence, parent, place (§4.5.1), props, bindings, text or hidden
+flag differ, and art names whose art differs.
 
 A refusal commits nothing. After a commit, `onChange` fires and an open room
 reloads (§5.6).
@@ -403,10 +434,17 @@ pages, script, data manifest and **art table**, each art name with its
 content hash. The hash is computed over the whole package as engine §4.1
 defines, so a version that only redraws an art piece under the same name is
 a different package. The renderer receives art by content hash (block world
-§4.9), so it shows the new drawing. Engine §4.1 today has no art table; it
-gains one when this is implemented. A package whose hash differs from the
+§4.9), so it shows the new drawing. A package whose hash differs from the
 persisted state's is an upgrade load (data layer §5.3), so `useState` is
 kept.
+
+The engine host takes a package source (`shell/roomHistory.ts`). Each open
+resolves the bundled package to the room's head: the first open runs
+`create` from the bundled package, carrying the bytes of its art; every
+later open reads the head. A room compiled with no art has the same hash
+as its fresh head, so the first open is not an upgrade load. Before the
+first page list, the shell reads each existing head's page names, so cold
+links resolve against the room as it is now.
 
 **Reloading an open room.** When a new head is committed while the room is
 open, the engine host reloads it at the next turn boundary. It uses the
@@ -418,9 +456,9 @@ candidate's package. That keeps:
 - user messages queued behind the reload, in order; a still-queued edit
   keeps its local text and pending flag.
 
-Nothing from the old generation is published after the reload. Engine §5.4
-today reloads the same package; accepting a replacement package is an
-extension of it, written there when this is implemented.
+Nothing from the old generation is published after the reload. Several
+heads committed behind one turn reload once, to the latest; every
+intermediate version stays in the history.
 
 **Two failure outcomes.**
 - **A change cannot be committed** (disk full, I/O error): nothing changes.
@@ -444,7 +482,7 @@ so a retry is evaluated again; this lets `needs-consent` continue with
 |---|---|---|
 | Encoded patch | 256 KiB | `change` throws `history_limit` |
 | Operations per patch | 500 | `change` throws `history_limit` |
-| Saved layouts per room | 50; names up to 80 characters | `saveLayout` throws `history_limit` |
+| Saved layouts per room | 50; names up to 80 code points | `saveLayout` throws `history_limit` |
 | History size | No cap | Lifetime retention (plan_patch_log Part I). About 1 MiB per year is a metric to watch, measured with real art changes |
 
 ## 6. Invariants
@@ -510,8 +548,17 @@ block world `applyOverlay`):
   different package hash;
 - a format-1 snapshot opened through a newer adapter is unchanged in
   storage;
-- two overlapping canvas items that swap front and back without moving count
-  as changed, for pins, `changedSince` and provenance;
+- two overlapping canvas items that swap front and back without moving:
+  history records one, `changedSince` returns both, and a pin on either
+  refuses her change;
+- adding or removing an item at the top of a list moves nothing else; her
+  add above a pinned item is accepted; her swap of a pinned item with a
+  neighbour is refused;
+- a sticker moved onto or off a pinned clock records only the sticker and
+  touches the clock; a new sticker over the clock does not;
+- `owners` equals a recomputation from `versions`; `affectsHers` makes the
+  same number of queries for 10 and 300 changed ids;
+- migration 2 to 3 keeps existing records and room state;
 - `pin` in her room returns `not-allowed`.
 
 **Acceptance scenarios:**

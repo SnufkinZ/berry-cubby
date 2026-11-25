@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.13.0
+
+- The decorating diary is the room history (design_patch_log). A room is the user's document from creation, and structural patches commit versions of it. Version conflicts are no longer merged automatically: her change is reapplied only when nothing it touches changed, otherwise it goes back to her. Arrange mode gains redo, restore and saved layouts, and selecting an item shows its provenance. Her view gains the room history.
+
 ## 0.12.0
 
 - §13: readable text is promised by mechanisms, not by restricting her: a

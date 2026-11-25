@@ -25,6 +25,7 @@ app/
     |-- i18n/          # locale registry, locales/*.json, store (switching, preference), hooks, formatting
     |-- protocol/      # room messages, pure tree validation, shared persistence contracts and data limits
     |-- data/          # SQLite records, durable room checkpoints, schemas, grants and queries
+    |-- history/       # room history: snapshot versions, undo/redo, restore, layouts, pins
     |-- engine/        # host, guest bundle, platform adapters and engine acceptance tests
     |-- template/      # build-time room compiler: template -> component tree, expression subset
     |-- logic/         # shared evaluation and expansion; the interim reference is a test fixture
