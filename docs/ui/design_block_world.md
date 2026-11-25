@@ -15,10 +15,12 @@
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
+> **Code:** `app/src/blocks/**` (grid, property registry, block catalog, style packs and their gate, stage A and stage B compositing, `applyOverlay`); `app/scripts/block-kit.ts`, `app/scripts/derive-pairings.ts`, `app/scripts/render-blocks.ts`, `app/scripts/render-studies.ts` (pack pairings and review renders)
 
-This is a pre-implementation contract; no code implements it yet. When code
-lands, this doc gains a `Code` line. That line will cover a new block module
-under `app/src/blocks/` and the renderer files that draw blocks.
+The block core is implemented as pure logic in `app/src/blocks/`. The
+canvas that draws it (ADR-0005), the protocol extension (§4.9), text frames,
+functional blocks and the starter layout are not yet; the renderer files
+that draw blocks join the `Code` line when they land.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:

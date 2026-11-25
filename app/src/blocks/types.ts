@@ -1,0 +1,203 @@
+/**
+ * Block world data shapes (docs/ui/design_block_world.md §4.2–§4.4).
+ * Types only. Pack rule contents (pattern, edge, join, shadow, glass, light)
+ * are the v0 answer to plan_block_world §12.
+ */
+
+/** `type:colour`, or a bare `type` for its default colour. */
+export type BlockRef = string;
+/** `#RRGGBB`, upper case. Only packs hold colour values. */
+export type RGB = string;
+export type PropValue = boolean | number | string;
+
+// ---------------------------------------------------------------- block types
+
+export interface BlockType {
+  id: string;
+  /** 'half' only for the paint family, used by official icons. */
+  grain: 'block' | 'half';
+  /** Curated colour names; the first is the default. */
+  colours: string[];
+  tags?: string[];
+  /** Values that differ from the registry default (§4.2.1). */
+  props: Record<string, PropValue>;
+  placement?: {
+    /** Joins with these types inside the same sheet: no outline between them, a seam instead. */
+    connects?: string[];
+    /** Lies on the block below without hiding its shape: no edges, no rounding. */
+    overlay?: true;
+    /** Grows a one-block rim around its cluster, inside the sheet. */
+    rim?: { type: BlockRef };
+    edge?: 'torn' | 'straight';
+  };
+  /** Official behaviour ids; not executed in this version. */
+  behaviours?: string[];
+}
+
+export interface PropertyDef {
+  id: string;
+  kind: 'bool' | 'number' | 'enum';
+  values?: string[];
+  min?: number;
+  max?: number;
+  unit?: string;
+  default: PropValue;
+  status: 'active' | 'reserved';
+  since: number;
+}
+
+// ---------------------------------------------------------------- style packs
+
+/** A material colour. `ramp` runs darkest to lightest; `ramp[2]` is the base. */
+export interface PackColour {
+  base: RGB;
+  ramp: RGB[];
+  /** Glass and mist: overrides the material's cover. */
+  cover?: number;
+}
+
+/**
+ * A regional pattern picks a ramp offset (-2..2) from the block's position in
+ * its sheet and a fixed seed. `cycle` shifts the pattern by one block per step:
+ * vertical fibre falls, every other pattern moves sideways.
+ */
+export type PatternRule = (
+  | { kind: 'flat' }
+  /** Board rows `h` high, end joints every `len`, staggered by half. */
+  | { kind: 'planks'; h: number; len: number }
+  /** Brick bond: courses `h` high, bricks `w` wide, mortar at offset `line`. */
+  | { kind: 'bond'; w: number; h: number; line: number }
+  /** Single scattered blocks at `offset`; density 0–1. */
+  | { kind: 'speckle'; density: number; offset: number }
+  /** Each block -1, 0 or +1; `amount` 0–1 is the share that is not 0. */
+  | { kind: 'noise'; amount: number }
+  | { kind: 'dots'; step: number; offset: number }
+  | { kind: 'grid'; step: number; offset: number }
+  | { kind: 'stripe'; w: number; dir: 'h' | 'v' | 'd'; offset: number }
+  /** Grain runs along `dir` in segments `len` long. */
+  | { kind: 'fibre'; dir: 'h' | 'v'; len: number; density: number }
+  /** Patches `size` blocks square, each -1, 0 or +1. */
+  | { kind: 'cluster'; size: number }
+) & { cycle?: { fps: number } };
+
+/**
+ * How a cluster's outline is shaded. The light comes from the top-start.
+ * `bevel`: which neighbours decide the outline (none = flat, like paper).
+ * `round`: drop a corner block where two straight edges of 3+ blocks meet.
+ */
+export interface EdgeRule {
+  bevel: 'none' | 'n4' | 'n8';
+  round?: boolean;
+}
+
+/** The line where a connected type meets this one, drawn on this side. */
+export interface JoinRule {
+  seam: 'none' | 'soft' | 'strong';
+}
+
+/** Waterline, shore foam, depth bands and glints of a liquid cluster (ramp offsets). */
+export interface LiquidRule {
+  waterline: number;
+  foam: number;
+  depth: { every: number; max: number };
+  glint?: { density: number; fps: number };
+}
+
+/** Diagonal glare streaks across glass from its lit corner, `offset` shades lighter. */
+export interface GlareRule {
+  width: 1 | 2;
+  streaks: 1 | 2;
+  offset: number;
+}
+
+export interface MaterialStyle {
+  colours: Record<string, PackColour>;
+  pattern?: PatternRule;
+  edges?: EdgeRule;
+  joins?: Record<string, JoinRule>;
+  /** Glass and mist: how much of its colour covers what lies beneath, 0–1. */
+  cover?: number;
+  liquid?: LiquidRule;
+  glare?: GlareRule;
+}
+
+/** Shadow colours: the receiving colour mixed toward `tint`, per depth step 1–3. */
+export interface ShadowTable {
+  tint: RGB;
+  mix: [number, number, number];
+}
+/** Default cover for glass and mist without their own. */
+export interface GlassTable {
+  glass: number;
+  mist: number;
+}
+
+export type Surface = 'matte' | 'glossy' | 'metal';
+
+/** How a surface answers light at full strength. */
+export interface SurfaceResponse {
+  /** How far lit cells move toward the light's colour. */
+  tint: number;
+  /** Ramp steps lighter. */
+  lift: number;
+  /** Extra shadow depth steps where it lies in shadow. */
+  shade: number;
+}
+
+/** Emitted light reaches its radius in `levels` quantized strengths. */
+export interface LightTable {
+  levels: number;
+  surfaces: Record<Surface, SurfaceResponse>;
+}
+
+/** Reflecting surfaces: the mirrored colour moves toward the surface's own by mix + fade × depth. */
+export interface ReflectTable {
+  mix: number;
+  fade: number;
+  ripple: { fps: number };
+}
+
+export type FontRef = string;
+
+export interface StylePack {
+  id: string;
+  /** A translation key. */
+  name: string;
+  version: number;
+  materials: Record<string, MaterialStyle>;
+  shadow: ShadowTable;
+  glass: GlassTable;
+  light: LightTable;
+  reflect: ReflectTable;
+  text: Record<string, RGB>;
+  /** Recommended text colours. Keys: a full BlockRef, or a type id as the default for its colours. */
+  textOn: Record<string, string[]>;
+  /** The backing plate behind revealed text when outline and glow fall short. */
+  reveal: { plate: RGB };
+  fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> };
+  chrome: { navBar: 'pixel' | 'smooth' };
+}
+
+// ---------------------------------------------------------------- sheets and art
+
+export interface Sheet {
+  w: number;
+  h: number;
+  /** One character per reference; '.' is empty. */
+  legend: Record<string, BlockRef>;
+  rows: string[];
+  stretch?:
+    | { kind: 'fixed' }
+    | { kind: 'nine'; left: number; right: number; top: number; bottom: number }
+    | { kind: 'repeat'; x?: [number, number]; y?: [number, number] };
+}
+
+export type State = 'pressed' | 'disabled' | 'focus' | 'checked' | 'selected';
+
+export interface Art {
+  grain: 'block' | 'half';
+  base: Sheet[];
+  steps?: { at: number[]; sheets: Sheet[][] };
+  states?: Partial<Record<State, { sheets?: Sheet[]; replace?: true; offset?: { x: number; y: number } }>>;
+  frames?: { sheets: Sheet[][]; fps: 4 | 6 | 8 | 12 };
+}

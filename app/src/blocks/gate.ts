@@ -1,0 +1,108 @@
+/**
+ * The pack gate (docs/ui/design_block_world.md §4.3, §6 inv. 7). A pack
+ * ships only if it styles every catalog block and every text pairing passes
+ * contrast on the block's interior colours: base, pattern colours and first
+ * shadow step, at both text sizes.
+ */
+import { BLOCK_TYPES, resolveRef } from './catalog.ts';
+import { MIN_CONTRAST, contrast, mix } from './colour.ts';
+import { patternOffsets } from './pattern.ts';
+import type { BlockRef, BlockType, PackColour, RGB, StylePack } from './types.ts';
+
+/** A colour in shadow at depth step 1–3. */
+export function shade(pack: StylePack, colour: RGB, step: number): RGB {
+  if (step <= 0) return colour;
+  return mix(colour, pack.shadow.tint, pack.shadow.mix[Math.min(3, step) - 1]);
+}
+
+export function tone(c: PackColour, offset: number): RGB {
+  const i = Math.max(0, Math.min(c.ramp.length - 1, 2 + offset));
+  return c.ramp[i];
+}
+
+/** The colours text can sit on inside a cluster of this block. */
+export function textBackgrounds(pack: StylePack, ref: BlockRef): RGB[] {
+  const r = resolveRef(ref);
+  if (!r) return [];
+  const m = pack.materials[r.type.id];
+  const c = m?.colours[r.colour];
+  if (!c) return [];
+  const set = new Set<RGB>([c.base, shade(pack, c.base, 1)]);
+  for (const o of patternOffsets(m.pattern)) set.add(tone(c, o));
+  return [...set];
+}
+
+/** The text colours allowed directly on a block (its own entry, else its type's). */
+export function allowedText(pack: StylePack, ref: BlockRef): string[] {
+  const r = resolveRef(ref);
+  if (!r) return [];
+  return pack.textOn[r.ref] ?? pack.textOn[r.type.id] ?? [];
+}
+
+export function passes(pack: StylePack, text: string, ref: BlockRef): boolean {
+  const fg = pack.text[text];
+  if (!fg) return false;
+  const bgs = textBackgrounds(pack, ref);
+  return bgs.length > 0 && bgs.every(bg => contrast(fg, bg) >= Math.max(MIN_CONTRAST.small, MIN_CONTRAST.large));
+}
+
+function refsOfKey(key: string): BlockRef[] {
+  if (key.includes(':')) return resolveRef(key) ? [key] : [];
+  const t = BLOCK_TYPES.find(b => b.id === key);
+  return t ? t.colours.map(c => `${t.id}:${c}`) : [];
+}
+
+export interface GateProblem {
+  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast';
+  detail: string;
+}
+
+export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_TYPES): GateProblem[] {
+  const out: GateProblem[] = [];
+  for (const t of types) {
+    const m = pack.materials[t.id];
+    if (!m) {
+      out.push({ kind: 'missing-material', detail: t.id });
+      continue;
+    }
+    for (const c of t.colours) {
+      const pc = m.colours[c];
+      if (!pc) out.push({ kind: 'missing-colour', detail: `${t.id}:${c}` });
+      else if (pc.ramp.length < 2 || pc.ramp.length > 5) out.push({ kind: 'bad-ramp', detail: `${t.id}:${c}` });
+    }
+  }
+  for (const [key, texts] of Object.entries(pack.textOn)) {
+    const refs = refsOfKey(key);
+    if (!refs.length) {
+      out.push({ kind: 'unknown-key', detail: key });
+      continue;
+    }
+    for (const text of texts) {
+      if (!pack.text[text]) {
+        out.push({ kind: 'unknown-text', detail: `${key} ${text}` });
+        continue;
+      }
+      for (const ref of refs) {
+        // a type key covers only colours without their own entry
+        if (!key.includes(':') && pack.textOn[ref]) continue;
+        if (!passes(pack, text, ref)) out.push({ kind: 'contrast', detail: `${text} on ${ref}` });
+      }
+    }
+  }
+  return out;
+}
+
+/** Every pairing that passes the gate, folded into type defaults and per-colour exceptions. */
+export function derivePairings(pack: StylePack, types: readonly BlockType[] = BLOCK_TYPES): Record<string, string[]> {
+  const texts = Object.keys(pack.text);
+  const out: Record<string, string[]> = {};
+  for (const t of types) {
+    const per = t.colours.map(c => texts.filter(x => passes(pack, x, `${t.id}:${c}`)));
+    const common = texts.filter(x => per.every(p => p.includes(x)));
+    out[t.id] = common;
+    t.colours.forEach((c, i) => {
+      if (per[i].length !== common.length) out[`${t.id}:${c}`] = per[i];
+    });
+  }
+  return out;
+}

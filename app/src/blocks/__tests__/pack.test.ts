@@ -1,0 +1,75 @@
+import { BLOCK_TYPES } from '../catalog';
+import { contrast, mix } from '../colour';
+import { allowedText, checkPack, passes, textBackgrounds } from '../gate';
+import { WARM_CABIN } from '../packs/warmCabin';
+import { patternOffset, patternOffsets, seedOf } from '../pattern';
+import type { StylePack } from '../types';
+
+describe('colour helpers', () => {
+  it('computes WCAG contrast', () => {
+    expect(contrast('#000000', '#FFFFFF')).toBeCloseTo(21, 5);
+    expect(contrast('#777777', '#777777')).toBe(1);
+  });
+  it('mixes in OKLab with fixed ends', () => {
+    expect(mix('#102030', '#F0E0D0', 0)).toBe('#102030');
+    expect(mix('#102030', '#F0E0D0', 1)).toBe('#F0E0D0');
+    expect(mix('#000000', '#FFFFFF', 0.5)).toMatch(/^#[0-9A-F]{6}$/);
+  });
+});
+
+describe('patterns', () => {
+  it('are deterministic and stay within the declared offsets', () => {
+    for (const t of BLOCK_TYPES) {
+      const rule = WARM_CABIN.materials[t.id].pattern;
+      const allowed = new Set(patternOffsets(rule));
+      const seed = seedOf(t.id);
+      for (let y = 0; y < 12; y++)
+        for (let x = 0; x < 12; x++) {
+          const o = patternOffset(rule, x, y, seed);
+          expect(allowed.has(o)).toBe(true);
+          expect(patternOffset(rule, x, y, seed)).toBe(o);
+        }
+    }
+  });
+  it('shifts cycling patterns by phase', () => {
+    const rule = { kind: 'stripe', w: 1, dir: 'v', offset: 1, cycle: { fps: 4 } } as const;
+    expect(patternOffset(rule, 0, 0, 1, 1)).toBe(patternOffset(rule, 1, 0, 1, 0));
+  });
+});
+
+describe('Warm Cabin pack v0', () => {
+  it('passes the gate', () => {
+    expect(checkPack(WARM_CABIN)).toEqual([]);
+  });
+
+  it('ramps keep the base in the middle', () => {
+    for (const m of Object.values(WARM_CABIN.materials))
+      for (const c of Object.values(m.colours)) expect(c.ramp[2]).toBe(c.base);
+  });
+
+  it('checks base, pattern colours and first shadow step', () => {
+    const bgs = textBackgrounds(WARM_CABIN, 'planks:oak');
+    const oak = WARM_CABIN.materials.planks.colours.oak;
+    expect(bgs).toEqual(expect.arrayContaining([oak.base, oak.ramp[1], oak.ramp[3]]));
+    expect(bgs).not.toContain(oak.ramp[0]);
+    expect(bgs.length).toBe(4);
+  });
+
+  it('lets a colour entry override its type default', () => {
+    expect(allowedText(WARM_CABIN, 'planks:oak')).toContain('ink');
+    expect(allowedText(WARM_CABIN, 'planks:walnut')).toEqual([]);
+  });
+
+  it('catches a failing pair and a missing material', () => {
+    const broken: StylePack = {
+      ...WARM_CABIN,
+      textOn: { ...WARM_CABIN.textOn, 'planks:walnut': ['ink'] },
+      materials: { ...WARM_CABIN.materials },
+    };
+    delete broken.materials.mist;
+    const kinds = checkPack(broken).map(p => `${p.kind} ${p.detail}`);
+    expect(kinds).toContain('contrast ink on planks:walnut');
+    expect(kinds).toContain('missing-material mist');
+    expect(passes(WARM_CABIN, 'ink', 'planks:walnut')).toBe(false);
+  });
+});
