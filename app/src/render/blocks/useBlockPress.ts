@@ -13,6 +13,8 @@ import {
 } from '../../blocks/hit';
 import type { StylePack } from '../../blocks/types';
 import type { BlockCanvasProps, ScrollRegionGesture } from './BlockCanvas';
+import { pressTarget } from './arrange';
+import type { ArrangeGesture } from './useArrange';
 import { PageScrollEnabled } from '../layout/RoomFrame';
 
 const LONG_PRESS_MS = 500;
@@ -41,9 +43,11 @@ export function useBlockPress(
   scrollGesture?: BlockCanvasProps['scrollGesture'],
   surfaceY = 0,
   surfaceH = h,
+  arrange?: ArrangeGesture,
 ) {
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [sampled, setSampled] = useState<Record<string, ReturnType<typeof revealLook>>>({});
+  const lifting = useRef(false);
   const holdingLamp = useRef(false);
   const pageScroll = useContext(PageScrollEnabled);
   const nativeScroll = Platform.OS === 'android' ? pageScroll : undefined;
@@ -75,7 +79,7 @@ export function useBlockPress(
   const onGrant = (e: GestureResponderEvent) => {
     cancel();
     const b = blockAt(e);
-    const region = scrollGesture?.(b.x, b.y);
+    const region = arrange ? undefined : scrollGesture?.(b.x, b.y);
     const y = e.nativeEvent.pageY;
     scroll.current = region && { region, startY: y, lastY: y, offset: region.initial, direction: 0, holdingPage: true };
     if (region) nativeScroll?.(false);
@@ -89,7 +93,19 @@ export function useBlockPress(
     const timer = setTimeout(() => {
       if (!press.current) return;
       press.current.long = true;
-      const show = revealAt(boxes, currentHits(), b.x, b.y);
+      const hits = currentHits();
+      const target = arrange && pressTarget(boxes, hits, b);
+      if (arrange && target && target.piece?.kind !== 'me') {
+        const text = target.text.at(-1);
+        const grip = target.piece?.frameGrip && (!text || target.piece.id === text.node);
+        lifting.current = arrange.lift(b, text?.node ?? target.piece?.id, !!text && !grip);
+        if (lifting.current) {
+          pageScroll?.(false);
+          return;
+        }
+        if (grip) return;
+      }
+      const show = target ? target.text : revealAt(boxes, hits, b.x, b.y);
       if (show.length) {
         if (hideTimer.current) clearTimeout(hideTimer.current);
         setRevealed(new Set(show.map((s) => `${s.node}|${s.x}|${s.y}`)));
@@ -148,6 +164,10 @@ export function useBlockPress(
     press.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, lamp, timer, long: false };
   };
   const onMove = (e: GestureResponderEvent) => {
+    if (lifting.current) {
+      arrange?.move(blockAt(e));
+      return;
+    }
     const drag = scroll.current;
     const y = e.nativeEvent.pageY;
     if (drag && (drag.direction !== 0 || Math.abs(drag.startY - y) > SLOP_PT)) {
@@ -175,6 +195,13 @@ export function useBlockPress(
       cancel();
   };
   const onRelease = (e: GestureResponderEvent) => {
+    if (lifting.current) {
+      lifting.current = false;
+      pageScroll?.(true);
+      cancel();
+      arrange?.release(blockAt(e));
+      return;
+    }
     onPressState?.();
     if (scroll.current?.holdingPage) nativeScroll?.(true);
     scroll.current = undefined;
@@ -196,16 +223,21 @@ export function useBlockPress(
       if (p.kind === 'control' || p.kind === 'me')
         slop[p.id] = Math.max(0, Math.ceil((minHitBlocks(r) - Math.min(p.raster.w, p.raster.h)) / 2));
     const hit = hitAt(hitPieces, b.x, b.y, slop);
-    if (hit) onTap?.(hit.id, localBlock(hit, b.x, b.y));
+    if (hit && (!arrange || hit.kind === 'me')) onTap?.(hit.id, localBlock(hit, b.x, b.y));
   };
 
+  const arranging = !!arrange;
   useEffect(
     () => () => {
       if (hideTimer.current) clearTimeout(hideTimer.current);
       if (press.current) clearTimeout(press.current.timer);
       if (scroll.current?.holdingPage) nativeScroll?.(true);
+      if (lifting.current) pageScroll?.(true);
+      press.current = null;
+      lifting.current = false;
+      scroll.current = undefined;
     },
-    [nativeScroll],
+    [arranging, nativeScroll, pageScroll],
   );
   return {
     revealed,
@@ -216,13 +248,18 @@ export function useBlockPress(
       onResponderMove: onMove,
       onResponderRelease: onRelease,
       onResponderTerminationRequest: (e: GestureResponderEvent) => {
-        if (holdingLamp.current) return false;
+        if (lifting.current || holdingLamp.current) return false;
         const drag = scroll.current;
         if (!drag) return true;
         const direction = Math.sign(drag.lastY - e.nativeEvent.pageY) || drag.direction;
         return atScrollEdge(drag.offset, drag.region.max, direction);
       },
       onResponderTerminate: () => {
+        if (lifting.current) {
+          lifting.current = false;
+          pageScroll?.(true);
+          arrange?.cancel();
+        }
         holdingLamp.current = false;
         if (scroll.current?.holdingPage) nativeScroll?.(true);
         scroll.current = undefined;

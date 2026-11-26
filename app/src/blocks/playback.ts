@@ -54,6 +54,20 @@ function typesOf(art: Art): Set<string> {
   return ids;
 }
 
+const sharedLighting = new WeakMap<Art, boolean>();
+
+/** These materials depend on pixels or lights outside a scrolling surface. */
+export function requiresSharedScene(art: Art): boolean {
+  const cached = sharedLighting.get(art);
+  if (cached !== undefined) return cached;
+  const required = [...typesOf(art)].some(id => {
+    const { light, reflect } = activeProps(resolveRef(id)!.type.props);
+    return light > 0 || reflect;
+  });
+  sharedLighting.set(art, required);
+  return required;
+}
+
 /** The palette-cycling rate of one material, 0 if it does not cycle. */
 function cycleRate(pack: StylePack, type: string): number {
   const m = pack.materials[type];

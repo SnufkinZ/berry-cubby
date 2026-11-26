@@ -37,12 +37,14 @@ import type { DraggedPiece } from '../../blocks/shaderBuffers';
 import { canLight } from './shaderPicture';
 import { useLightingPicture } from './useLightingPicture';
 import { TextOverlay, useTextBoxes } from './TextOverlay';
+import type { ArrangeGesture } from './useArrange';
 import { useBlockPress } from './useBlockPress';
 import { useDevicePower } from './useDevicePower';
 import { LampGestureSurface, useLampGesture } from './useLampGesture';
 import { useShaderPage } from './useShaderPage';
 
 export interface CanvasPiece extends Piece {
+  skinnedFrame?: boolean;
   kind?: PieceKind;
   /** Extra paint layers share their node's text and hit target. */
   node?: string;
@@ -92,6 +94,9 @@ export interface BlockCanvasProps {
   h: number;
   pieces: readonly CanvasPiece[];
   texts?: readonly TextFrame[];
+  arrange?: ArrangeGesture;
+  lifting?: boolean;
+  embedded?: boolean;
   shader?: boolean;
   shaderPack?: ShaderPack;
   hour?: number;
@@ -122,6 +127,9 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     onTap,
     onPressState,
     scrollGesture,
+    arrange,
+    lifting = false,
+    embedded = false,
     shader = true,
     shaderPack = WARM_CABIN_SHADER,
     hour,
@@ -150,6 +158,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     reduced,
     lighting,
     drag,
+    lifting,
   );
   const still = reduced;
   // The first frame at once; the full loop right after, so a page shows before it animates.
@@ -236,6 +245,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
       (p): HitPiece => ({
         id: p.node ?? p.id,
         paintOnly: p.node !== undefined,
+        frameGrip: p.skinnedFrame ? p.size : undefined,
         kind: p.kind ?? 'art',
         x: p.x,
         y: p.y,
@@ -267,7 +277,9 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     scrollGesture,
     start,
     surfaceH,
+    arrange,
   );
+  const [lampHeld, setLampHeld] = useState(false);
   const gesture = useLampGesture(
     drag,
     pieces,
@@ -276,6 +288,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     tick,
     pointerLight,
     B,
+    setLampHeld,
     __DEV__ ? previewCanvas?.onCell : undefined,
   );
 
@@ -316,7 +329,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
         <Canvas
           ref={canvasRef}
           colorSpace={lighting ? 'srgb' : undefined}
-          android={{ surfaceType: 'SurfaceView' }}
+          android={{ surfaceType: embedded ? 'TextureView' : 'SurfaceView' }}
           style={viewport ? { position: 'absolute', left: 0, top: start * B, width: w * B, height: surfaceH * B } : { width: w * B, height: h * B }}
           pointerEvents="none"
         >
@@ -342,6 +355,9 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
           lighting={lighting}
           revealed={revealed}
           sampled={sampled}
+          lightingFrames={light.frames}
+          lightingKey={light.contrastKey}
+          changingLight={lifting || (!!drag && lampHeld) || !!layers.length || effectActive}
           window={viewport ? { start, end } : undefined}
         >
           {!lighting && effects}

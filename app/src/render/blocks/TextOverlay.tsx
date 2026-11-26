@@ -2,11 +2,13 @@ import { Fragment, useMemo, type ReactNode } from 'react';
 import { Image, PixelRatio, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { frameInks, outlineOffsets } from '../../blocks/centreLight';
-import { contrast } from '../../blocks/colour';
-import { coverCells, revealLook, type TextBox } from '../../blocks/hit';
-import { TILE, type makeSceneBuilder, type Playback } from '../../blocks/playback';
+import { usePersistentLooks } from './usePersistentLooks';
+import type { LightingFrame } from './shaderPicture';
+import { useIncreasedContrast } from './useIncreasedContrast';
+import { coverCells, revealLook, plateLook, type TextBox } from '../../blocks/hit';
+import { type makeSceneBuilder, type Playback } from '../../blocks/playback';
 import type { ShaderScene, skyAt } from '../../blocks/shaderBuffers';
-import type { RGB, ShaderPack, StylePack } from '../../blocks/types';
+import type { ShaderPack, StylePack } from '../../blocks/types';
 import type { CanvasPiece, TextFrame } from './BlockCanvas';
 import { CoverCanvas, type TileImages } from './CanvasTiles';
 import { FrameClip, frameClips, LitGlyphs } from './FrameClip';
@@ -48,6 +50,9 @@ interface TextOverlayProps {
   sky: ReturnType<typeof skyAt>;
   shaderPack: ShaderPack;
   lighting: boolean;
+  lightingFrames: LightingFrame[];
+  lightingKey?: object;
+  changingLight: boolean;
   revealed: Set<string>;
   sampled: Record<string, ReturnType<typeof revealLook>>;
   window?: { start: number; end: number };
@@ -73,6 +78,9 @@ export function TextOverlay({
   lighting,
   revealed,
   sampled,
+  lightingFrames,
+  lightingKey,
+  changingLight,
   window,
   children,
 }: TextOverlayProps) {
@@ -147,27 +155,22 @@ export function TextOverlay({
     [lighting, boxes, groups, w],
   );
 
+  const increased = useIncreasedContrast();
+  const start = window?.start ?? 0;
+  const end = window?.end ?? h;
+  const persistent = usePersistentLooks({
+    boxes, groups, pack, B, w, h, scale: PixelRatio.get(), start, end,
+    background: lighting ? lightingFrames : pb,
+    backgroundKey: lighting ? lightingKey : undefined,
+    enabled: increased || (!lighting && revealed.size > 0),
+    changing: changingLight,
+    selected: increased ? undefined : revealed,
+  });
+
   const font = (f: TextFrame['font']) => {
     const name = f === 'long' ? pack.fonts.long : pack.fonts.short;
     return LOADED_FAMILY[name] ?? name;
   };
-  const beneath = (box: TextBox): RGB[] => {
-    const out = new Set<RGB>();
-    for (let y = Math.max(0, box.y); y < Math.min(h, box.y + box.h); y++)
-      for (let x = Math.max(0, box.x); x < Math.min(w, box.x + box.w); x++) {
-        const t = pb.tiles[Math.floor(y / TILE) * Math.ceil(w / TILE) + Math.floor(x / TILE)];
-        for (const key of t.keys) {
-          const d = pb.data.get(key)!;
-          const offset = 4 * ((y - t.ty) * t.w + x - t.tx);
-          if (d.bytes[offset + 3]) {
-            const value = (d.bytes[offset] << 16) | (d.bytes[offset + 1] << 8) | d.bytes[offset + 2];
-            out.add(('#' + value.toString(16).padStart(6, '0')) as RGB);
-          }
-        }
-      }
-    return [...out];
-  };
-
   return (
     <>
       {groups.map((group, n) => (
@@ -177,22 +180,15 @@ export function TextOverlay({
             const box = boxes[i];
             if (window && (t.y + t.h <= window.start || t.y >= window.end)) return null;
             const key = `${t.node}|${t.x}|${t.y}`;
-            const look = revealed.has(key)
-              ? lighting
-                ? (sampled[key] ?? {
-                    plate: pack.reveal.plate,
-                    outline: Object.values(pack.text).reduce((a, b) =>
-                      contrast(a, pack.reveal.plate) > contrast(b, pack.reveal.plate) ? a : b,
-                    ),
-                  })
-                : revealLook(pack, beneath(box))
+            const look = !t.photo && (increased || revealed.has(key))
+              ? (increased || !lighting ? persistent(t.node) : sampled[key]) ?? plateLook(pack)
               : null;
             const ink = inks[i].fill[0] ?? box.colour;
             const style: TextStyle = {
               fontFamily: t.family ?? font(t.font),
               fontSize: t.size ?? 16,
               fontWeight: t.weight,
-              color: lighting && look ? look.outline : ink,
+              color: look && (lighting || increased) ? look.outline : ink,
               textAlign: t.align ?? 'center',
             };
             const fillStyle = t.glow ? { ...style, textShadowColor: t.glow, textShadowRadius: 4 } : style;
@@ -221,15 +217,15 @@ export function TextOverlay({
                   backgroundColor: look?.plate,
                 }}
               >
-                {t.outline && !look && outlineOffsets(PixelRatio.get()).map(([dx, dy]) => (
+                {((t.outline && !look) || (increased && look)) && outlineOffsets(PixelRatio.get()).map(([dx, dy]) => (
                   <View key={dx + ',' + dy} aria-hidden importantForAccessibility="no-hide-descendants"
                     style={[StyleSheet.absoluteFill, { justifyContent: 'center',
                       transform: [{ translateX: dx }, { translateY: dy }] }]}>
-                    {inks[i].outline.length > 1 ? (
+                    {!look && inks[i].outline.length > 1 ? (
                       <LitGlyphs colours={inks[i].outline} tick={tick} style={style} text={t.text} maxLines={t.maxLines} />
                     ) : (
                       <Text numberOfLines={t.maxLines} android_hyphenationFrequency="normal"
-                        style={[style, { color: inks[i].outline[0] }]}>{t.text}</Text>
+                        style={[style, { color: look?.outline ?? inks[i].outline[0] }]}>{t.text}</Text>
                     )}
                   </View>
                 ))}

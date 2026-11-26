@@ -1,4 +1,4 @@
-import { AlphaType, ColorType, Skia, type SkPicture } from '@shopify/react-native-skia';
+import { backgroundsOf } from './backgroundsOf.ts';
 import { centreLighting, frameInks } from '../../blocks/centreLight.ts';
 import { coverCells } from '../../blocks/hit.ts';
 import type { Piece, Tick } from '../../blocks/playback';
@@ -15,48 +15,6 @@ export interface ContrastPage {
   texts: TextFrame[];
   w: number;
   h: number;
-}
-
-function backgroundsOf(
-  t: TextFrame, picture: SkPicture, B: number, pageWidth: number, pageHeight: number, hidden: Set<number>,
-) {
-  const left = Math.max(0, t.x, t.clip?.x ?? t.x);
-  const top = Math.max(0, t.y, t.clip?.y ?? t.y);
-  const right = Math.min(pageWidth, t.x + t.w, t.clip ? t.clip.x + t.clip.w : pageWidth);
-  const bottom = Math.min(pageHeight, t.y + t.h, t.clip ? t.clip.y + t.clip.h : pageHeight);
-  const width = (right - left) * B;
-  const height = (bottom - top) * B;
-  if (width <= 0 || height <= 0) return [];
-  const surface = Skia.Surface.MakeOffscreen(width, height);
-  if (!surface) throw Error('Could not allocate the shader contrast surface');
-  try {
-    const canvas = surface.getCanvas();
-    canvas.translate(-left * B, -top * B);
-    canvas.drawPicture(picture);
-    surface.flush();
-    const image = surface.makeImageSnapshot();
-    try {
-      const bytes = image.readPixels(0, 0, {
-        width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul,
-      });
-      if (!bytes) throw Error('Could not read the shader contrast surface');
-      const backgrounds = new Set<string>();
-      for (let py = 0; py < height; py++) {
-        for (let px = 0; px < width; px++) {
-          const i = 4 * (py * width + px);
-          const cell = (top + Math.floor(py / B)) * pageWidth + left + Math.floor(px / B);
-          if (!bytes[i + 3] || hidden.has(cell)) continue;
-          const rgb = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-          backgrounds.add('#' + rgb.toString(16).padStart(6, '0'));
-        }
-      }
-      return backgrounds;
-    } finally {
-      image.dispose();
-    }
-  } finally {
-    surface.dispose();
-  }
 }
 
 /** Audit a measured page offscreen. Use the same material buffers, lighting passes and

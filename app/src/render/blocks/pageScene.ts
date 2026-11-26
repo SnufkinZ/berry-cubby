@@ -15,6 +15,8 @@ export function sceneFor(
   pressed?: string,
   focused?: string,
   height = Math.max(1, boxes[0].h),
+  width = boxes[0].w,
+  readOnly = false,
 ) {
   let backdrop = backdrops.get(pack);
   if (!backdrop) {
@@ -29,7 +31,7 @@ export function sceneFor(
       x: 0,
       y: 0,
       depth: 'far',
-      size: { w: boxes[0].w, h: height },
+      size: { w: width, h: height },
     },
   ];
   const texts: TextFrame[] = [];
@@ -49,6 +51,7 @@ export function sceneFor(
     if (art || kind !== 'art' || t || (n.skin && n.art)) {
       const piece: CanvasPiece = {
         id: n.id,
+        skinnedFrame: n.type === 'text-frame' && !!n.skin,
         x: box.x,
         y: box.y,
         layoutY: box.layoutY,
@@ -71,7 +74,7 @@ export function sceneFor(
     }
     if (t) {
       const frame = { ...t, ...box.content, clip: box.clip };
-      if (n.type !== 'input') texts.push(frame);
+      if (readOnly || n.type !== 'input') texts.push(frame);
     }
   }
   return { pieces, texts };

@@ -68,6 +68,7 @@ export function useLampGesture(
   tick: SharedValue<number>,
   pointerLight: SharedValue<DraggedPiece | null>,
   B: number,
+  onHold: (held: boolean) => void,
   observeCell?: (x: number, y: number, started: number) => void,
 ) {
   const id = drag?.id;
@@ -103,6 +104,12 @@ export function useLampGesture(
     [observeCell],
   );
   const contact = useSharedValue<Contact | null>(null);
+  useAnimatedReaction(
+    () => !!contact.get(),
+    (held, previous) => {
+      if (held !== (previous ?? false)) scheduleOnRN(onHold, held);
+    },
+  );
   const pending = useSharedValue<DraggedPiece | null>(null);
   // Keep the final snapped uniform until React has installed the matching geometry.
   useAnimatedReaction(

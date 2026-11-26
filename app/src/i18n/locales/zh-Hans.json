@@ -196,6 +196,8 @@
     "voice": "语音输入（之后提供）",
     "placeholder_reply": "我听到啦！（我现在还不能真正回答，要等聊天设计完成。）",
     "chat_empty": "这里还没有消息，打个招呼吧！",
+    "arrange_page": "整理此页面",
+    "arrange_done": "完成",
     "profile_title": "个人资料",
     "profile_you": "你",
     "settings": "设置",

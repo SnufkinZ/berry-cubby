@@ -15,6 +15,7 @@ import { chrome, radius, shadow, space, withAlpha } from '../design/tokens';
 import { useDirection, useT } from '../i18n';
 import { columnWidth } from '../render/layout/RoomFrame';
 import { DOCK, MAX_DOCK_SLOTS, ROOMS } from './config';
+import { ProfileMenu } from './ProfileMenu';
 import { useShell } from './ShellProvider';
 
 export const DOCK_HEIGHT = 64;
@@ -158,34 +159,26 @@ export function Dock() {
 }
 
 /** The header row (§5.5): part of the page's scrolling content. */
-export function HeaderRow({ title, profile, reserveBack, onHeight }: { title?: string; profile: boolean; reserveBack: boolean; onHeight?: (height: number) => void }) {
+export function HeaderRow({ title, profile, reserveBack, onHeight, arranging, onArrange }: {
+  title?: string;
+  profile: boolean;
+  reserveBack: boolean;
+  onHeight?: (height: number) => void;
+  arranging?: boolean;
+  onArrange?: () => void;
+}) {
   const shell = useShell();
   const t = useT();
-  const s = useTheme().semantic;
   return (
     <View onLayout={onHeight && ((e) => onHeight(e.nativeEvent.layout.height))} style={{ minHeight: HEADER_ROW, flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m }}>
       {reserveBack ? <View style={{ width: 44 }} /> : null}
       <View style={{ flex: 1 }}>{title ? <Text role="title">{title}</Text> : null}</View>
-      {profile ? (
-        <Pressable
-          role="button"
-          aria-label={t('shell.profile')}
-          onPress={shell.openProfile}
-          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              backgroundColor: s['action-soft'],
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Icon name="person" size={20} color={s['action-soft-ink']} />
-          </View>
+      {arranging ? (
+        <Pressable key="done" accessibilityRole="button" accessibilityLabel={t('shell.arrange_done')} style={{ minHeight: 44, justifyContent: 'center' }} onPress={onArrange}>
+          <Text>{t('shell.arrange_done')}</Text>
         </Pressable>
+      ) : profile ? (
+        <ProfileMenu key={onArrange ? "arrange" : "profile"} onProfile={shell.openProfile} onArrange={onArrange} />
       ) : null}
     </View>
   );

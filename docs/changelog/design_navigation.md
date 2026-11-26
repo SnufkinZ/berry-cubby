@@ -2,6 +2,12 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.6
+
+- §5.5: the profile menu (Profile, Arrange this page) is built for block
+  rooms, as an overlay; Done while arranging; sub-pages of block rooms get
+  the button; native sheets offer no arrange mode.
+
 ## 0.3.5
 
 - `/dev` gains a Pages tab with sample block rooms.

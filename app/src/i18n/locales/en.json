@@ -202,6 +202,8 @@
     "voice": "Voice input (coming later)",
     "placeholder_reply": "I heard you! (I can't really answer yet — that comes with the chat design.)",
     "chat_empty": "Nothing here yet. Say hi!",
+    "arrange_page": "Arrange this page",
+    "arrange_done": "Done",
     "profile_title": "Profile",
     "profile_you": "You",
     "settings": "Settings",

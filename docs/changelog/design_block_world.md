@@ -2,6 +2,19 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.0
+
+- Arrange mode (§5.5) points to the building system's rules: generated
+  items lift their stored ancestor, skinned text frames lift from anywhere.
+- Increased contrast: reveal looks are measured after drawing and cached.
+- §5.9: glass with only the backdrop behind it shows the sky of the moment
+  and is an opening; lamps' cast light fades by day; bindings read
+  `$sky.hour` and `$sky.daylight`.
+- §5.10 Moving together: nested nodes follow their container; `follow="id"`
+  links any node to another; followers move with it in arrange mode.
+- §7.1: where the checker runs (device before commit, release matrix
+  before release).
+
 ## 0.4.4
 
 - Night text: glyphs keep their colour by default (`lit` defaults to 0 and

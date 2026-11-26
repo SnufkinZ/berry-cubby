@@ -52,6 +52,11 @@ export function useShaderPage(
     [enabled, builder, pieces, w, h, steps, viewport],
   );
   const data = built.data;
+  // A new drawing window can select a different set of four lamps. When the
+  // selected lights and scene inputs agree, sampled text is still valid.
+  const selectedLights = useMemo(() => JSON.stringify(data.map(scene => scene.lights)), [data]);
+  const contrastKey = useMemo(() => ({ pieces, style, pack, hour, B, w, h, steps, selectedLights }),
+    [pieces, style, pack, hour, B, w, h, steps, selectedLights]);
   const pages = useMemo(() => data.map((s) => textures.page(s)), [data, textures]);
   useEffect(() => {
     textures.keep(new Set(data.flatMap((s) => s.tiles)));
@@ -83,6 +88,7 @@ export function useShaderPage(
   useWebResources(frames, disposeFrames);
   const sky = useMemo(() => skyAt(pack, hour), [pack, hour]);
   return {
+    contrastKey,
     measurement: built,
     builder,
     steps,

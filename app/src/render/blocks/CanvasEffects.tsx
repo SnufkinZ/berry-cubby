@@ -66,6 +66,7 @@ export function useCanvasEffects(
   reduced: boolean,
   lighting: boolean,
   drag: BlockCanvasProps['drag'],
+  lifting: boolean,
 ) {
   const actorBuilder = useMemo(
     () => (lighting ? makeSceneBuilder(materialPack(pack), true) : builder),
@@ -127,6 +128,7 @@ export function useCanvasEffects(
   );
 
   useEffect(() => {
+    if (lifting) return;
     const before = prev.current;
     prev.current = pieces;
     if (!before) return;
@@ -218,7 +220,7 @@ export function useCanvasEffects(
     setLayers(next);
     const done = setTimeout(() => setLayers([]), MAX_TRANSITION_MS);
     return () => clearTimeout(done);
-  }, [pieces, pack, clock, emit, pieceImage, restRaster, drag]);
+  }, [pieces, pack, clock, emit, pieceImage, restRaster, drag, lifting]);
 
   // Pieces in motion stay out of the scene until they land on the grid. Under
   // reduced motion a moved piece is already at its new cell while its old

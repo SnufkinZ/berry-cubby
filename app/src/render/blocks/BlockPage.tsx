@@ -1,7 +1,8 @@
-import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useAnimatedReaction, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { requiresSharedScene } from '../../blocks/playback';
 import { blockPt, columnBlocks, minHitBlocks } from '../../blocks/grid';
 import { useLocale, useDirection } from '../../i18n';
 import type { TapValue } from '../../protocol';
@@ -10,13 +11,18 @@ import { useSegments } from '../segments';
 import { BlockCanvas, type BlockCanvasHandle } from './BlockCanvas';
 import { MeasureLabel } from './MeasureLabel';
 import { PageControls } from './PageControls';
-import { applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type Size } from './pageLayout';
+import { applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type PageBox, type Size } from './pageLayout';
+import { liftBoxes } from './arrange';
+import { useArrange, type ArrangePage } from './useArrange';
+import { ScrollLayerView } from './ScrollLayerView';
+import { scrollLayers } from './scrollLayers';
 import { sceneFor } from './pageScene';
 import { PageSettings } from './pageSettings';
 import { formatProp, pageLabel, type Label } from './pageText';
 
 export interface BlockPageProps {
   root: string;
+  arrange?: ArrangePage;
   scrollTarget?: (offset: SharedValue<number> | null) => void;
   viewportHeight?: number;
   topInset?: number;
@@ -29,8 +35,9 @@ interface Probe {
   width: number;
 }
 
-export default function BlockPage({ root, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, openPortal }: BlockPageProps) {
+export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, openPortal }: BlockPageProps) {
   const { store, channel, meTap } = useRoom();
+  const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
   const { pack, hour, zoom } = useContext(PageSettings);
   const { scale, fontScale, height } = useWindowDimensions();
@@ -39,7 +46,10 @@ export default function BlockPage({ root, scrollTarget, viewportHeight, topInset
   const format = useSegments();
   const [width, setWidth] = useState(0);
   const [metrics, setMetrics] = useState(() => new Map<string, Size>());
-  const [scroll, setScroll] = useState(() => new Map<string, number>());
+  const [offsets, setOffsets] = useState(() => new Map<string, number>());
+  const rememberOffset = useCallback((id: string, row: number) => {
+    setOffsets(old => (old.get(id) ?? 0) === row ? old : new Map(old).set(id, row));
+  }, []);
   const [pressed, setPressed] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const inputs = useRef(new Map<string, { focus(): void }>());
@@ -92,15 +102,31 @@ export default function BlockPage({ root, scrollTarget, viewportHeight, topInset
   const [settled, setSettled] = useState<typeof ready>();
   if (ready && ready !== settled) setSettled(ready);
   const page = ready ?? settled;
-  const boxes = useMemo(() => page && applyScroll(page.boxes, scroll), [page, scroll]);
+  const split = useMemo(() => {
+    if (!page) return;
+    const full = { outer: page.boxes, layers: [] };
+    if (arrange || !page.boxes.some(box => box.scrollHeight !== undefined)) return full;
+    const painted = new Set<string>();
+    for (const box of page.boxes) {
+      const node = page.nodes.get(box.id)!;
+      const art = skinFor(node, page.pack, artForLayer);
+      const overlay = node.skin && node.art ? artForLayer(node.art) : undefined;
+      if (node.type === 'effect' || (art && requiresSharedScene(art)) || (overlay && requiresSharedScene(overlay))) return full;
+      if (art || page.labels.has(box.id) || node.type === 'tap-area') painted.add(box.id);
+    }
+    return scrollLayers(page.boxes, id => painted.has(id));
+  }, [page, artForLayer, arrange]);
+  const boxes = useMemo(() => split && applyScroll(split.outer, offsets), [split, offsets]);
+  const { preview, gesture } = useArrange(arrange, root, page?.nodes, boxes, rtl);
+  const drawn = useMemo(() => boxes && preview ? liftBoxes(boxes, preview.lift, preview.point) : boxes, [boxes, preview]);
   const visibleHeight = viewportHeight || height;
   const visibleRows = Math.ceil(visibleHeight / B);
   const canvasRows = canvasHeight(page?.boxes[0].h ?? 0, visibleHeight, bottomInset, B);
   const scene = useMemo(
     () =>
-      page && boxes &&
+      page && drawn &&
       sceneFor(
-        boxes,
+        drawn,
         page.nodes,
         page.pack,
         (hash) => store.getArt(hash),
@@ -108,8 +134,10 @@ export default function BlockPage({ root, scrollTarget, viewportHeight, topInset
         pressed,
         focused,
         canvasRows,
+        page.boxes[0].w,
+        !!arrange,
       ),
-    [page, boxes, store, pressed, focused, canvasRows],
+    [page, drawn, store, pressed, focused, canvasRows, arrange],
   );
   // ScrollView translates the surface natively. Refresh the buffered drawing window only
   // when the first visible row crosses a half-viewport boundary.
@@ -188,6 +216,11 @@ export default function BlockPage({ root, scrollTarget, viewportHeight, topInset
         if (node.events?.includes('click')) channel.event(id, 'click');
     }
   };
+  const control = (b: PageBox) => page && (
+    <PageControls key={b.id} node={page.nodes.get(b.id)!} box={b} B={page.B}
+      label={page.labels.get(b.id)} colour={page.pack.text[page.labels.get(b.id)?.colour ?? page.pack.page.text]}
+      inputs={inputs} focus={setFocused} focused={focused === b.id} activate={activate} />
+  );
   return (
     <View
       style={{ alignItems: 'center' }}
@@ -223,35 +256,27 @@ export default function BlockPage({ root, scrollTarget, viewportHeight, topInset
             h={canvasRows}
             {...scene}
             viewport={viewport}
-            onPressState={setPressed}
+            arrange={gesture}
+            lifting={!!preview}
+            onPressState={arrange ? undefined : setPressed}
             onTap={activate}
             scrollGesture={(x, y) => {
               const b = scrollAt(boxes, x, y);
               if (!b) return;
               const max = b.scrollHeight! - b.content.h;
-              const initial = Math.min(scroll.get(b.id) ?? 0, max);
+              const initial = Math.min(offsets.get(b.id) ?? 0, max);
               return {
                 initial,
                 max,
-                move: (offset) => setScroll(old =>
-                  (old.get(b.id) ?? 0) === offset ? old : new Map(old).set(b.id, offset),
-                ),
+                move: row => rememberOffset(b.id, row),
               };
             }}
           />
-          {boxes.map((b) => (
-            <PageControls
-              key={b.id}
-              node={page.nodes.get(b.id)!}
-              box={b}
-              B={page.B}
-              label={page.labels.get(b.id)}
-              colour={page.pack.text[page.labels.get(b.id)?.colour ?? page.pack.page.text]}
-              inputs={inputs}
-              focus={setFocused}
-              focused={focused === b.id}
-              activate={activate}
-            />
+          {boxes.filter(box => !arrange || page.nodes.get(box.id)?.type === 'me').map(control)}
+          {split?.layers.map(layer => (
+            <ScrollLayerView key={layer.region.id} layer={layer} pack={page.pack} hour={hour} B={B}
+              nodes={page.nodes} labels={page.labels} getArt={artForLayer} pressed={pressed} focused={focused}
+              offsets={offsets} onRest={rememberOffset} control={control} onPressState={setPressed} onTap={activate} />
           ))}
         </View>
       )}

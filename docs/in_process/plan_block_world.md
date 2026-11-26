@@ -977,3 +977,35 @@ visible page.
    (page scroll is native, about 46 fps): each step goes through React
    state and recomposites tiles. Move the inner offset to the UI thread
    like the page offset.
+
+### Arrange mode, increased contrast, design for movement and the sky
+
+**Date:** 2026-11-27
+**Change:** On `feat/block-arrange` a GPT agent built the increased-contrast
+reveal, arrange mode (lift, drop, commit as the user's change, undo) and a
+faster inner scroll (8 to 43 fps where the region needs no shared light),
+and proposed where the page checker runs. Claude's review found seven
+issues (no drop into an empty container, a header row on native sheets,
+pixel readback during render, plates flashing during animations, arrange
+mode surviving navigation, an undismissable menu, notes only liftable by
+their border); all were fixed. The author decided: generated list items
+lift their list; skinned frames lift from anywhere; screen-reader users ask
+her to rearrange instead of a move gesture; any node may `follow` another
+and followers move with it, also in arrange mode; glass with nothing of
+hers behind it shows the sky; lamps can follow the time through bindings.
+Three Today sketches (corkboard, desk, chalkboard) were built as real block
+rooms; the author chose the desk. A window-light spike replaced the flat
+sunlit squares with beams; a second round (sunlight on the page from behind
+the viewer, a bright window, longer beams, glow toward the viewer) is in
+progress.
+**Result:** Design 0.5.0, building system 0.13.1, navigation 0.3.6, i18n
+0.2.5. `follow`, `$sky` bindings, the default sky and lamps fading by day
+are designed but not built.
+**Next:**
+1. Pick the window-light look; write §5.9 sunlight; build it with the
+   default sky.
+2. Build `follow`, moving together and `$sky` bindings.
+3. Build the page checker as §7.1 now places it.
+4. Milestone 3: the desk Today, after the author's Figma reference.
+5. Still open: noon contrast for eight pairs; inner scroll on pages with
+   shared light; a row cutting a wrapped text frame short.

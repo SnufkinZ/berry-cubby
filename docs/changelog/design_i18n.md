@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.5
+
+- `shell.arrange_page` and `shell.arrange_done` for the profile menu.
+
 ## 0.2.4
 
 - Add English and Simplified Chinese labels for body movement, pinned state, the pin menu and keyboard shortcuts.

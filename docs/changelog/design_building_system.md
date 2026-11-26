@@ -2,6 +2,14 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.13.1
+
+- Arrange mode, as built for block rooms: only stored nodes lift (a
+  generated list item lifts its list); skinned text frames lift from
+  anywhere; followers move with what they follow; drops land beside a
+  sibling or first/last in a container; offered from the profile menu, not
+  in native sheets; screen-reader users ask her instead of dragging.
+
 ## 0.13.0
 
 - The decorating diary is the room history (design_patch_log). A room is the user's document from creation, and structural patches commit versions of it. Version conflicts are no longer merged automatically: her change is reapplied only when nothing it touches changed, otherwise it goes back to her. Arrange mode gains redo, restore and saved layouts, and selecting an item shows its provenance. Her view gains the room history.

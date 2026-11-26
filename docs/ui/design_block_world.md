@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.4.4
+> **Version:** 0.5.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -607,7 +607,10 @@ she coloured it:
 - **What it never does.** It never fires her controls' events, never
   reaches her scripts, and never changes stored structures.
 - **The system's increased-contrast setting** keeps every text frame
-  revealed, covered cells still on top. Screen readers read every text frame, covered or not:
+  revealed, covered cells still on top. It follows the setting live. With
+  the shader layer, each frame's reveal look is measured after the page is
+  drawn, a few frames at a time, and cached; until it is ready, and while
+  light is changing, the frame keeps its last look, or the plate. Screen readers read every text frame, covered or not:
   accessibility is a floor, and a puzzle she hides under a sticker is still
   read aloud.
 
@@ -1039,7 +1042,10 @@ the grid.
     menu (navigation §5.5): on uncovered text it reveals the text; on
     anything else it lifts the topmost node under the finger. While lifted,
     what lies beneath it shows. Dropping it elsewhere moves it (a structural
-    patch); dropping it back in place changes nothing.
+    patch); dropping it back in place changes nothing. What lifts and where
+    it lands are building system "Use mode and arrange mode": a generated
+    list item lifts its stored ancestor, and a text frame with its own skin
+    lifts from anywhere on it instead of revealing.
 - Dragging on art is deferred (§8).
 
 ### 5.6 Pack switching
@@ -1124,6 +1130,14 @@ of honey against a wall is not. No flag marks a window: she makes one by
 placing glass over far art. Opaque blocks in front, such as a frame or its
 bars, cut the shafts. Open holes without glass are not openings in this
 version.
+
+**The sky behind glass.** The page backdrop is not scenery. Where glass or
+mist has nothing of hers behind it, only the backdrop, it shows the sky of
+the moment instead (the sky keyframes, §5.9.3), and it is an opening. Her
+own far art behind the glass still shows instead. With the shader layer off
+the same cells take the sky colour of the hour as a flat colour. *How
+sunlight looks once it is inside (beams, pools, glow) is being explored in
+a spike and is written here when the author chooses.*
 
 **Uniforms.**
 - **Lights.** Each art piece with emitting blocks is one light: at the
@@ -1215,6 +1229,14 @@ interface ShaderPack {
   above the light, unlit, so every frame stays readable on demand
   (invariant 15).
 - Particles and pieces in a transition take the light at their centre.
+- **Lamps by day.** The light a lamp casts (pass 3) fades as daylight
+  rises, so a lamp left on at noon hardly shows on the page; its own glow
+  (pass 7) stays. Whether a lamp is switched on is hers (below).
+- **Time in bindings.** Bindings can read the local hour and the daylight
+  level, `$sky.hour` (0–24) and `$sky.daylight` (0–1), so art can follow
+  the day with her scripts off: a lamp drawn with an off and an on step,
+  `:art-value="$sky.daylight < 0.3 ? 1 : 0"`, switches itself on at dusk.
+  They change at most once a minute, like any other bound value.
 - Users may turn it off to save battery or on low-end phones; the platform
   turns it off under low-power mode and below a measured device tier. Then
   the fallback draws the page, painted light marks included.
@@ -1271,6 +1293,22 @@ the user's from arrange mode, an undo, redo or restore) is animated:
 - **Transitions never block input.** A tap during a transition goes to the
   new tree. A transition lasts at most 400 ms; a change that arrives during
   one finishes it at once.
+
+**Moving together.** Whatever moves a node on screen moves what belongs to
+it: its pressed offset, a transition, an effect played on it, a drag in
+arrange mode.
+- **Nested nodes follow their container** by default, text frames
+  included, so a button's label sinks with the button and a sign's words
+  travel with the sign.
+- **`follow="id"`** on any node links it to another node that is not its
+  container: it takes that node's on-screen movement as its own, and the
+  followed node is the pivot. Her figure's speech line can follow her sign;
+  two sibling pieces can travel as one. Whether to link is hers.
+- In arrange mode, dragging a node drags its followers with it; the drop
+  moves each of them by the same offset (one structural patch).
+- A follower keeps its own layout; only movement is shared. A cycle of
+  `follow` is a checker error, and the renderer ignores the link that
+  closes it.
 
 **Rules for both.**
 - Effects and transitions draw below the platform bands (§5.8).
@@ -1363,6 +1401,25 @@ The renderer re-checks at run time and reports a `problem`.
 | Data steps | Neighbouring steps differ visibly: at least 12 blocks change | Checker |
 | Containment | A child's art stays inside its container unless the container allows overflow | Checker |
 | Canvas width | Canvas content stays within the narrowest column from its anchor. A warning on her pages; an error on official content, where the room compiler rejects it (§4.11). | Checker (warning), room compiler |
+
+**Where the checker runs.**
+- **On the device, before a change is committed.** Her patch and the
+  user's arrange-mode drop are checked offscreen against the room as it
+  is, with the current language, pack, column and text size, plus the
+  narrowest column and largest text size for that language and pack. Only
+  what the change can reach is checked again (the moved subtree, its old
+  and new place, the siblings and clips around it, the tiles its light,
+  shadow or contact touch). A check that is stale, failed or unfinished
+  never authorises a write. On her pages most results are warnings and do
+  not block; errors (§7.1, "an error on…") do.
+- **Before release, over every bundled page**: the full matrix above
+  (narrowest column, largest text size, the three locales, every release
+  pack), with the platforms' own fonts and both lighting layers. Web and
+  Android first; iOS when a device is available.
+- Combinations her page was not checked in on this device (another
+  language or pack) are reported as unverified, never as failures.
+- Until the checker is built, a change passes the structural check of
+  §4.10 only.
 
 ### 7.2 Independent visual review
 

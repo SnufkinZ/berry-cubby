@@ -67,8 +67,10 @@ export function RoomFrame({
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const [scrollEnabled, setEnabled] = useState(true);
   const setScrollEnabled = useCallback((enabled: boolean) => {
-    scrollRef.current?.setNativeProps({ scrollEnabled: enabled });
+    if (scrollRef.current?.setNativeProps) scrollRef.current.setNativeProps({ scrollEnabled: enabled });
+    else setEnabled(enabled);
   }, []);
   const restored = useRef(!initialScrollY);
   const viewport = useRef(0);
@@ -123,6 +125,8 @@ export function RoomFrame({
   return (
     <ScrollView
       ref={scrollRef}
+      nestedScrollEnabled
+      scrollEnabled={scrollEnabled}
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
       onScroll={onScroll}

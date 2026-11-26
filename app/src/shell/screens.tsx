@@ -16,6 +16,9 @@ import type { Segment } from '../protocol/index.ts';
 import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
+import { arrangeRoom } from './arrangeRoom';
+import { roomHistory } from './roomHistory';
+import { pageOf } from './navigation';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
 import { ROOMS, WORLD } from './config';
 import { useMessages } from './conversation';
@@ -62,6 +65,13 @@ export function RoomScreen() {
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
   const instance = shell.instanceFor(route.key);
+  const [arrangedKey, setArrangedKey] = useState<string>();
+  if (!isTop && arrangedKey !== undefined) setArrangedKey(undefined);
+  const arranging = isTop && arrangedKey === route.key;
+  const pageName = entry?.kind === 'room' && exists ? pageOf(WORLD, entry) : undefined;
+  const arrangement = useMemo(() => arranging && pageName && instance && session
+    ? arrangeRoom(roomHistory, room, pageName, instance, reason => session.report({ code: 'arrange', detail: reason }))
+    : undefined, [arranging, pageName, instance, session, room]);
   const background = useRoomBackground(config?.kind ?? 'service');
   const rootPage = entry?.kind === 'room' && entry.page === null;
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
@@ -79,10 +89,9 @@ export function RoomScreen() {
 
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
   const nativeSheet = sheet && Platform.OS !== 'web';
-  const header = nativeSheet
-    ? undefined
-    : (title: Segment[] | string | undefined) => (
-        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={isBase} reserveBack={!isBase} onHeight={measureHeader} />
+  const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
+        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
+          arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
       );
 
   return (
@@ -91,6 +100,7 @@ export function RoomScreen() {
       {session && instance ? (
         <PageView
           session={session}
+          arrange={arrangement}
           instance={instance}
           kind={config.kind}
           insets={{ top: nativeSheet ? space.l : safe.top, bottom }}

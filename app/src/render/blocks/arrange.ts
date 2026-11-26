@@ -1,0 +1,128 @@
+import type { PatchOp } from '../../blocks/overlay';
+import type { HitPiece, TextBox } from '../../blocks/hit';
+import { covers } from '../../blocks/hit';
+import type { RenderNode } from '../../protocol';
+import type { TreeNode } from '../../template/ast';
+import type { Box, PageBox } from './pageLayout';
+
+export type Point = { x: number; y: number };
+export const contains = (box: Box, p: Point) =>
+  p.x >= box.x && p.x < box.x + box.w && p.y >= box.y && p.y < box.y + box.h;
+
+export function pressTarget(frames: TextBox[], hits: HitPiece[], p: Point) {
+  const top = hits.findLastIndex(hit => (!hit.clip || contains(hit.clip, p)) &&
+    (covers(hit, p.x, p.y) || (!!hit.frameGrip && contains({ ...hit.frameGrip, x: hit.x, y: hit.y }, p))));
+  const text = frames.filter(frame => !frame.photo && frame.order >= top &&
+    contains(frame, p) && (!frame.clip || contains(frame.clip, p)));
+  return { text, piece: top < 0 ? undefined : hits[top] };
+}
+
+/** Match along actual parent edges. Keys may themselves contain '#' or '/'. */
+export function arrangeTree(document: TreeNode, root: string, nodes: ReadonlyMap<string, RenderNode>, instance: string) {
+  const owner = new Map<string, string>();
+  const source = new Map<string, TreeNode>();
+  const parent = new Map<string, string>();
+  const descendants = (id: string, visit: (child: string) => void) => {
+    visit(id);
+    for (const child of nodes.get(id)?.children ?? []) descendants(child, visit);
+  };
+  function walk(node: TreeNode, id: string) {
+    owner.set(id, id);
+    source.set(id, node);
+    const direct = new Map(node.children?.filter(c => !c.for).map(c => [instance + '/' + c.id, c]));
+    for (const child of nodes.get(id)?.children ?? []) {
+      const doc = direct.get(child);
+      if (doc) {
+        parent.set(child, id);
+        walk(doc, child);
+      } else descendants(child, descendant => owner.set(descendant, id));
+    }
+  }
+  if (root === instance + '/' + document.id) walk(document, root);
+  return { owner, source, parent, descendants, children: (id: string) => nodes.get(id)?.children ?? [] };
+}
+
+export type ArrangeTree = ReturnType<typeof arrangeTree>;
+export interface Lift {
+  id: string;
+  start: Point;
+  version: number;
+  branch: Set<string>;
+  tree: ArrangeTree;
+}
+
+export function beginLift(tree: ArrangeTree, target: string, start: Point, version: number): Lift | undefined {
+  const id = tree.owner.get(target);
+  if (!id || !tree.parent.has(id) || tree.source.get(id)?.type === 'me') return;
+  const branch = new Set<string>();
+  tree.descendants(id, child => branch.add(child));
+  return { id, start, version, branch, tree };
+}
+
+/** Only the speculative paint order changes while the finger is down. */
+export function liftBoxes(boxes: PageBox[], lift: Lift, p: Point): PageBox[] {
+  const dx = p.x - lift.start.x;
+  const dy = p.y - lift.start.y - 1;
+  const above: PageBox[] = [];
+  const under = boxes.filter(b => {
+    if (!lift.branch.has(b.id)) return true;
+    const clip = b.scrollParent && lift.branch.has(b.scrollParent) ? b.clip : undefined;
+    above.push({ ...b, x: b.x + dx, y: b.y + dy,
+      content: { ...b.content, x: b.content.x + dx, y: b.content.y + dy },
+      clip: clip && { ...clip, x: clip.x + dx, y: clip.y + dy } });
+    return false;
+  });
+  return under.concat(above);
+}
+
+export function targetBox(boxes: PageBox[], p: Point, skip?: Set<string>) {
+  return boxes.findLast(b => !skip?.has(b.id) && contains(b, p) && (!b.clip || contains(b.clip, p)));
+}
+
+const containers = new Set(['page', 'stack', 'list', 'row', 'canvas', 'scroll']);
+export function dropMove(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean): PatchOp | undefined {
+  const { tree, id, branch, start } = lift;
+  if (p.x === start.x && p.y === start.y) return;
+  const byId = new Map(boxes.map(box => [box.id, box]));
+  const over = targetBox(boxes, p, branch);
+  const anchor = over && tree.owner.get(over.id);
+  const node = tree.source.get(id)!;
+  if (!anchor || branch.has(anchor)) return;
+  const oldParent = tree.parent.get(id)!;
+  const sibling = anchor;
+  const anchorDoc = tree.source.get(sibling)!;
+  const into = sibling === oldParent || (anchor === over!.id && containers.has(anchorDoc.type));
+  const parent = into ? sibling : tree.parent.get(sibling);
+  if (!parent || branch.has(parent)) return;
+  const dest = tree.source.get(parent)!;
+  if (!containers.has(dest.type)) return;
+  const original = byId.get(id);
+  const parentBox = byId.get(parent);
+  if (!original || !parentBox) return;
+  const op = { op: 'move' as const, node: node.id, ...(parent !== oldParent && { parent: dest.id }) };
+  if (dest.type === 'canvas') {
+    const cell = node.cell ?? { x: 0, y: 0, w: original.w, h: original.h };
+    const physical = original.x + p.x - start.x - parentBox.content.x;
+    const logical = rtl ? parentBox.content.w - original.w - physical : physical;
+    const x = cell.anchor === 'end' ? parentBox.content.w - original.w - logical
+      : cell.anchor === 'center' ? logical - Math.floor((parentBox.content.w - original.w) / 2) : logical;
+    const y = original.y + p.y - start.y - parentBox.content.y;
+    return { ...op, at: { cell: { ...cell, x, y } } };
+  }
+  if (into) {
+    const firstId = tree.children(parent).find(child => !branch.has(child));
+    const first = firstId && byId.get(firstId);
+    const prepend = first && (p.y < first.y || (dest.type === 'row' && p.y < first.y + first.h &&
+      (rtl ? p.x >= first.x + first.w : p.x < first.x)));
+    const children = dest.children ?? [];
+    if (parent === oldParent && (prepend ? children[0] : children.at(-1))?.id === node.id) return;
+    return { ...op, at: prepend ? { first: true } : { last: true } };
+  }
+  const box = byId.get(sibling)!;
+  const before = dest.type === 'row' ? (p.x < box.x + box.w / 2) !== rtl : p.y < box.y + box.h / 2;
+  const children = dest.children ?? [];
+  const index = children.findIndex(c => c.id === node.id);
+  const anchorIndex = children.findIndex(c => c.id === anchorDoc.id);
+  if (parent === oldParent && index === anchorIndex + (before ? -1 : 1)) return;
+  return { ...op, at: before ? { before: anchorDoc.id } : { after: anchorDoc.id } };
+}

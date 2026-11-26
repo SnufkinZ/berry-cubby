@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.3.5
+> **Version:** 0.3.6
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -422,18 +422,18 @@ the platform's problem log for her (building system §12).
 
 ### 5.5 Page chrome
 
-> **Pending (2026-11-25), not implemented yet.** The profile button opens a
-> small **profile menu** instead of pushing `/profile` directly. The menu
-> holds:
-> - **Profile**, which pushes `/profile`;
-> - **Arrange this page**, the only way into arrange mode (building system
->   §14, block world §5.5). Every room page can be arranged, her room
->   included (without pins there).
->
-> While arrange mode is on, the button shows **Done**. Sub-pages also get
-> the profile button, at the top end of their header row, opposite the back
-> button at the top start, so every room page can be arranged. This section
-> is rewritten when arrange mode is built.
+- **Profile menu** (block rooms). On a block room's page the profile
+  button opens a small menu, drawn as an overlay anchored to the button and
+  closed by a press outside it or by back:
+  - **Profile**, which pushes `/profile`;
+  - **Arrange this page**, the only way into arrange mode (building
+    system, "Use mode and arrange mode"; block world §5.5).
+
+  While arrange mode is on, the button shows **Done**; leaving the page
+  ends it. A block room's sub-pages also get the profile button, at the top
+  end of their header row, opposite the back button. Native sheets keep
+  their grabber and no header row, so they offer no arrange mode for now.
+  Pages of other rooms keep the plain profile button.
 
 - **No fixed top bar.** The status bar is transparent; its icons follow the
   room background's lightness.

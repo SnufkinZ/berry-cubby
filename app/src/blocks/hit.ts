@@ -15,6 +15,8 @@ export interface HitPiece {
   kind: PieceKind;
   /** An extra layer delegates unpainted cells to the same node's skin. */
   paintOnly?: boolean;
+  /** Bounds of an explicitly skinned text frame for arrange-mode pickup. */
+  frameGrip?: { w: number; h: number };
   raster: Raster;
   clip?: { x: number; y: number; w: number; h: number };
   /** The art's origin on the page, in blocks; the raster's offset is added. */
@@ -120,17 +122,31 @@ export interface RevealLook {
  * the worst colour beneath, plus the pack's plate when even that falls short.
  */
 export function revealLook(pack: StylePack, beneath: readonly RGB[]): RevealLook {
-  let outline: RGB = Object.values(pack.text)[0];
-  let best = -1;
-  for (const c of Object.values(pack.text)) {
-    const worst = beneath.length ? Math.min(...beneath.map(b => contrast(c, b))) : 21;
-    if (worst > best) {
-      best = worst;
-      outline = c;
-    }
-  }
-  if (best >= MIN_CONTRAST.small) return { outline };
-  // On the plate, the outline answers the plate instead.
+  const sampler = revealSampler(pack);
+  sampler.add(beneath);
+  return sampler.look();
+}
+
+/** Combine bounded samples without retaining every distinct colour in a page. */
+export function revealSampler(pack: StylePack) {
+  const inks = Object.values(pack.text);
+  const worst = inks.map(() => 21);
+  return {
+    add(colours: Iterable<RGB>) {
+      for (const b of colours) {
+        inks.forEach((ink, i) => {
+          if (worst[i] >= MIN_CONTRAST.small) worst[i] = Math.min(worst[i], contrast(ink, b));
+        });
+      }
+    },
+    look(): RevealLook {
+      const best = Math.max(...worst);
+      return best >= MIN_CONTRAST.small ? { outline: inks[worst.indexOf(best)] } : plateLook(pack);
+    },
+  };
+}
+
+export function plateLook(pack: StylePack): RevealLook {
   const plate = pack.reveal.plate;
   const onPlate = Object.values(pack.text).reduce((a, c) => (contrast(c, plate) > contrast(a, plate) ? c : a));
   return { outline: onPlate, plate };

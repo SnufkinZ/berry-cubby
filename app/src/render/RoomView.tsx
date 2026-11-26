@@ -14,6 +14,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import type { LogicLayer, PageInstanceId, Problem, RoomKind, RoomRef, Segment } from '../protocol/index.ts';
 import { RoomContext, type RoomContextValue } from './context';
 import { RoomFrame, type Insets } from './layout/RoomFrame';
+import type { ArrangePage } from './blocks/useArrange';
 import { BlockPageLoader } from './blocks/BlockPageLoader';
 import { NodeView } from './registry';
 import { RoomSession } from './session';
@@ -22,13 +23,14 @@ import { useT } from '../i18n';
 
 export interface PageViewProps {
   session: RoomSession;
+  arrange?: ArrangePage;
   instance: PageInstanceId;
   kind: RoomKind;
   /** The page scrolls vertically (default). Off when the room is embedded in a scrolling screen. */
   scroll?: boolean;
   insets?: Insets;
   /** Drawn above the page's content, inside the content column; receives the page's `title`. */
-  header?: (title: Segment[] | string | undefined) => ReactNode;
+  header?: (title: Segment[] | string | undefined, blocks: boolean) => ReactNode;
   meTap?: RoomContextValue['meTap'];
   onScrollActivity?: (active: boolean) => void;
   /** Each change scrolls the page back to the top. */
@@ -39,6 +41,7 @@ export interface PageViewProps {
 
 export function PageView({
   session,
+  arrange,
   instance,
   kind,
   scroll = true,
@@ -88,7 +91,7 @@ export function PageView({
           onScrollY?.(y);
         } : onScrollY}
       >
-        {header?.(title)}
+        {header?.(title, blocks)}
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>
           <Button onPress={session.retry}>{t('rooms.retry')}</Button>
@@ -96,6 +99,7 @@ export function PageView({
           <BlockPageLoader
             key={root}
             root={root}
+            arrange={arrange}
             openPortal={(room, page) => session.openPortal(instance, room, page)}
             scrollTarget={scroll ? attachScroll : undefined}
             topInset={insets?.top}
