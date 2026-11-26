@@ -8,7 +8,7 @@ function withoutLightMarks(style: MaterialStyle): MaterialStyle {
   const liquid = style.liquid;
   return {
     ...style,
-    edges: { ...style.edges, bevel: 'none' },
+    edges: { ...style.edges, lip: false },
     glare: undefined,
     liquid: liquid && { ...liquid, glint: undefined, foam: 0 },
   };

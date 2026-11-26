@@ -8,7 +8,7 @@
 import { resolveRef } from './catalog.ts';
 import { activeProps } from './registry.ts';
 import { resolveArt, selectSheets, type Raster, type Variant } from './stageA.ts';
-import { composite, SHADOW_REACH, type Placed, type Scene } from './stageB.ts';
+import { composite, CONTACT_REACH, type Placed, type Scene } from './stageB.ts';
 import type { Art, Sheet, StylePack } from './types.ts';
 
 /** A piece of art placed on the page: one node's art at a cell, in blocks. */
@@ -259,7 +259,8 @@ function tileInputs(tile: Bounds, entries: Entry[], w: number, h: number) {
     }
   }
   const rippleMargin = reflects ? 1 : 0;
-  let x = tile.x - SHADOW_REACH - rippleMargin, y = sourceY - SHADOW_REACH;
+  // contact reaches one block down, so a piece resting just above the tile darkens its top row
+  let x = tile.x - rippleMargin, y = sourceY - CONTACT_REACH;
   let right = tile.x + tile.w + rippleMargin, end = tile.y + tile.h;
   for (const { bounds: b, light } of entries) {
     if (!light) continue;

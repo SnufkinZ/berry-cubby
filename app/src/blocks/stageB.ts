@@ -1,13 +1,13 @@
 /**
  * Stage B: placed rasters → page scene (docs/ui/design_block_world.md §4.5,
- * §5.1, §5.9 layer 1). Composites in tree order into a height map, then, in
- * order: shadow (with each surface's extra depth), reflection, glass and
- * mist cover, and emitted light answered by each surface. Every result is
- * one colour per block, computed only from pack data.
+ * §5.1, §5.9 layer 2). Composites in tree order into a height map, then, in
+ * order: contact where pieces rest (with each surface's extra shade),
+ * reflection, glass and mist cover, and emitted light answered by each
+ * surface, with emitters drawn lighter. Every result is one colour per
+ * block, computed only from pack data.
  */
 import { resolveRef } from './catalog.ts';
 import { mix } from './colour.ts';
-import { shade } from './gate.ts';
 import type { Raster } from './stageA.ts';
 import type { BlockRef, PackColour, RGB, StylePack, Surface } from './types.ts';
 
@@ -25,8 +25,8 @@ export interface Scene {
   /** The topmost block per cell, for taps and the checker. */
   ref: (BlockRef | null)[];
   height: number[];
-  /** Shadow depth step per cell (0–3), for the checker. */
-  shadow: number[];
+  /** Contact shades per cell, for the checker. */
+  contact: number[];
 }
 
 export interface SceneClock {
@@ -34,13 +34,8 @@ export interface SceneClock {
   ripple?: number;
 }
 
-/** Shadow reach in blocks: also how far a change invalidates stage B (§5.1). */
-export const SHADOW_REACH = 3;
-
-/** The depth step a height difference casts: min(3, ceil(Δ / 2)). */
-export function shadowStep(delta: number): number {
-  return delta > 0 ? Math.min(SHADOW_REACH, Math.ceil(delta / 2)) : 0;
-}
+/** Contact reaches the block just below a support: also how far a change invalidates stage B (§5.1). */
+export const CONTACT_REACH = 1;
 
 /** The light strength at distance d from an emitter of radius r, in `levels` quantized steps. */
 export function lightStrength(d: number, radius: number, levels: number): number {
@@ -79,8 +74,10 @@ export function composite(
   const under: (RGB | null)[] = new Array(n).fill(null);
   const underRef: (BlockRef | null)[] = new Array(n).fill(null);
   const opaque: boolean[] = new Array(n).fill(false);
+  /** The placed piece whose block is on top, by its index; -1 where empty. */
+  const owner: number[] = new Array(n).fill(-1);
 
-  for (const p of placed) {
+  for (const [k, p] of placed.entries()) {
     const r = p.raster;
     const ox = p.x + r.offset.x;
     const oy = p.y + r.offset.y;
@@ -108,6 +105,7 @@ export function composite(
           underRef[i] = null;
         }
         opaque[i] = !!c.opaque;
+        owner[i] = k;
         colour[i] = c.colour;
         ref[i] = c.ref;
         opacity[i] = c.opacity;
@@ -118,32 +116,39 @@ export function composite(
       }
   }
 
-  // 1. Shadow: the light comes from the top-start, so casters lie up and toward the start.
+  // 1. Contact: a piece darkens the block just below each block it rests on, where
+  // that block belongs to a piece earlier in tree order. Height alone casts nothing.
   const surfaces = pack.light.surfaces;
-  const shadow: number[] = new Array(n).fill(0);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (colour[i] === null) continue;
-      let depth = 0;
-      for (let d = 1; d <= SHADOW_REACH; d++) {
-        if (x - d < 0 || y - d < 0) break;
-        const step = shadowStep(height[(y - d) * w + (x - d)] - height[i]);
-        if (d <= step) depth = Math.max(depth, step - d + 1);
-      }
-      if (depth > 0) depth = Math.min(SHADOW_REACH, depth + surfaces[surface[i]].shade);
-      shadow[i] = depth;
+  const contact: number[] = new Array(n).fill(0);
+  for (const [k, p] of placed.entries()) {
+    const r = p.raster;
+    const ox = p.x + r.offset.x;
+    const oy = p.y + r.offset.y;
+    for (const s of r.support) {
+      const x = ox + (s % r.w);
+      const y = oy + Math.floor(s / r.w) + 1;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const j = y * w + x;
+      if (owner[j] < 0 || owner[j] >= k) continue;
+      contact[j] = Math.max(contact[j], pack.contact + surfaces[surface[j]].shade);
     }
+  }
+  /** The colour at tone t, less any contact, from the block's own ramp. */
+  const own = (i: number, t: number): RGB => {
+    const pc = packColour(pack, ref[i]!);
+    return pc ? pc.ramp[Math.max(0, Math.min(pc.ramp.length - 1, t - contact[i]))] : colour[i]!;
+  };
 
   const out: (RGB | null)[] = new Array(n).fill(null);
   for (let i = 0; i < n; i++) {
     const c = colour[i];
     if (c === null) continue;
+    const top = contact[i] ? own(i, tone[i]) : c;
     // 3. Glass and mist cover what lies beneath (computed here; reflection mixes over it).
     if (opacity[i] !== 'solid' && under[i] !== null && !opaque[i]) {
-      out[i] = mix(shade(pack, under[i]!, shadow[i]), c, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'));
+      out[i] = mix(under[i]!, top, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'));
     } else {
-      out[i] = shade(pack, c, shadow[i]);
+      out[i] = top;
     }
   }
 
@@ -200,16 +205,25 @@ export function composite(
     const steps = Math.round(resp.lift * s);
     // A cell showing a reflection keeps it; any other cell lifts its own shade,
     // glass and ice included, and is then seen over what lies beneath as before.
-    const pc = steps > 0 && mirrored[i] === out[i] ? packColour(pack, ref[i]!) : undefined;
-    if (pc) {
-      const lifted = pc.ramp[Math.min(pc.ramp.length - 1, tone[i] + steps)];
+    if (steps > 0 && mirrored[i] === out[i] && packColour(pack, ref[i]!)) {
+      const lifted = own(i, tone[i] + steps);
       c =
         opacity[i] !== 'solid' && under[i] !== null && !opaque[i]
-          ? mix(shade(pack, under[i]!, shadow[i]), lifted, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'))
-          : shade(pack, lifted, shadow[i]);
+          ? mix(under[i]!, lifted, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'))
+          : lifted;
     }
     mirrored[i] = mix(c, tint[i]!, resp.tint * s);
   }
 
-  return { w, h, colour: mirrored, ref, height, shadow };
+  // 5. Emitters are drawn lighter, so a light source is the brightest thing in its light.
+  if (pack.light.emit > 0)
+    for (let i = 0; i < n; i++) {
+      if (!light[i] || mirrored[i] === null || !packColour(pack, ref[i]!)) continue;
+      const lifted = own(i, tone[i] + pack.light.emit);
+      mirrored[i] = opacity[i] !== 'solid' && under[i] !== null && !opaque[i]
+        ? mix(under[i]!, lifted, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'))
+        : lifted;
+    }
+
+  return { w, h, colour: mirrored, ref, height, contact };
 }

@@ -1,8 +1,7 @@
 import { mix } from '../colour';
-import { shade } from '../gate';
 import { WARM_CABIN as P } from '../packs/warmCabin';
 import { resolveArt } from '../stageA';
-import { composite, shadowStep } from '../stageB';
+import { composite } from '../stageB';
 import type { Art } from '../types';
 
 const fill = (ref: string, w: number, h: number): Art => ({
@@ -12,23 +11,45 @@ const fill = (ref: string, w: number, h: number): Art => ({
 const paintBase = (c: string) => P.materials.paint.colours[c].base;
 
 describe('stage B', () => {
-  it('maps height differences to depth steps', () => {
-    expect([0, 1, 2, 3, 4, 5, 9].map(shadowStep)).toEqual([0, 1, 1, 2, 2, 3, 3]);
+  const at = (x: number, y: number) => y * 12 + x;
+  const cream = P.materials.paint.colours.cream.ramp;
+  const floor = resolveArt(fill('paint:cream', 12, 12), P);
+
+  it('darkens only what a piece rests on, one block deep, for its own width', () => {
+    const box = resolveArt(fill('paint:ink', 4, 4), P); // rows 2–5, columns 2–5
+    const s = composite([{ raster: floor, x: 0, y: 0 }, { raster: box, x: 2, y: 2 }], 12, 12, P);
+    for (let x = 2; x <= 5; x++) expect(s.contact[at(x, 6)]).toBe(P.contact);
+    expect(s.colour[at(3, 6)]).toBe(cream[2 - P.contact]);
+    // height alone casts nothing: not beside it, not above it, not further down
+    expect(s.contact[at(1, 6)]).toBe(0);
+    expect(s.contact[at(6, 4)]).toBe(0);
+    expect(s.contact[at(3, 1)]).toBe(0);
+    expect(s.contact[at(3, 7)]).toBe(0);
+    expect(s.colour[at(0, 0)]).toBe(paintBase('cream'));
   });
 
-  it('casts a shadow down and toward the end, fading over its reach', () => {
-    const floor = resolveArt(fill('paint:cream', 12, 12), P); // thickness 1
-    const box = resolveArt(fill('planks:oak', 4, 4), P); // thickness 3 → Δ 3 → step 2
-    const s = composite([{ raster: floor, x: 0, y: 0 }, { raster: box, x: 2, y: 2 }], 12, 12, P);
-    const at = (x: number, y: number) => y * 12 + x;
-    expect(s.height[at(3, 3)]).toBe(4);
-    // along the box's straight end edge (its corners are rounded off)
-    expect(s.shadow[at(6, 4)]).toBe(2);
-    expect(s.shadow[at(7, 5)]).toBe(1);
-    expect(s.shadow[at(8, 6)]).toBe(0);
-    expect(s.shadow[at(1, 1)]).toBe(0);
-    expect(s.colour[at(6, 4)]).toBe(shade(P, paintBase('cream'), 2));
-    expect(s.colour[at(0, 0)]).toBe(paintBase('cream'));
+  it('rests on declared supports only, and an empty list touches nothing', () => {
+    const hooked = resolveArt({ ...fill('paint:ink', 4, 4), support: [{ x: 1, y: 3, w: 1 }] }, P);
+    const s = composite([{ raster: floor, x: 0, y: 0 }, { raster: hooked, x: 2, y: 2 }], 12, 12, P);
+    expect(s.contact.filter(c => c > 0)).toHaveLength(1);
+    expect(s.contact[at(3, 6)]).toBe(P.contact);
+    const cloud = resolveArt({ ...fill('paint:ink', 4, 4), support: [] }, P);
+    const c = composite([{ raster: floor, x: 0, y: 0 }, { raster: cloud, x: 2, y: 2 }], 12, 12, P);
+    expect(c.contact.every(v => v === 0)).toBe(true);
+  });
+
+  it('never darkens a piece drawn later, nor the piece itself', () => {
+    const box = resolveArt(fill('paint:ink', 4, 4), P);
+    const rug = resolveArt(fill('paint:berry', 12, 2), P);
+    const s = composite([{ raster: box, x: 2, y: 2 }, { raster: rug, x: 0, y: 6 }], 12, 12, P);
+    expect(s.contact.every(v => v === 0)).toBe(true);
+  });
+
+  it('draws emitters lighter, so the light source is the brightest thing near it', () => {
+    const lamp = resolveArt(fill('glow:candle', 2, 2), P);
+    const s = composite([{ raster: floor, x: 0, y: 0 }, { raster: lamp, x: 5, y: 2 }], 12, 12, P);
+    const candle = P.materials.glow.colours.candle.ramp;
+    expect(s.colour[at(5, 2)]).toBe(candle[2 + P.light.emit]);
   });
 
   it('applies a state offset when placing', () => {
@@ -54,7 +75,8 @@ describe('stage B', () => {
     expect(s.colour[1]).not.toBe(ink);
     expect(s.colour[6]).not.toBe(ink);
     expect(s.colour[7]).toBe(ink);
-    expect(s.colour[0]).toBe(P.materials.glow.colours.honey.base);
+    // the emitter itself is drawn lighter
+    expect(s.colour[0]).toBe(P.materials.glow.colours.honey.ramp[2 + P.light.emit]);
     // quantized: only `levels` distinct lit colours
     expect(new Set(s.colour.slice(1, 7)).size).toBeLessThanOrEqual(P.light.levels);
   });

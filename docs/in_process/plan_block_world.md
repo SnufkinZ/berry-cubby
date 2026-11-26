@@ -862,3 +862,27 @@ matches the references (Sky, Spiritfarer, Minecraft shader packs). Decisions:
    text layout.
 3. Implement the shader layer in `app/src/render/blocks/` from §5.9, with
    tiled buffer rebuilds.
+
+### Materials: quiet patterns and contact shadows
+
+**Date:** 2026-11-25
+**Change:** Claude fitted a hue-shift rule to GPT's 17 atmosphere ramps
+and derived ramps for every catalog colour; a second study snapped them to
+Resurrect 64, Apollo and Vinik24 (`local_notes/pixel_test/materials/`).
+The author compared the same room in all five and chose the existing v0
+colours. GPT's review favoured the darker rule palette, but found that it
+dropped 391 of 530 passing text pairings below 4.5:1. Conclusion: the demo
+looked flat because of busy per-block patterns, hard diagonal shadows and
+missing light, not its colours. GPT also noted the lamp did not read as the
+brightest thing in the room.
+**Result:** Design 0.3.0: quiet pattern kinds with a pack gate, lips
+instead of bevels, contact shadows from declared supports, and an emitter
+lift. Fonts stay open (serif titles vs the rounded pack fonts), to be
+decided from samples.
+**Next:**
+1. Implement 0.3.0 in the block core with the Warm Cabin pack retuned
+   (pattern sizes from the reference art), shade stops and depth planes;
+   rebuild the demo as the dusk room; render before and after.
+2. Milestone 2's second half: protocol, compiler, functional blocks and
+   text layout.
+3. The shader layer in `app/src/render/blocks/`.

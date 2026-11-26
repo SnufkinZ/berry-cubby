@@ -106,12 +106,21 @@ export function blockType(id: string): BlockType | undefined {
 export interface ResolvedRef {
   type: BlockType;
   colour: string;
-  /** Canonical `type:colour`. */
+  /** Canonical `type:colour`, without the shade stop. */
   ref: BlockRef;
+  /** A shade stop 0–4 she chose (§4.2): this shade, whatever the pattern. */
+  stop?: number;
 }
 
-/** Resolves a BlockRef through aliases to its type and colour; undefined if unknown. */
+/** Resolves a BlockRef through aliases to its type, colour and shade stop; undefined if unknown. */
 export function resolveRef(ref: BlockRef): ResolvedRef | undefined {
+  let stop: number | undefined;
+  const parts = ref.split(':');
+  if (parts.length === 3) {
+    if (!/^[0-4]$/.test(parts[2])) return undefined;
+    stop = Number(parts[2]);
+    ref = parts[0] + ':' + parts[1];
+  } else if (parts.length > 3) return undefined;
   const aliased = COLOUR_ALIASES[ref] ?? ref;
   const i = aliased.indexOf(':');
   const type = blockType(i < 0 ? aliased : aliased.slice(0, i));
@@ -120,7 +129,7 @@ export function resolveRef(ref: BlockRef): ResolvedRef | undefined {
   const viaType = COLOUR_ALIASES[`${type.id}:${colour}`];
   if (viaType) colour = viaType.slice(viaType.indexOf(':') + 1);
   if (!type.colours.includes(colour)) return undefined;
-  return { type, colour, ref: `${type.id}:${colour}` };
+  return stop === undefined ? { type, colour, ref: `${type.id}:${colour}` } : { type, colour, ref: `${type.id}:${colour}`, stop };
 }
 
 /** The read-only lookup she uses: `blocks.props(ref)` (§4.2.1). */

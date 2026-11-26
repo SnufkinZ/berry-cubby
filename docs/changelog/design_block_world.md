@@ -2,6 +2,26 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.3.0
+
+- **Quiet materials** (§4.3). New pattern kinds `boards`, `facets`,
+  `pockets` and `hem`. Most of a face is one colour and detail gathers at
+  joins and edges; the pack gate checks it (quiet faces, §7.1).
+- **Lips replace bevels.** `EdgeRule.bevel` becomes `lip`: the outline
+  facing the light is one stop lighter, and the far side gets no dark
+  outline. Lips are a painted light mark, left out under the shader layer.
+- **Contact shadows replace drop shadows** (§5.1). A piece darkens only
+  what it rests on, one block deep, by the pack's `contact` stops.
+  `ShadowTable` is removed. Art gains `support` (§4.4): by default its
+  bottom edge; hung or pinned art may declare its own runs. Contact reaches
+  one block, so recompositing shrinks. Invariant 4 names supports.
+- **Light sources stand out.** `LightTable.emit` draws emitting blocks
+  lighter in the fallback layer.
+- The Warm Cabin colours stay as they are. The author compared them with a
+  darker, hue-shifted rule palette and three pixel-art palettes and chose
+  the existing ones; the darker palette also broke most text pairings.
+- Acceptance 14 (light first) and 15 (contact) are new.
+
 ## 0.2.0
 
 - **The block canvas is implemented** (`app/src/render/blocks/`, ADR-0005),

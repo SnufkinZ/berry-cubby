@@ -1,52 +1,54 @@
 /**
- * Style pack v0 "Warm Cabin" (docs/ui/design_block_world.md §4.3). Data only.
- * Edge rules per material (plan_block_world §12, decided 2026-11-24): volume
- * materials shade their outline from 8 neighbours and round long corners;
- * paper and decoration stay flat; connected materials meet at a soft seam.
+ * Style pack v1 "Warm Cabin" (docs/ui/design_block_world.md §4.3). Data only.
+ * Quiet faces (0.3.0): broad boards, bricks and facets at the scale of the
+ * atmosphere reference art, detail at joins and edges. Wood, glass, ice,
+ * metal and tile take a lip on the outline facing the light; paper, plaster,
+ * cloth and wool end at their own colour. Connected materials meet at a
+ * soft seam.
  */
 import { BLOCK_TYPES } from '../catalog.ts';
 import type { EdgeRule, JoinRule, MaterialStyle, PatternRule, StylePack } from '../types.ts';
 import { COLOURS, TEXT } from './warmCabinColours.ts';
 import { TEXT_ON } from './warmCabinText.ts';
 
-const VOLUME: EdgeRule = { bevel: 'n8', round: true };
-const SOFT_VOLUME: EdgeRule = { bevel: 'n8' };
-const CLEAR: EdgeRule = { bevel: 'n4' };
-const FLAT: EdgeRule = { bevel: 'none' };
+const LIPPED: EdgeRule = { lip: true, round: true };
+const CLEAR: EdgeRule = { lip: true };
+const ROUND: EdgeRule = { lip: false, round: true };
+const FLAT: EdgeRule = { lip: false };
 
 const LOOK: Record<string, { pattern: PatternRule; edges: EdgeRule }> = {
-  soil: { pattern: { kind: 'speckle', density: 0.12, offset: -1 }, edges: VOLUME },
-  grass: { pattern: { kind: 'noise', amount: 0.3 }, edges: VOLUME },
-  stone: { pattern: { kind: 'cluster', size: 2 }, edges: VOLUME },
-  ice: { pattern: { kind: 'stripe', w: 5, dir: 'd', offset: 1 }, edges: CLEAR },
-  log: { pattern: { kind: 'fibre', dir: 'v', len: 4, density: 0.25 }, edges: VOLUME },
-  planks: { pattern: { kind: 'planks', h: 3, len: 9 }, edges: VOLUME },
-  leaves: { pattern: { kind: 'cluster', size: 1 }, edges: VOLUME },
-  sand: { pattern: { kind: 'speckle', density: 0.15, offset: 1 }, edges: VOLUME },
-  snow: { pattern: { kind: 'speckle', density: 0.08, offset: -1 }, edges: VOLUME },
+  soil: { pattern: { kind: 'pockets', len: [2, 3], density: 0.25, offset: -1 }, edges: ROUND },
+  grass: { pattern: { kind: 'pockets', len: [1, 2], density: 0.2, offset: 1 }, edges: ROUND },
+  stone: { pattern: { kind: 'facets', size: [5, 12] }, edges: ROUND },
+  ice: { pattern: { kind: 'flat' }, edges: CLEAR },
+  log: { pattern: { kind: 'fibre', dir: 'v', len: 6, density: 0.12 }, edges: LIPPED },
+  planks: { pattern: { kind: 'boards', h: 6, len: [16, 40], seam: -1, grain: { len: [3, 8], share: 0.4 } }, edges: LIPPED },
+  leaves: { pattern: { kind: 'facets', size: [3, 7] }, edges: ROUND },
+  sand: { pattern: { kind: 'pockets', len: [1, 2], density: 0.15, offset: 1 }, edges: ROUND },
+  snow: { pattern: { kind: 'flat' }, edges: ROUND },
   flower: { pattern: { kind: 'flat' }, edges: FLAT },
   vine: { pattern: { kind: 'flat' }, edges: FLAT },
-  brick: { pattern: { kind: 'bond', w: 4, h: 2, line: 1 }, edges: VOLUME },
-  metal: { pattern: { kind: 'stripe', w: 5, dir: 'd', offset: 1 }, edges: VOLUME },
+  brick: { pattern: { kind: 'bond', w: 10, h: 5, line: -1 }, edges: ROUND },
+  metal: { pattern: { kind: 'flat' }, edges: CLEAR },
   glass: { pattern: { kind: 'flat' }, edges: CLEAR },
-  tile: { pattern: { kind: 'grid', step: 4, offset: 1 }, edges: VOLUME },
-  plaster: { pattern: { kind: 'noise', amount: 0.05 }, edges: VOLUME },
-  cloth: { pattern: { kind: 'grid', step: 3, offset: -1 }, edges: SOFT_VOLUME },
-  wool: { pattern: { kind: 'cluster', size: 2 }, edges: VOLUME },
-  leather: { pattern: { kind: 'speckle', density: 0.1, offset: -1 }, edges: VOLUME },
-  kraft: { pattern: { kind: 'fibre', dir: 'h', len: 5, density: 0.12 }, edges: FLAT },
+  tile: { pattern: { kind: 'grid', step: 6, offset: -1 }, edges: CLEAR },
+  plaster: { pattern: { kind: 'pockets', len: [2, 3], density: 0.03, offset: -1 }, edges: FLAT },
+  cloth: { pattern: { kind: 'hem', w: 1, offset: -1 }, edges: FLAT },
+  wool: { pattern: { kind: 'hem', w: 2, offset: -1 }, edges: ROUND },
+  leather: { pattern: { kind: 'flat' }, edges: ROUND },
+  kraft: { pattern: { kind: 'fibre', dir: 'h', len: 5, density: 0.08 }, edges: FLAT },
   dotted: { pattern: { kind: 'dots', step: 4, offset: -1 }, edges: FLAT },
   grid: { pattern: { kind: 'grid', step: 5, offset: -1 }, edges: FLAT },
-  washi: { pattern: { kind: 'stripe', w: 2, dir: 'd', offset: 1 }, edges: FLAT },
+  washi: { pattern: { kind: 'dots', step: 3, offset: 1 }, edges: FLAT },
   torn: { pattern: { kind: 'flat' }, edges: FLAT },
   rim: { pattern: { kind: 'flat' }, edges: FLAT },
-  felt: { pattern: { kind: 'noise', amount: 0.2 }, edges: SOFT_VOLUME },
-  cardboard: { pattern: { kind: 'stripe', w: 1, dir: 'h', offset: -1 }, edges: VOLUME },
+  felt: { pattern: { kind: 'flat' }, edges: ROUND },
+  cardboard: { pattern: { kind: 'fibre', dir: 'h', len: 6, density: 0.15 }, edges: FLAT },
   water: { pattern: { kind: 'flat' }, edges: FLAT },
   stream: { pattern: { kind: 'fibre', dir: 'v', len: 3, density: 0.3, cycle: { fps: 8 } }, edges: FLAT },
   fire: { pattern: { kind: 'noise', amount: 0.5, cycle: { fps: 8 } }, edges: FLAT },
   glow: { pattern: { kind: 'flat' }, edges: FLAT },
-  cloud: { pattern: { kind: 'flat' }, edges: SOFT_VOLUME },
+  cloud: { pattern: { kind: 'flat' }, edges: ROUND },
   mist: { pattern: { kind: 'flat' }, edges: FLAT },
   paint: { pattern: { kind: 'flat' }, edges: FLAT },
 };
@@ -86,12 +88,13 @@ function materials(): Record<string, MaterialStyle> {
 export const WARM_CABIN: StylePack = {
   id: 'warm-cabin',
   name: 'packs.warm_cabin',
-  version: 0,
+  version: 1,
   materials: materials(),
-  shadow: { tint: '#482638', mix: [0.13, 0.24, 0.36] },
+  contact: 1,
   glass: { glass: 0.18, mist: 0.34 },
   light: {
     levels: 3,
+    emit: 1,
     surfaces: {
       matte: { tint: 0.29, lift: 0, shade: 0 },
       glossy: { tint: 0.36, lift: 2, shade: 0 },

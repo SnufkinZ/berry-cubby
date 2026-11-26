@@ -57,14 +57,27 @@ describe('stage A colours', () => {
     expect(new Set(r.cells.map(c => c?.colour))).toEqual(new Set([P.materials.paint.colours.poppy.base]));
   });
 
-  it('bevels volume materials: light at the top-start, dark at the bottom-end', () => {
-    const rows = Array(6).fill('w'.repeat(8));
-    const r = resolveArt(art(sheet({ w: 'wool:berry' }, rows)), P);
-    const rp = ramp('wool:berry');
+  it('lights the outline facing the light (a lip); the far side keeps its colour', () => {
+    const r = resolveArt(art(sheet({ m: 'metal:brass' }, Array(6).fill('m'.repeat(8)))), P);
+    const rp = ramp('metal:brass');
     expect(at(r, 3, 0)?.colour).toBe(rp[3]);
     expect(at(r, 0, 3)?.colour).toBe(rp[3]);
-    expect(at(r, 3, 5)?.colour).toBe(rp[1]);
-    expect(at(r, 7, 3)?.colour).toBe(rp[1]);
+    expect(at(r, 3, 5)?.colour).toBe(rp[2]);
+    expect(at(r, 7, 3)?.colour).toBe(rp[2]);
+    expect(at(r, 3, 3)?.colour).toBe(rp[2]);
+  });
+
+  it('takes a shade stop she chose over pattern and edges', () => {
+    const r = resolveArt(art(sheet({ a: 'planks:oak:0', b: 'metal:brass:4' }, ['aaaa', 'aaaa', 'bbbb'])), P);
+    expect(at(r, 1, 0)?.colour).toBe(ramp('planks:oak')[0]);
+    expect(at(r, 1, 0)?.tone).toBe(0);
+    expect(at(r, 0, 2)?.colour).toBe(ramp('metal:brass')[4]);
+    expect(at(r, 1, 0)?.ref).toBe('planks:oak');
+  });
+
+  it('rests on the lowest block of each column by default', () => {
+    const r = resolveArt(art(sheet({ a: 'paint:ink' }, ['aaa', 'a.a', 'a..'])), P);
+    expect(r.support.sort((a, b) => a - b)).toEqual([1 * 3 + 2, 2 * 3 + 0, 0 * 3 + 1].sort((a, b) => a - b));
   });
 
   it('rounds corners only where long edges meet', () => {

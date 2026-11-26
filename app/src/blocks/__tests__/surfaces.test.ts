@@ -1,5 +1,4 @@
 import { mix } from '../colour';
-import { shade } from '../gate';
 import { WARM_CABIN as P } from '../packs/warmCabin';
 import { resolveArt } from '../stageA';
 import { composite, lightStrength } from '../stageB';
@@ -120,10 +119,10 @@ describe('light by surface', () => {
       return composite([{ raster: brass, x: 0, y: 0 }, { raster: obj, x: 1, y: 0 }, { raster: lamp, x: 0, y: 0 }], 3, 1, P).colour[1]!;
     };
     const candle = P.materials.glow.colours.candle.base;
-    const wool = 'wool:berry';
+    const wool = 'felt:berry'; // matte and flat (wool has a hem)
     const metal = 'metal:brass';
     // matte: tint only, no lift
-    expect(scene(wool)).toBe(mix(P.materials.wool.colours.berry.ramp[2], candle, 0.29));
+    expect(scene(wool)).toBe(mix(P.materials.felt.colours.berry.ramp[2], candle, 0.29));
     // metal: lifted three ramp steps (clamped) then tinted more strongly
     expect(scene(metal)).toBe(mix(ramp(metal)[4], candle, 0.63));
   });
@@ -143,13 +142,13 @@ describe('light by surface', () => {
     expect(lit.colour[at]).not.toBe(dark.colour[at]);
   });
 
-  it('sinks metal one step deeper in shadow', () => {
+  it('darkens metal one shade more where it receives contact', () => {
     const floor = (ref: string) => resolveArt(art(sheet({ a: ref }, Array(8).fill('aaaaaaaa'))), P);
-    const box = resolveArt(fill('planks:oak', 4, 4), P);
-    const run = (ref: string) => composite([{ raster: floor(ref), x: 0, y: 0 }, { raster: box, x: 1, y: 1 }], 8, 8, P);
-    const at = 3 * 8 + 5; // just past the box's straight end edge (its corners are rounded)
-    expect(run('wool:berry').shadow[at] + 1).toBe(run('metal:brass').shadow[at]);
-    const own = floor('metal:brass').cells[at]!.colour;
-    expect(run('metal:brass').colour[at]).toBe(shade(P, own, run('metal:brass').shadow[at]));
+    const box = resolveArt(fill('paint:ink', 3, 3), P);
+    const run = (ref: string) => composite([{ raster: floor(ref), x: 0, y: 0 }, { raster: box, x: 2, y: 2 }], 8, 8, P);
+    const at = 5 * 8 + 3; // just below the box
+    expect(run('wool:berry').contact[at] + 1).toBe(run('metal:brass').contact[at]);
+    const own = floor('metal:brass').cells[at]!;
+    expect(run('metal:brass').colour[at]).toBe(ramp('metal:brass')[Math.max(0, own.tone - run('metal:brass').contact[at])]);
   });
 });

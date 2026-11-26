@@ -11,7 +11,7 @@ const table = derivePairings(WARM_CABIN);
 const lines = Object.entries(table).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`);
 console.log(
   [
-    '// Text pairings for Warm Cabin v0, derived by scripts/derive-pairings.ts from the pack gate.',
+    '// Text pairings for Warm Cabin v1, derived by scripts/derive-pairings.ts from the pack gate.',
     '// A type id is the default for its colours; a full BlockRef overrides it.',
     'export const TEXT_ON: Record<string, string[]> = {',
     ...lines,

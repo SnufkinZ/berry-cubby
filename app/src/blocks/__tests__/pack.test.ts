@@ -37,7 +37,7 @@ describe('patterns', () => {
   });
 });
 
-describe('Warm Cabin pack v0', () => {
+describe('Warm Cabin pack v1', () => {
   it('passes the gate', () => {
     expect(checkPack(WARM_CABIN)).toEqual([]);
   });
@@ -47,12 +47,13 @@ describe('Warm Cabin pack v0', () => {
       for (const c of Object.values(m.colours)) expect(c.ramp[2]).toBe(c.base);
   });
 
-  it('checks base, pattern colours and first shadow step', () => {
+  it('checks base, pattern colours and the contact shade', () => {
     const bgs = textBackgrounds(WARM_CABIN, 'planks:oak');
     const oak = WARM_CABIN.materials.planks.colours.oak;
     expect(bgs).toEqual(expect.arrayContaining([oak.base, oak.ramp[1], oak.ramp[3]]));
     expect(bgs).not.toContain(oak.ramp[0]);
-    expect(bgs.length).toBe(4);
+    // the board seam and the contact shade are the same shade
+    expect(bgs.length).toBe(3);
   });
 
   it('lets a colour entry override its type default', () => {

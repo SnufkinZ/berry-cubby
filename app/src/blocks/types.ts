@@ -4,7 +4,7 @@
  * are the v0 answer to plan_block_world §12.
  */
 
-/** `type:colour`, or a bare `type` for its default colour. */
+/** `type:colour`, a bare `type` for its default colour, or `type:colour:stop` for one of its 5 shades (0–4). */
 export type BlockRef = string;
 /** `#RRGGBB`, upper case. Only packs hold colour values. */
 export type RGB = string;
@@ -78,15 +78,28 @@ export type PatternRule = (
   | { kind: 'fibre'; dir: 'h' | 'v'; len: number; density: number }
   /** Patches `size` blocks square, each -1, 0 or +1. */
   | { kind: 'cluster'; size: number }
+  /**
+   * Rows `h` high with a one-block seam at `seam` under each; boards of seeded
+   * lengths within `len`, ends staggered; on a `grain.share` of boards one
+   * lighter run whose length is within `grain.len`.
+   */
+  | { kind: 'boards'; h: number; len: [number, number]; seam: number; grain?: { len: [number, number]; share: number } }
+  /** Connected patches whose size is within `size`, each one shade lighter, darker or the base. */
+  | { kind: 'facets'; size: [number, number] }
+  /** Sparse horizontal runs whose length is within `len`, at `offset`; `density` 0–1 per run slot. */
+  | { kind: 'pockets'; len: [number, number]; density: number; offset: number }
+  /** A band `w` blocks wide along the cluster's outline, at `offset` (drawn in stage A). */
+  | { kind: 'hem'; w: number; offset: number }
 ) & { cycle?: { fps: number } };
 
 /**
- * How a cluster's outline is shaded. The light comes from the top-start.
- * `bevel`: which neighbours decide the outline (none = flat, like paper).
- * `round`: drop a corner block where two straight edges of 3+ blocks meet.
+ * How a cluster's outline is drawn. `lip`: the outline facing the light
+ * (top and start) is one shade lighter, one block deep; the far side gets no
+ * dark outline. `round`: drop a corner block where two straight edges of 4+
+ * blocks meet.
  */
 export interface EdgeRule {
-  bevel: 'none' | 'n4' | 'n8';
+  lip: boolean;
   round?: boolean;
 }
 
@@ -121,11 +134,6 @@ export interface MaterialStyle {
   glare?: GlareRule;
 }
 
-/** Shadow colours: the receiving colour mixed toward `tint`, per depth step 1–3. */
-export interface ShadowTable {
-  tint: RGB;
-  mix: [number, number, number];
-}
 /** Default cover for glass and mist without their own. */
 export interface GlassTable {
   glass: number;
@@ -140,13 +148,15 @@ export interface SurfaceResponse {
   tint: number;
   /** Ramp steps lighter. */
   lift: number;
-  /** Extra shadow depth steps where it lies in shadow. */
+  /** Extra contact shades where it receives contact. */
   shade: number;
 }
 
 /** Emitted light reaches its radius in `levels` quantized strengths. */
 export interface LightTable {
   levels: number;
+  /** Shades lighter an emitting block is drawn in the fallback layer. */
+  emit: number;
   surfaces: Record<Surface, SurfaceResponse>;
 }
 
@@ -165,7 +175,8 @@ export interface StylePack {
   name: string;
   version: number;
   materials: Record<string, MaterialStyle>;
-  shadow: ShadowTable;
+  /** Shades a supported block darkens (§5.1). */
+  contact: number;
   glass: GlassTable;
   light: LightTable;
   reflect: ReflectTable;
@@ -231,4 +242,6 @@ export interface Art {
   steps?: { at: number[]; sheets: Sheet[][] };
   states?: Partial<Record<State, { sheets?: Sheet[]; replace?: true; offset?: { x: number; y: number } }>>;
   frames?: { sheets: Sheet[][]; fps: 4 | 6 | 8 | 12 };
+  /** Where it rests, in blocks; default: the lowest block of each column. An empty list touches nothing. */
+  support?: { x: number; y: number; w: number }[];
 }

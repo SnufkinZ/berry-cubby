@@ -11,18 +11,20 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.2.0
+> **Version:** 0.3.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
-> **Code:** `app/src/blocks/**` (grid, property registry, block catalog, style packs and their gate, stage A and stage B compositing, playback, effects, transitions, hit testing and reveal, `applyOverlay`); `app/src/render/blocks/**` (the block canvas); `app/src/dev/BlocksDemo*` (development demo); `app/scripts/block-kit.ts`, `app/scripts/derive-pairings.ts`, `app/scripts/render-blocks.ts`, `app/scripts/render-studies.ts` (pack pairings and review renders)
+> **Code:** `app/src/blocks/**` (grid, property registry, block catalog, style packs and their gate, stage A and stage B compositing, playback, effects, transitions, hit testing and reveal, `applyOverlay`); `app/src/render/blocks/**` (the block canvas); `app/src/dev/BlocksDemo*`, `app/src/dev/blocksDemoScene.ts` (development demo); `app/scripts/block-kit.ts`, `app/scripts/derive-pairings.ts`, `app/scripts/render-blocks.ts`, `app/scripts/render-studies.ts` (pack pairings and review renders)
 
 The block core is implemented as pure logic in `app/src/blocks/`, and the
 Skia block canvas (ADR-0005) in `app/src/render/blocks/` draws it, with
-playback, effects, transitions, text frames, hit testing and reveal. Not yet
-implemented: the protocol extension (§4.9), functional blocks, the starter
-layout, shade stops (§4.2), depth planes (§4.5) and the shader layer (§5.9),
-whose contract comes from the shader spike in `app/src/dev/shaderSpike/`.
+playback, effects, transitions, text frames, hit testing and reveal, shade
+stops, and the quiet patterns, lips, contact shadows and emitter lift of
+0.3.0. Not yet implemented: the protocol extension (§4.9), functional
+blocks, the starter layout, depth planes (§4.5, read only by the shader
+layer) and the shader layer (§5.9), whose contract comes from the shader
+spike in `app/src/dev/shaderSpike/`.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -78,7 +80,7 @@ scripts are on.
             ▼                                             │
  logic layer (isolated engine) ── render description ──▶ block renderer (host)
                                     (nodes + art refs      per art: resolve colours (pack, pattern)
-                                     + bound values)       per scene: height map → shadow, glass, light
+                                     + bound values)       per scene: height map → contact, glass, light
                                                            composite with text frames, play frames,
                                                            pick state/step variants, hit-test taps
 ```
@@ -299,7 +301,7 @@ interface StylePack {
     liquid?: LiquidRule              // waterline, shore foam, depth bands, glints (§5.1)
     glare?: GlareRule                // glass: diagonal glare streaks from the lit corner (§5.1)
   }>
-  shadow: ShadowTable                // colours by depth step, per receiving material and colour
+  contact: number                    // ramp stops a supported cell darkens (§5.1); 1 in Warm Cabin
   glass: GlassTable                  // default cover for glass and mist without their own
   light: LightTable                  // how emitted light reaches neighbours, per surface (§5.1)
   reflect: ReflectTable              // how reflecting surfaces mirror what lies above (§5.1)
@@ -315,7 +317,7 @@ type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 5 shades
                                                                // pattern, edges and shade stops;
                                                                // cover overrides the material's (rose glass covers more than clear)
 
-type EdgeRule = { bevel: 'none' | 'n4' | 'n8'; round?: boolean }
+type EdgeRule = { lip: boolean; round?: boolean }   // lip: the outline facing the light, one stop lighter
 type JoinRule = { seam: 'none' | 'soft' | 'strong' }
 type LiquidRule = {
   waterline: number                         // ramp offset of the top surface row
@@ -324,20 +326,27 @@ type LiquidRule = {
   glint?: { density: number; fps: number }  // sparse cells that blink at the lightest shade
 }
 type GlareRule = { width: 1 | 2; streaks: 1 | 2; offset: number }  // offset: ramp steps lighter
-type ShadowTable = { tint: RGB; mix: [number, number, number] }   // by depth step 1–3
 type GlassTable = { glass: number; mist: number }
 type SurfaceResponse = {
   tint: number      // how far lit cells move toward the light's colour at full strength
   lift: number      // ramp steps lighter at full strength
-  shade: number     // extra shadow depth steps where it lies in shadow
+  shade: number     // extra contact stops where it is a receiver
 }
-type LightTable = { levels: number; surfaces: Record<'matte' | 'glossy' | 'metal', SurfaceResponse> }
+type LightTable = {
+  levels: number
+  emit: number      // ramp stops lighter an emitting block is drawn, so a light source is the brightest thing near it
+  surfaces: Record<'matte' | 'glossy' | 'metal', SurfaceResponse>
+}
 type ReflectTable = { mix: number; fade: number; ripple: { fps: number } }
 ```
 
 - **Edges, joins and patterns** are the block-level smoothing of ADR-0005:
-  - `bevel` shades a cluster's outline from 4 or 8 neighbours, with the
-    light at the top-start.
+  - `lip` lights a cluster's outline where it faces the light (top and
+    start in the fallback layer): one stop lighter, one block deep. The
+    side away from the light gets no dark outline; contact shadows (§5.1)
+    and the shader's occlusion separate pieces instead. Wood, glass, ice,
+    metal and tile take a lip; paper, plaster, cloth and wool end at their
+    own colour.
   - `round` drops a corner block where two straight edges of 4 or more
     blocks meet.
   - A connected type (`placement.connects`) has no outline toward its
@@ -345,10 +354,24 @@ type ReflectTable = { mix: number; fade: number; ripple: { fps: number } }
   - A sheet that repeats along an axis continues past its edges, so tiled
     walls and floors get no outline at the page edge.
 
-- **Pattern kinds** are a fixed, versioned set: `flat`, `planks`, `bond`,
-  `speckle`, `noise`, `dots`, `grid`, `stripe`, `fibre` and `cluster`. A
-  pattern may declare `cycle` (palette cycling). A new kind is a platform
-  change.
+- **Pattern kinds** are a fixed, versioned set: `flat`, `planks`, `boards`,
+  `bond`, `facets`, `pockets`, `hem`, `speckle`, `noise`, `dots`, `grid`,
+  `stripe`, `fibre` and `cluster`. A pattern may declare `cycle` (palette
+  cycling). A new kind is a platform change. The kinds added in 0.3.0:
+  - `boards`: rows `h` high, each board a seeded length within `len`
+    (min, max), ends staggered, a one-block seam under each row, and on
+    some boards one grain run (`grain`: length range, share of boards).
+  - `facets`: connected patches whose size falls within `size` (min, max),
+    each one stop lighter, darker or the base, for stone.
+  - `pockets`: sparse short runs whose length falls within `len`, at
+    `offset`, with `density`: soil pockets, a nick in plaster.
+  - `hem`: a band `w` blocks wide along the cluster's outline, at `offset`,
+    for rugs and cloth. Motifs inside a rug are hers to draw, with shade
+    stops.
+- **Quiet faces.** Most of a face is one colour, and detail gathers at
+  joins and edges, as in the reference art. The pack gate checks it: on a
+  24×24 face of every material colour, at least 60% of blocks are at the
+  base shade. Patterns that cycle (fire, falling water) are exempt.
 - **Text pairings are recommendations.** `textOn` lists the text colours
   recommended directly on a block. A key may be a full `BlockRef`
   (`paint:white`) or a type id (`paper`). A type id is the default for every
@@ -367,8 +390,8 @@ type ReflectTable = { mix: number; fade: number; ripple: { fps: number } }
   contrast, so following the recommendations always gives readable text.
   Each pair is checked against the colours text can sit on inside a cluster
   of that block: its base colour, the colours its `pattern` uses, and its
-  first shadow step from `ShadowTable`, at both text sizes. Edge and join
-  shades and deeper shadows are not part of the gate: text rarely sits on
+  contact shade (`contact` stops darker), at both text sizes. Edge and join
+  shades are not part of the gate: text rarely sits on
   them, and the page check measures the colour actually beneath the text
   (§7.1).
 
@@ -397,8 +420,16 @@ interface Art {
     offset?: { x: number; y: number }        // e.g. pressed sinks one block
   }>>
   frames?: { sheets: Sheet[][]; fps: 4 | 6 | 8 | 12 }
+  support?: { x: number; y: number; w: number }[]  // where it rests, in blocks; default: its bottom edge (§5.1)
 }
 ```
+
+**Support.** Where a piece rests decides its contact shadow (§5.1). By
+default a piece rests on its bottom edge: the lowest block of each column.
+Art may declare its own support runs instead, for things that hang or are
+pinned: a hook, two brackets, the pins of a note. Each run darkens the
+blocks just below it. An empty list means the piece touches nothing, like a
+cloud. Support moves with a state's offset.
 
 **Composing variants.** When several variants apply at once, the renderer
 composes them in a fixed order:
@@ -706,8 +737,9 @@ Work happens in two stages, cached at different levels.
 1. **Colour.** Each block resolves to one pack colour from its material.
    A block with a shade stop takes that shade (§4.2). Otherwise the
    `pattern` rule picks it, keyed to the block's position within its own
-   sheet and a fixed seed. Then `edges` apply, and `joins` with neighbours inside
-   the same art. There is one colour per block.
+   sheet and a fixed seed. Then `edges` apply (lips and rounding), and
+   `joins` with neighbours inside the same art. There is one colour per
+   block.
 2. **Placement rules.** `rim`, `edge: 'torn'` and `overlay` apply within the
    art.
 3. **Surface rules** of the material, within its cluster in the sheet:
@@ -733,15 +765,19 @@ The result is a local raster. Each cell keeps:
 
 A cell under glass or mist inside the same art also keeps the colour and
 `BlockRef` of the topmost solid block beneath it. The raster is independent
-of where the art is placed. Stage B reads `BlockRef` to look up shadow
-colours for the receiving block, and to find light sources.
+of where the art is placed. Stage B reads `BlockRef` to look up contact
+shades for the receiving block, and to find light sources.
 
 **Stage B: per page scene.** Placed rasters are composited in tree order
 into the height map. Then, in this order:
-1. **Shadow.** A cell lower than its neighbour toward the light (top-start,
-   fixed) darkens by depth step `min(3, ceil(Δheight / 2))`, over the same
-   number of blocks. The colours come from `ShadowTable` for the receiving
-   material and colour, plus the surface's extra `shade` steps.
+1. **Contact.** A piece darkens what it rests on, and nothing else. For
+   each block of its support (§4.4), the block just below it darkens by the
+   pack's `contact` stops, plus the receiving surface's extra `shade`, one
+   block deep, never past the darkest shade. It applies only where that
+   block belongs to a piece earlier in tree order; where supports overlap,
+   the strongest wins. Height alone casts nothing: a jar darkens the shelf
+   lip beneath it for its own width, and the wall around it stays clear.
+   This replaces the diagonal drop shadow of 0.2.0.
 2. **Reflection.** A reflecting cluster (`reflect`) mirrors the composited
    cells above its top surface into itself: the row k blocks below the
    surface shows the cell k blocks above it. The mirrored colour is mixed
@@ -762,7 +798,10 @@ into the height map. Then, in this order:
    - **matte:** moves toward the light's colour;
    - **glossy:** also lifts toward its ramp's lightest shade near the light;
    - **metal:** takes the light's colour strongly, lifts furthest when lit,
-     and sinks deeper in shadow.
+     and darkens more where it receives contact.
+
+   Emitting blocks themselves are drawn `LightTable.emit` stops lighter,
+   so a lamp is the brightest thing in its light.
 
 So a brass lamp, a tiled floor and a wool rug under the same candle each
 answer differently. The shader layer (§5.9) reads the same `surface`
@@ -775,7 +814,7 @@ art. The platform bands (§5.8) are drawn last.
 **What invalidates stage B.** A region is recomposited when any of these
 change in or near it:
 - a placed raster within the region, or its position;
-- anything up to 3 blocks around it (shadow reach);
+- anything resting on it, one block above (contact);
 - anything beneath a glass or mist cell;
 - anything above a reflecting surface, as far as its depth;
 - anything within the radius of a light;
@@ -824,7 +863,7 @@ new places. Stage A caches stay valid across moves.
   the UI thread picks the tile for the current step. Taps, reveal and
   covering use the step currently showing.
 - **At rest, everything sits on the grid.** A moving piece lands on whole
-  blocks, and the scene's shadow, glass and light are recomputed there. A
+  blocks, and the scene's contact, glass and light are recomputed there. A
   block in motion is still one 3pt block of one colour, so motion never
   adds a second resolution (§0).
 - **Provisional limits per page** (§7.3): 30 animated art pieces, and
@@ -909,7 +948,7 @@ pack:
    computed. The contract below comes from the shader spike
    (plan_block_world Track, report in `local_notes/pixel_test/shader-spike/`).
 2. **Quantized light: the fallback.** With the shader layer off, the stage
-   B rules of §5.1 light the page: shadow, reflection, glass and mist, and
+   B rules of §5.1 light the page: contact, reflection, glass and mist, and
    light by surface, with water and glass reading as water and glass
    (waterline, depth bands, foam, glints, ripples, glare). Every result is
    one colour per block.
@@ -929,7 +968,7 @@ change can reach (§7.3).
 
 | Buffer | Channels |
 |---|---|
-| `albedo` | The block's material colour: its pack colour with pattern, joins, rims, torn edges, liquid depth bands and shade stop (§4.2). **Painted light marks are left out:** edge bevels (`EdgeRule.bevel`), glass glare (`GlareRule`), and liquid glints and foam offsets. They encode a fixed light direction, and moving light would contradict them. The fallback layer keeps them. |
+| `albedo` | The block's material colour: its pack colour with pattern, joins, rims, torn edges, liquid depth bands and shade stop (§4.2). **Painted light marks are left out:** edge lips (`EdgeRule.lip`), glass glare (`GlareRule`), liquid glints and foam offsets, and the emitter lift (`LightTable.emit`). They encode a fixed light direction, and moving light would contradict them. The fallback layer keeps them. |
 | `geometry` | Height (summed `thickness`, §4.5); the height of the solid surface beneath any glass, mist or water, which is what casts shadows; `surface` and whether the block emits light; the light weight (1, or a text frame's `lit` beneath it, §4.8). |
 | `optics` | Depth plane; `opacity`; `reflect`; whether the cell is a glass opening light passes through; cover (0–1); for reflecting cells, the first row of their reflecting column (the waterline). |
 | `backing` | For glass, mist and water, the colour of the solid block beneath. |
@@ -954,7 +993,8 @@ One fragment pass evaluates, for each physical pixel:
 1. **Normal** from the height map, smoothed across blocks or flat per block
    (`normals`).
 2. **Ambient**: sky colour, darkened where higher neighbours stand close
-   (contact occlusion). This replaces drawn drop shadows.
+   (contact occlusion). It takes the place of the fallback's contact
+   shadows, which are not drawn into `albedo`.
 3. **Direct light** from the sun and each light: by the normal, falling to
    zero at the light's reach, with a soft shadow found by marching the
    height map toward the light.
@@ -1093,14 +1133,14 @@ the user's from arrange mode, an undo, redo or restore) is animated:
 3. A pack swap never changes saved structures, anchors, explicit canvas
    coordinates, states or data. Only colours, fonts, the navigation bar
    variant and flow-layout positions change.
-4. Elevation effects depend only on block types, thickness and order, never
-   on a layer index.
+4. Elevation effects depend only on block types, thickness, order and
+   where pieces rest (their support), never on a layer index.
 5. Text is never made of blocks. It is native text drawn above its own
    node's art and below art drawn later, and its size follows the system
    text size.
 6. Every control's hit box is at least the minimum of §4.1, whatever its art.
 7. Every shipped pack passes contrast for every recommended pair in
-   `textOn`, on the block's interior colours and first shadow step. Her pages
+   `textOn`, on the block's interior colours and contact shade. Her pages
    may use any text colour on any block, and may cover text. Low contrast and
    covered text are warnings, never rejections. Official content (the
    starter layout and the platform's own pages) follows the recommendations
@@ -1148,6 +1188,7 @@ The renderer re-checks at run time and reports a `problem`.
 |---|---|---|
 | Unknown reference | Every `BlockRef` names an existing type and colour | Checker |
 | Properties | Every official block type's properties are registry ids with values of the right kind and range | Content gate |
+| Quiet faces | On a 24×24 face of every material colour, at least 60% of blocks are at the base shade; cycling patterns exempt (§4.3) | Pack gate |
 | Grain | Her art is block grain. Official half-grain art uses only `paint`, is at most 32×32 and appears only in the platform bands. | Checker, content gate |
 | Skin present | Every control (`button`, `input`, `checkbox`, `switch`, `portal`) has a skin or art. `text-frame`, `image`, `scroll` and `tap-area` need none: a text frame relies on what is beneath it, and the contrast check covers it. | Checker |
 | Skin fits | A skin covers its node's content box at every checked size | Checker |
@@ -1274,11 +1315,23 @@ measured.
     plane does not.
 13. **Moving light.** At night, dragging the lamp across the brass and the
     torn note moves highlights and shadows smoothly with the finger, in
-    both sampling modes. No fixed bevel or glare is left behind. A note with
+    both sampling modes. No fixed lip or glare is left behind. A note with
     `lit="0"` stays unlit beside the lamp; one with `lit="1"` darkens with
     the room, and a long press reveals it at 4.5:1 or better. With the
     shader layer off, the page draws the fallback with its painted light
     marks.
+14. **Light first.** In the dusk room, with the shader layer off, the
+    brightest blocks of the page lie within the lamp's light, and the eye
+    goes to the lamp before the wall or the floor: the wall around it is a
+    quiet face, and the lamp is drawn `emit` stops lighter. With the shader
+    layer on, the same holds. The same pack's Today at the narrowest column
+    reads its done task at a glance in both layers.
+15. **Contact.** A jar on a shelf darkens the shelf lip beneath it for its
+    own width, one block deep, and the wall around the jar is unchanged. A
+    picture that declares two hooks darkens only the blocks below the
+    hooks. A rug on the floor shows one seam under its hem. Moving the jar
+    along the shelf moves its contact and recomposites only the tiles
+    nearby.
 
 ## 8. Deferred Scope
 

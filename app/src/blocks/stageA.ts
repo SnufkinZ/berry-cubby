@@ -39,6 +39,8 @@ export interface Raster {
   offset: { x: number; y: number };
   /** References that did not resolve; those cells stay empty. */
   unknown: string[];
+  /** Raster cells it rests on: the block just below each darkens by contact in stage B (§4.4, §5.1). */
+  support: number[];
 }
 
 export interface Variant {
@@ -251,28 +253,28 @@ export function resolveSheet(
       g[i] = null;
       continue;
     }
+    if (r.stop !== undefined) {
+      // a shade she chose is material: it wins over pattern, edges and surface rules
+      colours[i] = pc.ramp[Math.min(pc.ramp.length - 1, r.stop)];
+      tones[i] = Math.min(pc.ramp.length - 1, r.stop);
+      continue;
+    }
     let off = patternOffset(style.pattern, x, y, seedOf(r.type.id), phase);
     const joined = (n: ResolvedRef | null) =>
       !!n && (n.type === r.type || !!r.type.placement?.connects?.includes(n.type.id) || !!n.type.placement?.connects?.includes(r.type.id));
     const body = (dx: number, dy: number) => joined(at(x + dx, y + dy));
-    const bevel = r.type.placement?.overlay ? 'none' : style.edges?.bevel ?? 'none';
+    const overlay = !!r.type.placement?.overlay;
+    if (style.pattern?.kind === 'hem' && !overlay) {
+      const hw = style.pattern.w;
+      for (let d = 1; d <= hw && off === 0; d++)
+        if (N4.some(([dx, dy]) => !body(dx * d, dy * d))) off = style.pattern.offset;
+    }
+    const outlined = !overlay && N4.some(([dx, dy]) => !body(dx, dy));
     let edged = false;
-    if (bevel !== 'none') {
-      const n = body(0, -1);
-      const wv = body(-1, 0);
-      const s = body(0, 1);
-      const e = body(1, 0);
-      let light = +!n + +!wv;
-      let dark = +!s + +!e;
-      if (bevel === 'n8') {
-        if (!n && !wv) light += 1;
-        if (!s && !e) dark += 1;
-        if (n && wv && !body(-1, -1)) dark += 1;
-      }
-      if (light && !dark) off = light === 1 ? 1 : 2;
-      else if (dark && !light) off = dark === 1 ? -1 : -2;
-      else if (light && dark) off = 0;
-      edged = light + dark > 0;
+    if (style.edges?.lip && !overlay && (!body(0, -1) || !body(-1, 0))) {
+      // the outline facing the light, one shade lighter; the far side keeps its colour
+      off = 1;
+      edged = true;
     }
     if (!edged) {
       // a seam where a different, connected type lies toward the light
@@ -310,7 +312,7 @@ export function resolveSheet(
         }
       }
     }
-    if (edged && r.type.props.opacity === 'glass') opaque[i] = true;
+    if (outlined && r.type.props.opacity === 'glass') opaque[i] = true;
     colours[i] = tone(pc, off);
     tones[i] = Math.max(0, Math.min(pc.ramp.length - 1, 2 + off));
   }
@@ -354,5 +356,17 @@ export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { 
         cells[i] = cell;
       }
   }
-  return { w, h, cells, offset, unknown: [...unknown] };
+  const support: number[] = [];
+  if (art.support) {
+    for (const run of art.support)
+      for (let x = run.x; x < run.x + run.w; x++) if (x >= 0 && x < w && run.y >= 0 && run.y < h) support.push(run.y * w + x);
+  } else {
+    for (let x = 0; x < w; x++)
+      for (let y = h - 1; y >= 0; y--)
+        if (cells[y * w + x]) {
+          support.push(y * w + x);
+          break;
+        }
+  }
+  return { w, h, cells, offset, unknown: [...unknown], support };
 }

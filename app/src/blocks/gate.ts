@@ -1,19 +1,14 @@
 /**
  * The pack gate (docs/ui/design_block_world.md §4.3, §6 inv. 7). A pack
  * ships only if it styles every catalog block and every text pairing passes
- * contrast on the block's interior colours: base, pattern colours and first
- * shadow step, at both text sizes.
+ * contrast on the block's interior colours: base, pattern colours and its
+ * contact shade, at both text sizes.
  */
 import { BLOCK_TYPES, resolveRef } from './catalog.ts';
-import { MIN_CONTRAST, contrast, mix } from './colour.ts';
-import { patternOffsets } from './pattern.ts';
+import { MIN_CONTRAST, contrast } from './colour.ts';
+import { patternOffsets, QUIET, quietShare, seedOf } from './pattern.ts';
 import type { BlockRef, BlockType, PackColour, RGB, StylePack } from './types.ts';
 
-/** A colour in shadow at depth step 1–3. */
-export function shade(pack: StylePack, colour: RGB, step: number): RGB {
-  if (step <= 0) return colour;
-  return mix(colour, pack.shadow.tint, pack.shadow.mix[Math.min(3, step) - 1]);
-}
 
 export function tone(c: PackColour, offset: number): RGB {
   const i = Math.max(0, Math.min(c.ramp.length - 1, 2 + offset));
@@ -27,7 +22,7 @@ export function textBackgrounds(pack: StylePack, ref: BlockRef): RGB[] {
   const m = pack.materials[r.type.id];
   const c = m?.colours[r.colour];
   if (!c) return [];
-  const set = new Set<RGB>([c.base, shade(pack, c.base, 1)]);
+  const set = new Set<RGB>([c.base, tone(c, -pack.contact)]);
   for (const o of patternOffsets(m.pattern)) set.add(tone(c, o));
   return [...set];
 }
@@ -53,7 +48,7 @@ function refsOfKey(key: string): BlockRef[] {
 }
 
 export interface GateProblem {
-  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast';
+  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast' | 'noisy';
   detail: string;
 }
 
@@ -65,6 +60,9 @@ export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_T
       out.push({ kind: 'missing-material', detail: t.id });
       continue;
     }
+    // quiet faces: most of a face is one colour (§4.3)
+    const share = quietShare(m.pattern, seedOf(t.id));
+    if (share < QUIET.share) out.push({ kind: 'noisy', detail: `${t.id} ${Math.round(share * 100)}%` });
     for (const c of t.colours) {
       const pc = m.colours[c];
       if (!pc) out.push({ kind: 'missing-colour', detail: `${t.id}:${c}` });
