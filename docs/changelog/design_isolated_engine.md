@@ -2,6 +2,14 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.6
+
+- Block rooms: packages carry `blocks` (part of the hash) and art hashes
+  only; a `RoomBlueprint` adds `artObjects` for the first install. The
+  host reads art from the room history (`readArt`), checks it before
+  commit, and publishes an `art` message before the render message, with
+  all named art on first snapshots, resyncs and recovery.
+
 ## 0.1.5
 
 - Room packages carry an art table and hash canonical JSON. A package source resolves bundled packages to the room's head. Atomic recovery can load a replacement package: a committed head reloads an open room at the next turn boundary, keeping its pages, input acknowledgements and queued edits.

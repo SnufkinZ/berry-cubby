@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.4.2
+> **Version:** 0.4.3
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -22,9 +22,11 @@ Skia block canvas (ADR-0005) in `app/src/render/blocks/` draws it, with
 playback, effects, transitions, text frames, hit testing and reveal, shade
 stops, and the quiet patterns, lips, contact shadows and emitter lift of
 0.3.0, and the shader layer (§5.9) with depth planes and the Warm Cabin
-shader pack. Not yet implemented: the protocol extension (§4.9),
-functional blocks, layout on the block grid (§5.2), default skins and the
-starter layout.
+shader pack. Block rooms are wired from source to screen data: the room
+compiler, the protocol extension (§4.9) for literal art, the host's art
+delivery and the persisted block mode. Not yet implemented: drawing block
+rooms on the canvas (layout on the block grid, §5.2), functional blocks,
+default skins, script art delivery and the starter layout.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:

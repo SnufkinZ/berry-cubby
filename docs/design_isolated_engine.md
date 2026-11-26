@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.5
+> **Version:** 0.1.6
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -115,9 +115,17 @@ interface RoomPackage {
   script: string        // the body of setup(api, props): plain JavaScript, no import, no export
   data?: DataManifest   // read and write grants for built-in record types
   arts?: Record<string, string>  // art name -> content hash (block world §4.9)
+  blocks?: true         // a block room (block world §4.9); absent for other rooms
   hash: string          // SHA-256 of the canonical JSON of the fields above
 }
+
+type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> }  // hash -> art, for the first install only
 ```
+
+- A package carries art by hash only. The art itself stays with the host:
+  a bundled blueprint brings `artObjects` for the room's first install
+  (design_patch_log §5.1), and afterwards the host reads art from the room
+  history.
 
 - Canonical JSON sorts object keys and keeps array order
   (`protocol/canonical.ts`). The room compiler and the device compute the
@@ -150,6 +158,9 @@ The host combines two sources, in order:
 
 An unknown room, or an external room while the switch is off, opens as a
 placeholder with problem `room_unavailable`.
+
+The package source also reads art: `readArt(hash)` returns the art stored
+under that hash in the room history, checked against its hash.
 
 ### 4.3 Engine core interface
 
@@ -248,7 +259,17 @@ microtasks the turn queues run before the turn ends, within its budget.
 produced, including subscription changes and buffered writes. The host validates the
 render and subscriptions, then commits the durable checkpoint, ordered writes and
 audit entries in one SQLite transaction. After commit it publishes render and
-navigation messages and schedules relevant subscriptions. Only live user events
+navigation messages and schedules relevant subscriptions.
+
+**Art in block rooms.** The engine still returns one snapshot or patch;
+the host delivers the art (block world §4.9). Before it commits a turn of
+a block room, the host checks that every art hash the new tree names is in
+the opened package's art table and reads it with `readArt`; an art outside
+that version, or one that does not resolve, fails the turn. After commit
+it publishes one `art` message, with every art this connection has not
+been sent yet, then the render message. The first snapshot and the
+snapshot that answers `resync` (and a recovery snapshot) carry all the art
+they name. The room's mode must match its package's `blocks`. Only live user events
 and inputs can write records. See the data layer §5.4 for refresh scheduling. When the turn fails for any reason, **nothing it
 produced is sent**, including `navigate` requests made before the failure,
 and the runtime is discarded (§5.4). The guest still rolls `useState` back

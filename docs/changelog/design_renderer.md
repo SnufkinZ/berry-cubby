@@ -2,6 +2,13 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.6
+
+- Block rooms (block world §4.9, §4.11): the protocol carries `blocks`,
+  block-room node fields and an `art` message, resent in full with the
+  first snapshot and every resync; `<template blocks>` compiles to an
+  installable blueprint with its art.
+
 ## 0.3.5
 
 - Compiled room packages carry an empty art table, and their hash uses canonical JSON.

@@ -2,6 +2,13 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.4.3
+
+- Status note: block rooms are wired through the compiler, protocol, host
+  and history (acceptance 18); drawing them on the canvas is next. The
+  owning docs (renderer, isolated engine, room history, navigation) now
+  record their parts of §4.9 and §4.11. No contract changed.
+
 ## 0.4.2
 
 - **The shader layer is implemented** in the block canvas, with depth planes

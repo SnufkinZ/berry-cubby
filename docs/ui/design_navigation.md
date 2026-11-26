@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.3.3
+> **Version:** 0.3.4
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -108,7 +108,7 @@ What is on screen, back to front:
 | Bundled shell configuration: room registry, dock, her default place in each room | `app/src/shell/config.ts` |
 | Interim conversation store (§4.7) | `app/src/shell/conversation.ts` |
 | Bundled official rooms (`today`, `me`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand). They are blueprints: each room opens from its head in the room history |
-| Room package source: resolves a bundled room to its head, pins allowed except in her room, page names of existing heads before the first page list | `app/src/shell/roomHistory.ts` ([design_patch_log.md](../design_patch_log.md) §5.6) |
+| Room package source: resolves a bundled room to its head, pins allowed except in her room, page names of existing heads before the first page list, art by hash for block rooms | `app/src/shell/roomHistory.ts` ([design_patch_log.md](../design_patch_log.md) §5.6) |
 | Icon set for dock entries | `app/src/design/icons.tsx` (visual system) |
 | Page instances in the render description, `page` in templates, navigation messages | Renderer ([design_renderer.md](design_renderer.md)), extended by §4.4 |
 | Chrome tokens (scrim, dock material) | Visual system ([design_visual_system.md](design_visual_system.md)), extended by §5.6 |
@@ -138,7 +138,7 @@ updates a room's page names when a reload changes them.
 | `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet (native stack sheet presentation) |
 | `/chat` | The Chat room | Base (dock) |
 | `/profile`, `/settings` | Platform screens | Pushed |
-| `/dev` | Component gallery and sample rooms | Pushed; development builds only |
+| `/dev` | Component gallery and sample rooms; the block canvas demo and the shader spike (tabs) | Pushed; development builds only |
 
 The floating dialog is not a route: it overlays whatever is on top and closes
 before any navigation.

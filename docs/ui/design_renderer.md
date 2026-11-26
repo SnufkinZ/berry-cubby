@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.5
+> **Version:** 0.3.6
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -222,6 +222,14 @@ interface Problem { node?: NodeId; code: string; detail: string }
   sequence the logic layer has handled for each field, so input acknowledged
   by a discarded patch is not left pending; input still unacknowledged
   (§5.2) survives a resync.
+- **Block rooms** extend protocol v0 as
+  [design_block_world.md](design_block_world.md) §4.9 defines: a snapshot
+  carries `blocks: true`; nodes carry `skin`, `art`, `artValue` and
+  `depth`; canvas `cell` boxes are in blocks with an `anchor`; and a logic
+  message `{ type: 'art'; arts }` delivers art by content hash before the
+  snapshot or patch that names it. The first snapshot of a connection and
+  every `resync` answer resend all the art they name. A node naming art the
+  renderer does not hold is a protocol error.
 
 ### 4.4 Vocabulary
 
@@ -273,8 +281,14 @@ Tapping the selected dock entry requests a scroll to the top.
 Official rooms (`app/src/rooms/`) and gallery samples (`app/src/dev/rooms/`) are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
-compiled pages, parsed expressions, setup source text, an empty art table
-and a package hash computed as engine §4.1 defines (canonical JSON).
+compiled pages, parsed expressions, setup source text, an art table and a
+package hash computed as engine §4.1 defines (canonical JSON). A room whose
+template is `<template blocks>` is a block room: the compiler takes the
+block vocabulary and `<art>` instead of the old components, and its module
+is an installable blueprint with `blocks: true`, the art table (name →
+hash) and the art itself by hash (`artObjects`)
+([design_block_world.md](design_block_world.md) §4.11). Other rooms keep
+an empty art table.
 The guest compiles the setup function inside the room runtime. Generated modules live in a `generated/` folder beside their sources,
 are committed, and are written by `npm run rooms`; a `--check` mode and a test
 keep them equal to their sources. Scripts cannot import or export.

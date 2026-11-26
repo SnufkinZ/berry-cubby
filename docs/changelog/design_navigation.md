@@ -2,6 +2,11 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.4
+
+- `/dev` gains tabs for the block canvas demo and the shader spike. The
+  room package source also reads art by hash for block rooms.
+
 ## 0.3.3
 
 - Bundled rooms are blueprints, and rooms open from their history heads; page names come from the head. The `/dev` route and its development modules are excluded from release builds, which fail if any other development module is reachable.

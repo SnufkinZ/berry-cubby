@@ -1,7 +1,7 @@
 # Room History (Versions, Undo, Restore and Saved Layouts)
 
 > **Scope:** The device's history of every room the user has. It covers: creating a room by copying a blueprint; the room's document; the linear timeline of content-addressed versions; changes by structural patch; undo, redo and restore; saved layouts; pins; editing rights; the package a room opens with; and the history and provenance read by her view, notices and chat.
-> **Version:** 0.3.0
+> **Version:** 0.3.1
 > **Status:** Partially built (storage, opening and reloading rooms, development page; arrange mode, notices and her pipeline pending)
 > **Prerequisite:** [ADR-0006](decisions/ADR-0006-room-history-snapshots.md); [plan_patch_log.md](in_process/plan_patch_log.md); [design_block_world.md](ui/design_block_world.md) §4.10; [design_data_layer.md](design_data_layer.md) §5.1–§5.4, §5.7; [design_building_system.md](design_building_system.md) §11, §14, §15; [design_isolated_engine.md](design_isolated_engine.md) §4.1, §5.4; [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [PRINCIPLES.md](PRINCIPLES.md) §2.2, §2.5
 > **Location:** `docs/design_patch_log.md`
@@ -118,10 +118,12 @@ interface RoomDocument {
   arts: Record<string, Art>                   // by name (block world §4.4)
   script: string                              // the blueprint's script; hers later
   data?: DataManifest                         // data layer §4.4
+  blocks?: true                               // a block room (block world §4.9)
 }
 
 interface Manifest {                          // stored as an object; parts by hash
   format: number                              // document format; 1 in this version
+  blocks?: true
   pages: { name: string; tree: string }[]
   arts: Record<string, string>
   script: string
@@ -131,6 +133,8 @@ interface Manifest {                          // stored as an object; parts by h
 
 `pages` and `arts` are the part of the document that `applyOverlay` reads
 and returns (block world §4.10); the other fields pass through unchanged.
+`blocks` marks a block room. It is kept in every version and passed into
+the room's package; a format 1 manifest without it is an older room.
 
 Each page tree, art piece and script is one object. An art piece's object
 hash is also its `ArtRef` (block world §4.9), so storage, the package hash
@@ -344,7 +348,10 @@ it there (building system §14).
 When a room is first needed (first launch, or her placing a new room from a
 blueprint), `create` stores the blueprint's document as version 1 with
 `kind: 'create'`, `actor: 'system'` and the blueprint's id and hash as its
-source. A second `create` for an existing room changes nothing. Later app
+source. A second `create` for an existing room changes nothing. The
+blueprint's art comes from its `artObjects` (engine §4.1): each art name's
+hash is read there and checked, and a missing or mismatched art fails the
+install with `history_format`. Its `blocks` mark is kept. Later app
 versions may ship a different official room; existing rooms keep their own
 document.
 
@@ -438,7 +445,10 @@ a different package. The renderer receives art by content hash (block world
 persisted state's is an upgrade load (data layer §5.3), so `useState` is
 kept.
 
-The engine host takes a package source (`shell/roomHistory.ts`). Each open
+The engine host takes a package source (`shell/roomHistory.ts`). It also
+reads art for the host by hash (`readArt`), checking each object against
+its hash, so a block room shows the drawing of the version it was opened
+at, whatever its blueprint held. Each open
 resolves the bundled package to the room's head: the first open runs
 `create` from the bundled package, carrying the bytes of its art; every
 later open reads the head. A room compiled with no art has the same hash

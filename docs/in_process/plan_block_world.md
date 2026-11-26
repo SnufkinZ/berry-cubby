@@ -916,3 +916,28 @@ resync, and `artValue`.
 2. The renderer draws block rooms on the canvas: layout, skins, functional
    blocks, text frames; the Warm Cabin default skins (official art).
 3. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.
+
+### Shader layer and block rooms integrated
+
+**Date:** 2026-11-25
+**Change:** Two GPT coding agents worked in parallel. The shader layer
+(design 0.4.2) was reviewed twice: round 1 looked right but dropped to 27
+fps on the standard emulator with 150–220 ms drag lag; round 2 removed
+per-frame work (an idle particle recorder, whole-page ripple shading),
+moved the lamp drag to the UI thread and split `BlockCanvas`. The spike's
+60 fps did not reproduce on the same emulator; side by side, production
+ran at 107% of it, with 20–36 ms drag. Block rooms were built on
+`feat/block-rooms` with main's room history merged, and passed acceptance
+18. Claude merged both into `feat/block-world`. The docs gate had passed on
+that branch only because it compared against a stale `origin/main`; against
+`main` it listed 22 files whose owning docs had not changed, now fixed.
+**Result:** Design 0.4.3; renderer 0.3.6, isolated engine 0.1.6, room
+history 0.3.1, navigation 0.3.4. 344 of 345 app tests pass (the known
+CRLF token test fails); the release Android export has no development
+module.
+**Next:**
+1. The renderer draws block rooms on the canvas: layout on the block grid,
+   skins, functional blocks, text frames; the Warm Cabin default skins.
+2. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.
+3. Milestone 3: Today and her room rebuilt as block rooms.
+4. Run the docs gate with `--base main` while `origin/main` lags.
