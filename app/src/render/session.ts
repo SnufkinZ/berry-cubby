@@ -32,6 +32,16 @@ export class RoomSession {
   setProblemListener(listener: ((p: Problem) => void) | undefined) { this.onProblem = listener; }
   onNavigate: ((r: NavigateRequest) => void) | undefined;
 
+  private navigate = (request: NavigateRequest) => {
+    if (this.onNavigate) this.onNavigate(request);
+    else this.report({ code: 'nav_refused', detail: request.action + ': navigation is not available here' });
+  };
+
+  openPortal(from: string, room?: string, page?: string) {
+    if (room) this.navigate({ type: 'navigate', from, action: 'go', room, ...(page && { page }) });
+    else if (page) this.navigate({ type: 'navigate', from, action: 'push', page });
+  }
+
   /** Opens the room in the logic layer. Nothing is drawn until `setPages` names the open instances. */
   open(logic: LogicLayer, roomId: string) {
     this.close();
@@ -40,10 +50,7 @@ export class RoomSession {
       if (m.type === 'problem' && m.problem.code === 'room_suspended') this.setPaused(true);
       if (m.type === 'snapshot') this.setPaused(false);
     });
-    this.rc = connectStore(this.conn, this.store, this.report, (r) => {
-      if (this.onNavigate) this.onNavigate(r);
-      else this.report({ code: 'nav_refused', detail: `${r.action}: navigation is not available here` });
-    });
+    this.rc = connectStore(this.conn, this.store, this.report, this.navigate);
     this.sentPages = null;
   }
 

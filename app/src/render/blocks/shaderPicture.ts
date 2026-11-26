@@ -11,9 +11,9 @@ import {
   type SkPicture,
   type SkRuntimeEffect,
 } from '@shopify/react-native-skia';
-import { type ShaderScene, type ShaderTile, skyAt } from '../../blocks/shaderBuffers';
+import { type ShaderScene, type ShaderTile, skyAt } from '../../blocks/shaderBuffers.ts';
 import type { ShaderPack } from '../../blocks/types';
-import { lightingSource, displaySource } from './lightEffect';
+import { lightingSource, displaySource } from './lightEffect.ts';
 
 export const lightEffect = Skia.RuntimeEffect.Make(lightingSource);
 const display = Skia.RuntimeEffect.Make(displaySource);

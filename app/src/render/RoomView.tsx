@@ -7,11 +7,14 @@
  * standalone form: it opens the room itself and shows its root page. Until
  * the first snapshot arrives only the room's background shows.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+
+import type { SharedValue } from 'react-native-reanimated';
 
 import type { LogicLayer, PageInstanceId, Problem, RoomKind, RoomRef, Segment } from '../protocol/index.ts';
 import { RoomContext, type RoomContextValue } from './context';
 import { RoomFrame, type Insets } from './layout/RoomFrame';
+import { BlockPageLoader } from './blocks/BlockPageLoader';
 import { NodeView } from './registry';
 import { RoomSession } from './session';
 import { Button, Text } from '../design/components';
@@ -59,18 +62,47 @@ export function PageView({
     (l) => (root ? store.subscribeNode(root, l) : () => {}),
     () => (root ? store.getNode(root) : undefined),
   );
+  const blocks = useSyncExternalStore(store.subscribeTree, () => store.blocks);
+  const lastScrollY = useRef(initialScrollY ?? 0);
+  const scrollTarget = useRef<SharedValue<number> | null>(null);
+  const attachScroll = useCallback((target: SharedValue<number> | null) => {
+    scrollTarget.current = target;
+    target?.set(lastScrollY.current);
+  }, []);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const frameInsets = blocks && insets && !suspended ? { top: insets.top, bottom: 0 } : insets;
   const title = rootNode?.type === 'page' ? (rootNode.props.title as Segment[] | string | undefined) ?? undefined : undefined;
   return (
     <RoomContext.Provider value={ctx}>
-      <RoomFrame kind={kind} scroll={scroll} insets={insets} onScrollActivity={onScrollActivity} scrollTopToken={scrollTopToken}
+      <RoomFrame
+        kind={kind}
+        scroll={scroll}
+        insets={frameInsets}
+        onScrollActivity={onScrollActivity}
+        scrollTopToken={scrollTopToken}
         initialScrollY={initialScrollY}
-        onScrollY={onScrollY}
+        onViewportHeight={setViewportHeight}
+        onScrollY={blocks ? (y) => {
+          lastScrollY.current = y;
+          scrollTarget.current?.set(y);
+          onScrollY?.(y);
+        } : onScrollY}
       >
         {header?.(title)}
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>
           <Button onPress={session.retry}>{t('rooms.retry')}</Button>
-        </> : root ? <NodeView id={root} parentType="room" /> : null}
+        </> : root && blocks ? (
+          <BlockPageLoader
+            key={root}
+            root={root}
+            openPortal={(room, page) => session.openPortal(instance, room, page)}
+            scrollTarget={scroll ? attachScroll : undefined}
+            topInset={insets?.top}
+            bottomInset={insets?.bottom}
+            viewportHeight={scroll ? viewportHeight : undefined}
+          />
+        ) : root ? <NodeView id={root} parentType="room" /> : null}
       </RoomFrame>
     </RoomContext.Provider>
   );

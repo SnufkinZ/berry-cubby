@@ -13,13 +13,18 @@ export type PieceKind = 'art' | 'control' | 'tap-area' | 'me';
 export interface HitPiece {
   id: string;
   kind: PieceKind;
+  /** An extra layer delegates unpainted cells to the same node's skin. */
+  paintOnly?: boolean;
   raster: Raster;
+  clip?: { x: number; y: number; w: number; h: number };
   /** The art's origin on the page, in blocks; the raster's offset is added. */
   x: number;
   y: number;
 }
 
 export interface TextBox {
+  photo?: boolean;
+  clip?: HitPiece['clip'];
   /** The node the frame belongs to: pressing its art reveals the frame. */
   node: string;
   /** The frame's box in page blocks. */
@@ -51,7 +56,8 @@ const RANK: Record<PieceKind, number> = { me: 2, control: 1, 'tap-area': 1, art:
 export function hitAt(pieces: readonly HitPiece[], bx: number, by: number, slop: Record<string, number> = {}): HitPiece | null {
   let best: HitPiece | null = null;
   for (const p of pieces) {
-    if (p.kind === 'art') continue;
+    if (p.kind === 'art' || (p.paintOnly && !covers(p, bx, by))) continue;
+    if (p.clip && (bx < p.clip.x || by < p.clip.y || bx >= p.clip.x + p.clip.w || by >= p.clip.y + p.clip.h)) continue;
     const s = slop[p.id] ?? 0;
     const ox = p.x + p.raster.offset.x;
     const oy = p.y + p.raster.offset.y;
@@ -95,6 +101,8 @@ export function revealAt(texts: readonly TextBox[], pieces: readonly HitPiece[],
   let top: HitPiece | null = null;
   for (const p of pieces) if (covers(p, bx, by)) top = p;
   return texts.filter(t => {
+    if (t.photo) return false;
+    if (t.clip && (bx < t.clip.x || by < t.clip.y || bx >= t.clip.x + t.clip.w || by >= t.clip.y + t.clip.h)) return false;
     const inBox = bx >= t.x && by >= t.y && bx < t.x + t.w && by < t.y + t.h;
     return inBox || top?.id === t.node;
   });

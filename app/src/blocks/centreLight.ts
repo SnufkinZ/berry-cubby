@@ -1,6 +1,6 @@
 import type { ShaderScene } from './shaderBuffers';
-import { skyAt } from './shaderBuffers';
-import { TILE } from './playback';
+import { skyAt } from './shaderBuffers.ts';
+import { TILE } from './playback.ts';
 import type { ShaderPack } from './types';
 
 /** Incident diffuse light on a small actor or glyph run, sampled once at its centre. */
@@ -109,4 +109,34 @@ export function tinted(colour: string, light: number[], weight: number, shoulder
       )
       .join('')
   );
+}
+
+/** Unit translations around a glyph, at a radius of one physical pixel. */
+export function outlineOffsets(density: number) {
+  const pixel = 1 / density;
+  const diagonal = Math.SQRT1_2 * pixel;
+  return [
+    [-pixel, 0], [-diagonal, -diagonal], [0, -pixel], [diagonal, -diagonal],
+    [pixel, 0], [diagonal, diagonal], [0, pixel], [-diagonal, diagonal],
+  ];
+}
+
+export function frameInks(
+  fill: string,
+  outline: string | undefined,
+  weight: number | undefined,
+  x: number,
+  y: number,
+  scenes: readonly ShaderScene[],
+  pack: ShaderPack,
+  sky: ReturnType<typeof skyAt>,
+) {
+  const amount = weight ?? 0;
+  if (!amount || !scenes.length) return { fill: [fill], outline: outline ? [outline] : [] };
+  const lights = scenes.map(scene => centreLighting(scene, pack, sky, x, y));
+  function shades(base: string) {
+    const colours = lights.map(light => tinted(base, light, amount, pack.grade.shoulder));
+    return colours.every(c => c === colours[0]) ? colours.slice(0, 1) : colours;
+  }
+  return { fill: shades(fill), outline: outline ? shades(outline) : [] };
 }

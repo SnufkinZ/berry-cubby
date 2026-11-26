@@ -5,11 +5,11 @@
  * taps and typing and the room's open page instances, and hands navigation
  * requests to the shell (docs/ui/design_navigation.md §4.4).
  */
-import type { LogicConnection, NavigateRequest, NodeId, PageInstance, Problem } from '../protocol/index.ts';
+import type { LogicConnection, RoomEvent, ScalarEventValue, TapValue, NavigateRequest, NodeId, PageInstance, Problem } from '../protocol/index.ts';
 import type { NodeStore } from './store';
 
 export interface RoomChannel {
-  event(node: NodeId, event: string, value?: string | number | boolean): void;
+  event(...args: [node: NodeId, event: string, value?: ScalarEventValue] | [node: NodeId, event: 'tap', value: TapValue]): void;
   input(node: NodeId, value: string): void;
 }
 
@@ -65,7 +65,13 @@ export function connectStore(
 
   return {
     channel: {
-      event(node, event, value) {
+      event(...args) {
+        const [node, event, value] = args;
+        if (typeof value === 'object') {
+          // The public tuple keeps the event and its object payload correlated.
+          conn.send({ type: 'event', node, event, value } as RoomEvent);
+          return;
+        }
         conn.send(value === undefined ? { type: 'event', node, event } : { type: 'event', node, event, value });
       },
       input(node, value) {

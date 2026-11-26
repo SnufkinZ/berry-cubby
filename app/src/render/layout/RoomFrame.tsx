@@ -5,7 +5,7 @@
  * content, so it scrolls under the chrome but never ends under it
  * (docs/ui/design_navigation.md §4.6).
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import { useTheme } from '../../design/theme';
@@ -38,6 +38,9 @@ export function useRoomBackground(kind: RoomKind): string {
 /** How long scrolling must be quiet before it counts as stopped. */
 const SCROLL_SETTLE_MS = 250;
 
+/** An inner block scroll can yield the current touch to the native page at its edge. */
+export const PageScrollEnabled = createContext<((enabled: boolean) => void) | undefined>(undefined);
+
 export function RoomFrame({
   kind,
   scroll,
@@ -46,6 +49,7 @@ export function RoomFrame({
   scrollTopToken,
   initialScrollY,
   onScrollY,
+  onViewportHeight,
   children,
 }: {
   kind: RoomKind;
@@ -56,12 +60,16 @@ export function RoomFrame({
   /** Where to start scrolled to (restored once the content is tall enough). */
   initialScrollY?: number;
   onScrollY?: (y: number) => void;
+  onViewportHeight?: (height: number) => void;
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const setScrollEnabled = useCallback((enabled: boolean) => {
+    scrollRef.current?.setNativeProps({ scrollEnabled: enabled });
+  }, []);
   const restored = useRef(!initialScrollY);
   const viewport = useRef(0);
   const content = useRef(0);
@@ -121,11 +129,12 @@ export function RoomFrame({
       onContentSizeChange={onContentSizeChange}
       onLayout={(e) => {
         viewport.current = e.nativeEvent.layout.height;
+        onViewportHeight?.(viewport.current);
         tryRestore();
       }}
       scrollEventThrottle={100}
     >
-      {column}
+      <PageScrollEnabled.Provider value={setScrollEnabled}>{column}</PageScrollEnabled.Provider>
     </ScrollView>
   );
 }

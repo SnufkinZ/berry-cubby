@@ -1,7 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { Image, PixelRatio, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
-import { centreLighting, tinted } from '../../blocks/centreLight';
+import { frameInks, outlineOffsets } from '../../blocks/centreLight';
 import { contrast } from '../../blocks/colour';
 import { coverCells, revealLook, type TextBox } from '../../blocks/hit';
 import { TILE, type makeSceneBuilder, type Playback } from '../../blocks/playback';
@@ -15,19 +15,20 @@ import { FrameClip, frameClips, LitGlyphs } from './FrameClip';
 const LOADED_FAMILY: Record<string, string> = { Fredoka: 'Fredoka_600SemiBold', Nunito: 'Nunito_700Bold' };
 
 export function useTextBoxes(pieces: readonly CanvasPiece[], texts: readonly TextFrame[], pack: StylePack) {
-  return useMemo<TextBox[]>(
-    () =>
-      texts.map((t) => ({
-        node: t.node,
-        x: t.x,
-        y: t.y,
-        w: t.w,
-        h: t.h,
-        order: pieces.findIndex((p) => p.id === t.node),
-        colour: pack.text[t.colour] ?? Object.values(pack.text)[0],
-      })),
-    [texts, pieces, pack],
-  );
+  return useMemo<TextBox[]>(() => {
+    const order = new Map(pieces.map((piece, index) => [piece.node ?? piece.id, index]));
+    return texts.map((t) => ({
+      node: t.node,
+      x: t.x,
+      y: t.y,
+      w: t.w,
+      h: t.h,
+      clip: t.clip,
+      photo: !!t.photo,
+      order: order.get(t.node) ?? -1,
+      colour: pack.text[t.colour] ?? Object.values(pack.text)[0],
+    }));
+  }, [texts, pieces, pack]);
 }
 
 interface TextOverlayProps {
@@ -49,6 +50,7 @@ interface TextOverlayProps {
   lighting: boolean;
   revealed: Set<string>;
   sampled: Record<string, ReturnType<typeof revealLook>>;
+  window?: { start: number; end: number };
   children?: ReactNode;
 }
 
@@ -71,6 +73,7 @@ export function TextOverlay({
   lighting,
   revealed,
   sampled,
+  window,
   children,
 }: TextOverlayProps) {
   // Non-overlapping text shares one cover canvas. Interleave additional cover
@@ -127,20 +130,10 @@ export function TextOverlay({
 
   const inks = useMemo(
     () =>
-      texts.map((t, i) => {
-        const base = boxes[i].colour;
-        if (!lighting || t.lit === 0) return [base];
-        const colours = scenes.map((s) =>
-          tinted(
-            base,
-            centreLighting(s, shaderPack, sky, t.x + t.w / 2, t.y + t.h / 2),
-            t.lit ?? 1,
-            shaderPack.grade.shoulder,
-          ),
-        );
-        // Fixed glyph colours need neither a tick subscription nor a native animated prop.
-        return colours.every((c) => c === colours[0]) ? colours.slice(0, 1) : colours;
-      }),
+      texts.map((t, i) =>
+        frameInks(boxes[i].colour, t.outline, t.lit, t.x + t.w / 2, t.y + t.h / 2,
+          lighting ? scenes : [], shaderPack, sky),
+      ),
     [texts, boxes, lighting, scenes, shaderPack, sky],
   );
   const clips = useMemo(
@@ -180,8 +173,9 @@ export function TextOverlay({
       {groups.map((group, n) => (
         <Fragment key={n}>
           {group.indices.map((i) => {
-            const t = texts[i],
-              box = boxes[i];
+            const t = texts[i];
+            const box = boxes[i];
+            if (window && (t.y + t.h <= window.start || t.y >= window.end)) return null;
             const key = `${t.node}|${t.x}|${t.y}`;
             const look = revealed.has(key)
               ? lighting
@@ -193,14 +187,15 @@ export function TextOverlay({
                   })
                 : revealLook(pack, beneath(box))
               : null;
-            const ink = inks[i]?.[0] ?? box.colour;
+            const ink = inks[i].fill[0] ?? box.colour;
             const style: TextStyle = {
-              fontFamily: font(t.font),
+              fontFamily: t.family ?? font(t.font),
               fontSize: t.size ?? 16,
               fontWeight: t.weight,
               color: lighting && look ? look.outline : ink,
-              textAlign: 'center',
+              textAlign: t.align ?? 'center',
             };
+            const fillStyle = t.glow ? { ...style, textShadowColor: t.glow, textShadowRadius: 4 } : style;
             const variants = clips[i];
             const region = variants?.[0]?.rects[0];
             const clipped =
@@ -211,7 +206,7 @@ export function TextOverlay({
                 region?.w === t.w &&
                 region.h === t.h
               );
-            const content = (
+            const glyphView = (
               <View
                 key={key}
                 pointerEvents="none"
@@ -226,6 +221,18 @@ export function TextOverlay({
                   backgroundColor: look?.plate,
                 }}
               >
+                {t.outline && !look && outlineOffsets(PixelRatio.get()).map(([dx, dy]) => (
+                  <View key={dx + ',' + dy} aria-hidden importantForAccessibility="no-hide-descendants"
+                    style={[StyleSheet.absoluteFill, { justifyContent: 'center',
+                      transform: [{ translateX: dx }, { translateY: dy }] }]}>
+                    {inks[i].outline.length > 1 ? (
+                      <LitGlyphs colours={inks[i].outline} tick={tick} style={style} text={t.text} maxLines={t.maxLines} />
+                    ) : (
+                      <Text numberOfLines={t.maxLines} android_hyphenationFrequency="normal"
+                        style={[style, { color: inks[i].outline[0] }]}>{t.text}</Text>
+                    )}
+                  </View>
+                ))}
                 {look && (
                   <View
                     aria-hidden
@@ -233,7 +240,7 @@ export function TextOverlay({
                     importantForAccessibility="no-hide-descendants"
                     style={{ ...StyleSheet.absoluteFill, justifyContent: 'center' }}
                   >
-                    <Text
+                    <Text numberOfLines={t.maxLines}
                       style={[
                         style,
                         { color: look.outline, textShadowColor: look.outline, textShadowRadius: 8 },
@@ -243,25 +250,38 @@ export function TextOverlay({
                     </Text>
                   </View>
                 )}
-                {lighting && !look && inks[i].length > 1 ? (
-                  <LitGlyphs colours={inks[i]} tick={tick} style={style} text={t.text} />
+                {t.photo ? <Image accessible accessibilityLabel={t.photo.label} source={{ uri: t.photo.uri }} resizeMode="contain" style={{ flex: 1 }} />
+                  : lighting && !look && inks[i].fill.length > 1 ? (
+                  <LitGlyphs colours={inks[i].fill} tick={tick} style={fillStyle} text={t.text} maxLines={t.maxLines} />
                 ) : (
                   <Text
+                    numberOfLines={t.maxLines}
                     android_hyphenationFrequency="normal"
-                    style={[style, look && { textShadowColor: look.outline, textShadowRadius: 2 }]}
+                    style={[fillStyle, look && { textShadowColor: look.outline, textShadowRadius: 2 }]}
                   >
                     {t.text}
                   </Text>
                 )}
               </View>
             );
+            const clip = t.clip;
+            const clipX = clip ? Math.max(0, clip.x - t.x) : 0;
+            const clipY = clip ? Math.max(0, clip.y - t.y) : 0;
+            const content = clip ? (
+              <View key={key} pointerEvents="none" style={{ position: 'absolute', overflow: 'hidden',
+                left: (clipped ? clipX : t.x + clipX) * B, top: (clipped ? clipY : t.y + clipY) * B,
+                width: Math.max(0, Math.min(t.w, clip.x + clip.w - t.x) - clipX) * B,
+                height: Math.max(0, Math.min(t.h, clip.y + clip.h - t.y) - clipY) * B }}>
+                <View style={{ position: 'absolute', left: -(clipped ? clipX : t.x + clipX) * B, top: -(clipped ? clipY : t.y + clipY) * B }}>{glyphView}</View>
+              </View>
+            ) : glyphView;
             if (!clipped) return content;
             return (
               <View
                 key={key}
                 pointerEvents="none"
                 accessible
-                accessibilityLabel={t.text}
+                accessibilityLabel={t.photo?.label ?? t.text}
                 style={StyleSheet.absoluteFill}
               >
                 <View
@@ -279,12 +299,12 @@ export function TextOverlay({
             );
           })}
           {!lighting && needsCover && n < groups.length - 1 && (
-            <CoverCanvas tiles={tiles} tick={tick} masks={group.masks} w={w} h={h} B={B} />
+            <CoverCanvas window={window} tiles={tiles} tick={tick} masks={group.masks} w={w} h={h} B={B} />
           )}
         </Fragment>
       ))}
       {!lighting && (needsCover || children) && (
-        <CoverCanvas
+        <CoverCanvas window={window}
           tiles={tiles}
           tick={tick}
           masks={groups[groups.length - 1]?.masks ?? []}

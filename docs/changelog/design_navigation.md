@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.3.5
+
+- `/dev` gains a Pages tab with sample block rooms.
+
 ## 0.3.4
 
 - `/dev` gains tabs for the block canvas demo and the shader spike. The

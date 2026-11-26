@@ -2,6 +2,12 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.7
+
+- A `tap` event carries a `TapValue` object (block world §5.5); the engine
+  host validates every event value and drops anything else with
+  `invalid_event`. `PageView` draws block rooms with `render/blocks/`.
+
 ## 0.3.6
 
 - Block rooms (block world §4.9, §4.11): the protocol carries `blocks`,

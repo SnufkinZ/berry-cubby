@@ -6,6 +6,7 @@
  * cloth and wool end at their own colour. Connected materials meet at a
  * soft seam.
  */
+import { cabinSkins } from './warmCabinSkins.ts';
 import { BLOCK_TYPES } from '../catalog.ts';
 import type { EdgeRule, JoinRule, MaterialStyle, PatternRule, StylePack } from '../types.ts';
 import { COLOURS, TEXT } from './warmCabinColours.ts';
@@ -87,6 +88,8 @@ function materials(): Record<string, MaterialStyle> {
 
 export const WARM_CABIN: StylePack = {
   id: 'warm-cabin',
+  skins: cabinSkins,
+  page: { backdrop: 'planks:birch', text: 'ink' },
   name: 'packs.warm_cabin',
   version: 1,
   materials: materials(),

@@ -11,6 +11,7 @@ export interface PieceBox {
   art: string;
   x: number;
   y: number;
+  layoutY?: number;
   w: number;
   h: number;
 }
@@ -32,7 +33,8 @@ export function diffPieces(prev: readonly PieceBox[], next: readonly PieceBox[])
   for (const to of next) {
     const from = before.get(to.id);
     if (!from) out.push({ kind: 'add', id: to.id, to });
-    else if (from.x !== to.x || from.y !== to.y) out.push({ kind: 'move', id: to.id, from, to });
+    else if (from.x !== to.x || (from.layoutY ?? from.y) !== (to.layoutY ?? to.y))
+      out.push({ kind: 'move', id: to.id, from, to });
     else if (from.art !== to.art || from.w !== to.w || from.h !== to.h) out.push({ kind: 'redraw', id: to.id, from, to });
   }
   for (const from of prev) if (!after.has(from.id)) out.push({ kind: 'remove', id: from.id, from });

@@ -26,6 +26,7 @@ export interface ShaderPack {
   shafts: number;
   bloom: number;
   haze: Record<DepthPlane, number>;
+  skyFloor: RGB;
   sky: { hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }[];
   grade: { shoulder: number };
 }
@@ -190,7 +191,10 @@ export interface ReflectTable {
 
 export type FontRef = string;
 
+export type ControlKind = 'button' | 'checkbox' | 'switch' | 'input' | 'portal';
 export interface StylePack {
+  skins: Record<ControlKind, Art>;
+  page: { backdrop: BlockRef; text: string };
   id: string;
   /** A translation key. */
   name: string;

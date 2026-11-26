@@ -93,9 +93,27 @@ export interface NavigateRequest {
   params?: Params;
 }
 
+export type TapValue = { x: number; y: number; sheet?: number; block?: string };
+export type ScalarEventValue = string | number | boolean;
+export type RoomEvent =
+  | { type: 'event'; node: NodeId; event: string; value?: ScalarEventValue }
+  | { type: 'event'; node: NodeId; event: 'tap'; value: TapValue };
+
+export function validEventValue(event: string, value: unknown): boolean {
+  if (typeof value !== 'object') return value === undefined || ['number', 'boolean', 'string'].includes(typeof value);
+  if (event !== 'tap' || value === null || Array.isArray(value)) return false;
+  const payload = value as Record<string, unknown>;
+  const integer = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  return [null, Object.prototype].includes(Object.getPrototypeOf(value)) &&
+    Reflect.ownKeys(value).every(key => typeof key === 'string' && ['x', 'y', 'sheet', 'block'].includes(key)) &&
+    Object.hasOwn(value, 'x') && integer(payload.x) && Object.hasOwn(value, 'y') && integer(payload.y) &&
+    (!Object.hasOwn(value, 'sheet') || integer(payload.sheet)) &&
+    (!Object.hasOwn(value, 'block') || typeof payload.block === 'string');
+}
+
 /** render → logic: only node ids, event names and data the user entered. */
 export type RenderMessage =
-  | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
+  | RoomEvent
   | { type: 'input'; node: NodeId; value: string; seq: number }
   | { type: 'resync' }
   /** The full list of this room's open page instances; the first one after `open()` is answered by the first snapshot. */

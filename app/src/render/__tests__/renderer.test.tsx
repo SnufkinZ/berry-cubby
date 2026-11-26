@@ -1,3 +1,4 @@
+import { RoomSession } from '../session';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
@@ -15,6 +16,18 @@ import { RoomView } from '../RoomView';
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+it('routes declarative room and page portals with the tapped instance as origin', () => {
+  const session = new RoomSession();
+  const navigate = jest.fn();
+  session.onNavigate = navigate;
+  session.openPortal('p2', 'garden', 'tasks');
+  session.openPortal('p3', undefined, 'notes');
+  expect(navigate.mock.calls).toEqual([
+    [{ type: 'navigate', from: 'p2', action: 'go', room: 'garden', page: 'tasks' }],
+    [{ type: 'navigate', from: 'p3', action: 'push', page: 'notes' }],
+  ]);
+});
+
 let mockProgressThrows = false;
 jest.mock('../../design/components', () => {
   const actual = jest.requireActual('../../design/components');

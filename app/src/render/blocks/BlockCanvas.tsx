@@ -11,7 +11,7 @@
  * - text frames as real text above the art (§4.8), with long-press reveal;
  * - taps in block coordinates by the hit priority of §5.5.
  */
-import { Canvas, Picture, type CanvasRef, useClock } from '@shopify/react-native-skia';
+import { Canvas, Group, Picture, type CanvasRef, useClock } from '@shopify/react-native-skia';
 import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { PixelRatio, View, type TextStyle } from 'react-native';
 import { useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
@@ -21,6 +21,7 @@ import { blockPx } from '../../blocks/grid';
 import type { HitPiece, PieceKind } from '../../blocks/hit';
 import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
 import {
+  TILE,
   makeSceneBuilder,
   playback,
   tickAt,
@@ -43,6 +44,10 @@ import { useShaderPage } from './useShaderPage';
 
 export interface CanvasPiece extends Piece {
   kind?: PieceKind;
+  /** Extra paint layers share their node's text and hit target. */
+  node?: string;
+  /** Position before scroll projection, for tree-change animations. */
+  layoutY?: number;
 }
 
 export interface TextFrame {
@@ -60,11 +65,24 @@ export interface TextFrame {
   size?: number;
   font?: 'short' | 'long';
   weight?: TextStyle['fontWeight'];
+  family?: string;
+  photo?: { uri: string; label: string };
+  align?: TextStyle['textAlign'];
+  maxLines?: number;
+  outline?: string;
+  glow?: string;
+  clip?: { x: number; y: number; w: number; h: number };
 }
 
 export interface BlockCanvasHandle {
   /** Plays an official effect at a page cell (the `effect` node, §5.10). */
   play(type: string, at: { x: number; y: number }, opts?: Pick<Play, 'blocks' | 'count' | 'direction'>): void;
+}
+
+export interface ScrollRegionGesture {
+  initial: number;
+  max: number;
+  move(offset: number): void;
 }
 
 export interface BlockCanvasProps {
@@ -87,6 +105,8 @@ export interface BlockCanvasProps {
     bounds?: { minX: number; maxX: number; minY: number; maxY: number };
     move: (x: number, y: number) => void;
   };
+  onPressState?: (id?: string) => void;
+  scrollGesture?: (x: number, y: number) => ScrollRegionGesture | undefined;
   onTap?: (id: string, at: { x: number; y: number; sheet?: number; block?: string }) => void;
 }
 
@@ -100,6 +120,8 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     pieces,
     texts = NO_TEXT,
     onTap,
+    onPressState,
+    scrollGesture,
     shader = true,
     shaderPack = WARM_CABIN_SHADER,
     hour,
@@ -131,7 +153,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   );
   const still = reduced;
   // The first frame at once; the full loop right after, so a page shows before it animates.
-  const light = useShaderPage(lighting, resting, texts, w, h, pack, shaderPack, B, still, hour, viewport);
+  const light = useShaderPage(lighting, resting, w, h, pack, shaderPack, B, still, hour, viewport);
   const measurement = light.measurement;
   useEffect(() => {
     if (lighting)
@@ -156,6 +178,10 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
         : playback(resting, pack, w, h, true, builder),
     [resting, pack, w, h, builder, lighting, light.steps, light.ticks, light.loop],
   );
+  // Keep the drawing surface near the viewport. Scene and hit coordinates stay in page blocks.
+  const start = viewport ? Math.max(0, Math.min(h - 1, (Math.floor(viewport.y / TILE) - 1) * TILE)) : 0;
+  const end = viewport ? Math.min(h, (Math.ceil((viewport.y + viewport.h) / TILE) + 1) * TILE) : h;
+  const surfaceH = Math.max(1, end - start);
   const [full, setFull] = useState<{ of: Playback; pb: Playback } | null>(null);
   useEffect(() => {
     if (still || lighting) return;
@@ -208,18 +234,21 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const hitsAt = (step: Tick) =>
     pieces.map(
       (p): HitPiece => ({
-        id: p.id,
+        id: p.node ?? p.id,
+        paintOnly: p.node !== undefined,
         kind: p.kind ?? 'art',
         x: p.x,
         y: p.y,
         raster: builder.raster(p, step),
+        clip: p.clip,
       }),
     );
   const currentHits = () => hitsAt(pb.steps[tickAt(pb.ticks, pb.loop, clock.get())]);
   const boxes = useTextBoxes(pieces, texts, pack);
   const scenes = light.scenes;
   const pointerLight = useSharedValue<DraggedPiece | null>(null);
-  const fallbackPicture = useDerivedValue(() => recordScene(tiles, lighting ? 0 : tick.value, B));
+  const visibleTiles = useMemo(() => viewport ? tiles.filter(t => t.ty < end && t.ty + t.h > start) : tiles, [tiles, viewport, start, end]);
+  const fallbackPicture = useDerivedValue(() => recordScene(visibleTiles, lighting ? 0 : tick.value, B));
   const livePicture = useLightingPicture(light.frames, tick, clock, pointerLight, reduced, fallbackPicture);
   const { revealed, sampled, responder } = useBlockPress(
     B,
@@ -234,6 +263,10 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     currentHits,
     onTap,
     drag?.id,
+    onPressState,
+    scrollGesture,
+    start,
+    surfaceH,
   );
   const gesture = useLampGesture(
     drag,
@@ -284,11 +317,11 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
           ref={canvasRef}
           colorSpace={lighting ? 'srgb' : undefined}
           android={{ surfaceType: 'SurfaceView' }}
-          style={{ width: w * B, height: h * B }}
+          style={viewport ? { position: 'absolute', left: 0, top: start * B, width: w * B, height: surfaceH * B } : { width: w * B, height: h * B }}
           pointerEvents="none"
         >
-          <Picture picture={livePicture} />
-          {lighting && effects}
+          {viewport ? <Group transform={[{ translateY: -start * B }]}><Picture picture={livePicture} />{lighting && effects}</Group>
+            : <><Picture picture={livePicture} />{lighting && effects}</>}
         </Canvas>
         <TextOverlay
           texts={texts}
@@ -309,6 +342,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
           lighting={lighting}
           revealed={revealed}
           sampled={sampled}
+          window={viewport ? { start, end } : undefined}
         >
           {!lighting && effects}
         </TextOverlay>

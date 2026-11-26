@@ -5,6 +5,7 @@ import {
   createPicture,
   FilterMode,
   MipmapMode,
+  Group,
   Picture,
   Skia,
   type SkImage,
@@ -49,6 +50,7 @@ export function CoverCanvas({
   tiles,
   tick,
   masks,
+  window,
   w,
   h,
   B,
@@ -57,6 +59,7 @@ export function CoverCanvas({
   tiles: TileImages;
   tick: SharedValue<number>;
   masks: number[][];
+  window?: { start: number; end: number };
   w: number;
   h: number;
   B: number;
@@ -69,8 +72,9 @@ export function CoverCanvas({
     return createPicture((canvas) => {
       if (!cells) return;
       for (const cell of cells) {
-        const x = cell % w,
-          y = Math.floor(cell / w);
+        const x = cell % w;
+        const y = Math.floor(cell / w);
+        if (window && (y < window.start || y >= window.end)) continue;
         const t = tiles[Math.floor(y / TILE) * cols + Math.floor(x / TILE)];
         const img = t.images.length > 1 ? t.images[frame] : t.images[0];
         if (img)
@@ -88,10 +92,10 @@ export function CoverCanvas({
   return (
     <Canvas
       pointerEvents="none"
-      style={{ position: 'absolute', left: 0, top: 0, width: w * B, height: h * B }}
+      style={{ position: 'absolute', left: 0, top: (window?.start ?? 0) * B, width: w * B, height: (window ? window.end - window.start : h) * B }}
     >
-      <Picture picture={picture} />
-      {children}
+      {window ? <Group transform={[{ translateY: -window.start * B }]}><Picture picture={picture} />{children}</Group>
+        : <><Picture picture={picture} />{children}</>}
     </Canvas>
   );
 }

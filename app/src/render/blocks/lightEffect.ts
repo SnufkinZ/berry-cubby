@@ -142,9 +142,8 @@ half4 main(float2 pixel){
     if(mirror.y>=0. && albedo.eval(cell(mirror)).a>0.5)c=mix(c,atmosphere(lit(mirror),mirror,false),water.x*exp(-water.y*depth));
   }
   if(deferredAir>0.5)return half4(c/(1.+c),1);
-  float weight=geometry.eval(cell(p)).b;
   float3 colour=grade(atmosphere(c,p,false));
-  return half4(weight>=1.?colour:mix(materialAt(p),colour,weight),1.);
+  return half4(colour,1.);
 }`;
 export const displaySource =
   `
@@ -158,9 +157,7 @@ half4 main(float2 pixel){
   half4 sampleColor=cells.eval(q);
   if(softAir<0.5||sampleColor.a<0.5)return sampleColor;
   float3 c=sampleColor.rgb/max(float3(1./255.),1.-sampleColor.rgb);
-  float3 base=albedo.eval(q).rgb;
-  if(mod(floor(code(q)/9.),3.)>0.5)base=mix(backing.eval(q).rgb,base,optics.eval(q).g);
-  return half4(mix(base,grade(atmosphere(c,p,true)),geometry.eval(q).b),1.);
+  return half4(grade(atmosphere(c,p,true)),1.);
 }`;
 
 

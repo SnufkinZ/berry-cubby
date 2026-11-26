@@ -7,7 +7,7 @@
 import { BLOCK_TYPES, resolveRef } from './catalog.ts';
 import { MIN_CONTRAST, contrast } from './colour.ts';
 import { patternOffsets, QUIET, quietShare, seedOf } from './pattern.ts';
-import type { BlockRef, BlockType, PackColour, RGB, StylePack } from './types.ts';
+import type { BlockRef, BlockType, PackColour, RGB, State, StylePack } from './types.ts';
 
 
 export function tone(c: PackColour, offset: number): RGB {
@@ -48,12 +48,34 @@ function refsOfKey(key: string): BlockRef[] {
 }
 
 export interface GateProblem {
-  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast' | 'noisy';
+  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast' | 'noisy' | 'bad-skin' | 'bad-page';
   detail: string;
 }
 
 export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_TYPES): GateProblem[] {
   const out: GateProblem[] = [];
+  const pageText = pack.page?.text;
+  if (!pageText || !pack.page.backdrop || !allowedText(pack, pack.page.backdrop).includes(pageText))
+    out.push({ kind: 'bad-page', detail: 'page backdrop and text' });
+  for (const kind of ['button', 'checkbox', 'switch', 'input', 'portal'] as const) {
+    const art = pack.skins?.[kind];
+    const states: State[] = ['pressed', 'disabled', 'focus'];
+    if (kind === 'checkbox' || kind === 'switch') states.push('checked');
+    if (!art?.base.length || art.base.some(s => s.stretch?.kind !== 'nine') || states.some(s => !art.states?.[s])) {
+      out.push({ kind: 'bad-skin', detail: kind });
+      continue;
+    }
+    // Only the repeatable centre sits under the label.
+    for (const s of [...art.base, ...Object.values(art.states ?? {}).flatMap(v => v.sheets ?? [])]) {
+      const b = s.stretch;
+      if (b?.kind !== 'nine') continue;
+      const centre = s.rows.slice(b.top, s.h - b.bottom).map(row => row.slice(b.left, s.w - b.right)).join('');
+      for (const key of new Set(centre)) {
+        if (key !== '.' && (!s.legend[key] || !allowedText(pack, s.legend[key]).includes(pageText)))
+          out.push({ kind: 'bad-skin', detail: kind + ' text on ' + s.legend[key] });
+      }
+    }
+  }
   for (const t of types) {
     const m = pack.materials[t.id];
     if (!m) {

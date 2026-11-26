@@ -1,0 +1,49 @@
+<template blocks>
+  <art name="notice"><sheet legend="a=planks:oak b=planks:birch" stretch="nine 2 3 2 3">
+aaaaaaa
+abbbbba
+abbbbba
+abbbbba
+aaaaaaa
+  </sheet></art>
+  <art name="stamp"><sheet legend="a=planks:pine b=stone:jade" stretch="nine 2 2 2 2">
+.aaa.
+abbba
+abbba
+abbba
+.aaa.
+  </sheet></art>
+  <art name="reading-lamp"><sheet legend="w=planks:oak h=glow:honey">
+............wwwwwww
+.............hhhhh.
+  </sheet></art>
+  <stack padding="3" gap="2">
+    <text-frame outline="paper" size="title" font="short">{{ t('rooms.remind.title') }}</text-frame>
+    <list gap="2">
+      <text-frame outline="paper" id="listen" skin="notice">{{ t('rooms.remind.seed_listen') }}</text-frame>
+      <text-frame outline="paper" id="speak" skin="notice">{{ t('rooms.remind.seed_speak') }}</text-frame>
+      <text-frame outline="paper" id="words" skin="notice">{{ t('rooms.remind.seed_words') }}</text-frame>
+    </list>
+    <stack art="reading-lamp" padding="2">
+      <checkbox id="evening" :label="t('rooms.remind.evening')" :checked="evening" @change="setEvening($event)" />
+    </stack>
+    <stack art="reading-lamp" padding="2">
+      <input id="draft" :label="t('rooms.remind.new_label')" :placeholder="t('rooms.remind.placeholder')" v-model="draft" />
+    </stack>
+    <stack art="reading-lamp" padding="2">
+      <row gap="2">
+        <button id="add" @click="add">{{ t('rooms.remind.add') }}</button>
+        <button id="next" skin="stamp" @click="next">{{ t('rooms.flash.again') }}</button>
+      </row>
+    </stack>
+    <text-frame outline="paper">{{ note }}</text-frame>
+  </stack>
+</template>
+<script setup>
+const evening = useState('evening', false)
+const draft = useState('draft', '')
+const note = useState('note', '')
+function setEvening(v) { evening.value = v }
+function add() { note.value = draft.value; draft.value = '' }
+function next() { note.value = ''; evening.value = false }
+</script>

@@ -16,6 +16,7 @@ export const WARM_CABIN_SHADER: ShaderPack = {
   shafts: 0.64,
   bloom: 0.48,
   haze: { far: 0.28, mid: 0, near: 0 },
+  skyFloor: '#687A9E',
   sky: [
     { hour: 0, sun: [0.4, -0.8, 0.28], sky: '#30365A', sunlight: '#9AAFE3', daylight: 0.035 },
     { hour: 6, sun: [0.72, -0.7, 0.32], sky: '#AA929F', sunlight: '#FFD59D', daylight: 0.48 },

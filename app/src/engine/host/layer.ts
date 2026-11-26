@@ -1,3 +1,4 @@
+import { validEventValue } from '../../protocol';
 import type { Art } from '../../blocks/types';
 import type { Json, LogicConnection, LogicLayer, LogicMessage, PageInstance, RenderMessage } from '../../protocol';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
@@ -173,6 +174,16 @@ class Connection implements LogicConnection {
 
   send(msg: RenderMessage) {
     if (this.state === 'closed') return;
+    if (msg.type === 'event') {
+      if (!validEventValue(msg.event, msg.value)) {
+        this.problem('invalid_event', 'Invalid value for ' + msg.event);
+        return;
+      }
+      // Queue a copy so the sender cannot mutate a validated payload.
+      msg = msg.event === 'tap' && typeof msg.value === 'object'
+        ? { ...msg, event: 'tap', value: { ...msg.value } }
+        : { ...msg };
+    }
     if (msg.type === 'pages') this.pages = msg.open;
     if (this.state === 'suspended' || !this.pkg) { this.settle(msg); return; }
     if (this.state !== 'active' && msg.type === 'pages') {

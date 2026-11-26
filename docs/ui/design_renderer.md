@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.6
+> **Version:** 0.3.7
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -87,6 +87,7 @@ The renderer receives computed nodes from the [isolated engine](../design_isolat
 | Component vocabulary: types, prop specs, event names (plain TypeScript, importable at build time) | `app/src/render/vocabulary.ts` |
 | Vocabulary → component mapping, placeholder, error containment | `app/src/render/registry.tsx` |
 | `RoomView`: mounts a room, connects it to a logic layer | `app/src/render/RoomView.tsx` |
+| Block-room pages: grid layout, scene, controls, text measurement (`PageView` draws a snapshot marked `blocks` with them) | `app/src/render/blocks/` ([design_block_world.md](design_block_world.md) §4.6–§4.8, §5.2) |
 | Flow containers | `app/src/render/registry.tsx` |
 | The content column and room background; canvas geometry | `app/src/render/layout/RoomFrame.tsx`; `app/src/render/layout/Canvas.tsx` |
 | Template parsing: `.room` source → component tree; expression parsing to a restricted AST | `app/src/template/` (build time now; reused by the checker later) |
@@ -187,6 +188,7 @@ type LogicMessage =
 type RenderMessage =
   | { type: 'pages'; open: PageInstance[] }
   | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
+  | { type: 'event'; node: NodeId; event: 'tap'; value: TapValue }   // block rooms only
   | { type: 'input'; node: NodeId; value: string; seq: number }
   | { type: 'resync' }                    // asks for a fresh snapshot; carries no data
 
@@ -230,6 +232,15 @@ interface Problem { node?: NodeId; code: string; detail: string }
   snapshot or patch that names it. The first snapshot of a connection and
   every `resync` answer resend all the art they name. A node naming art the
   renderer does not hold is a protocol error.
+- **A tap on a `tap-area`** (block world §5.5) is the one event whose value
+  is an object: `TapValue = { x: number; y: number; sheet?: number;
+  block?: string }`, block coordinates in the art's current raster, with
+  the topmost block's sheet index and `BlockRef` on a painted cell and
+  neither on an empty one. The engine host checks every event value before
+  it reaches the room: a string, number or boolean for any event, or, for
+  `tap` only, an object with exactly those keys, `x`, `y` and `sheet`
+  non-negative integers and `block` a string. Anything else is dropped with
+  the problem `invalid_event` and never reaches the room's script.
 
 ### 4.4 Vocabulary
 

@@ -27,6 +27,12 @@ function sameRoots(a: Roots, b: Roots): boolean {
 
 export class NodeStore {
   private tree?: ProtocolTree;
+  private pageListeners = new Set<Listener>();
+  getTree = () => this.tree;
+  subscribeTree = (listener: Listener) => {
+    this.pageListeners.add(listener);
+    return () => { this.pageListeners.delete(listener); };
+  };
   private arts = new Map<string, Art>();
 
   get blocks(): boolean { return this.tree?.blocks === true; }
@@ -75,6 +81,7 @@ export class NodeStore {
   };
 
   private notify(ids: Iterable<NodeId>, rootChanged: boolean) {
+    for (const listener of this.pageListeners) listener();
     for (const id of ids) for (const l of [...(this.nodeListeners.get(id) ?? [])]) l();
     if (rootChanged) for (const l of [...this.rootListeners]) l();
   }

@@ -1,0 +1,130 @@
+import { Pressable, TextInput, View } from 'react-native';
+import type { RefObject } from 'react';
+import type { RenderNode, TapValue } from '../../protocol';
+import { useInputView, useNode, useRoom } from '../context';
+import { useSegments } from '../segments';
+import { intersect, isBlockControl, type Box, type PageBox } from './pageLayout';
+import { formatProp, type Label } from './pageText';
+
+type Inputs = RefObject<Map<string, { focus(): void }>>;
+type Focus = (id?: string) => void;
+const at = (b: Box, B: number) => ({ left: b.x * B, top: b.y * B, width: b.w * B, height: b.h * B });
+
+function Entry({
+  node,
+  inputs,
+  focus,
+  label,
+  colour,
+}: {
+  node: RenderNode;
+  inputs: Inputs;
+  focus: Focus;
+  label?: Label;
+  colour: string;
+}) {
+  const { channel } = useRoom();
+  const format = useSegments();
+  const view = useInputView(node.id);
+  // Acknowledgements can arrive while the next page geometry is still being measured.
+  const current = useNode(node.id) ?? node;
+  return (
+    <TextInput
+      ref={(input) => {
+        if (input) inputs.current.set(node.id, input);
+        else inputs.current.delete(node.id);
+      }}
+      accessibilityLabel={formatProp(node.props.label, format)}
+      placeholder={formatProp(node.props.placeholder, format)}
+      placeholderTextColor={colour}
+      accessibilityState={{ disabled: !!node.props.disabled }}
+      editable={!node.props.disabled}
+      multiline
+      scrollEnabled={false}
+      submitBehavior="blurAndSubmit"
+      textAlignVertical="center"
+      underlineColorAndroid="transparent"
+      style={{
+        flex: 1,
+        padding: 0,
+        fontFamily: label?.family,
+        fontSize: label?.size,
+        textAlign: label?.align,
+        color: colour,
+      }}
+      value={view?.pending ? view.local : formatProp(current.props.value, format)}
+      onFocus={() => focus(node.id)}
+      onBlur={() => focus()}
+      onChangeText={(v) => channel.input(node.id, v)}
+      onSubmitEditing={() => {
+        if (node.events?.includes('submit')) channel.event(node.id, 'submit');
+      }}
+    />
+  );
+}
+
+export function PageControls({
+  node,
+  box,
+  B,
+  label,
+  colour,
+  inputs,
+  focus,
+  activate,
+  focused,
+}: {
+  node: RenderNode;
+  box: PageBox;
+  B: number;
+  label?: Label;
+  colour: string;
+  inputs: Inputs;
+  focus: Focus;
+  focused: boolean;
+  activate: (id: string, at: TapValue) => void;
+}) {
+  const { meTap } = useRoom();
+  const format = useSegments();
+  const kind = node.type;
+  if (!isBlockControl(kind) && !['tap-area', 'me'].includes(kind)) return null;
+  const content = kind === 'input' ? box.content : box;
+  const visible = box.clip ? intersect(content, box.clip) : content;
+  if (!visible.w || !visible.h) return null;
+  const name = kind === 'me' ? meTap?.label : formatProp(node.props.label, format) || label?.text;
+  const toggle = kind === 'switch' || kind === 'checkbox';
+  return (
+    <View
+      pointerEvents={focused && kind === 'input' ? 'box-none' : 'none'}
+      style={{ position: 'absolute', ...at(visible, B), overflow: 'hidden' }}
+    >
+      <View
+        pointerEvents={focused && kind === 'input' ? 'box-none' : 'none'}
+        style={{
+          position: 'absolute',
+          ...at({ ...content, x: content.x - visible.x, y: content.y - visible.y }, B),
+        }}
+      >
+        {kind === 'input' ? (
+          <Entry node={node} inputs={inputs} focus={focus} label={label} colour={colour} />
+        ) : (
+          <Pressable
+            style={{ flex: 1 }}
+            accessibilityRole={toggle ? kind : 'button'}
+            accessibilityLabel={name}
+            aria-disabled={!!node.props.disabled}
+            aria-checked={toggle ? !!(node.props.checked || node.props.on) : undefined}
+            accessibilityState={{
+              disabled: !!node.props.disabled,
+              ...(toggle && { checked: !!(node.props.checked || node.props.on) }),
+            }}
+            disabled={!!node.props.disabled}
+            onFocus={() => focus(node.id)}
+            onBlur={() => focus()}
+            onPress={() => activate(node.id, { x: 0, y: 0 })}
+          />
+        )}
+      </View>
+    </View>
+  );
+}

@@ -7,15 +7,17 @@ export function LitGlyphs({
   tick,
   style,
   text,
+  maxLines,
 }: {
   colours: string[];
   tick: SharedValue<number>;
   style: TextStyle;
   text: string;
+  maxLines?: number;
 }) {
   const ink = useAnimatedStyle(() => ({ color: colours[tick.value] ?? colours[0] }));
   return (
-    <Animated.Text android_hyphenationFrequency="normal" style={[style, ink]}>
+    <Animated.Text numberOfLines={maxLines} android_hyphenationFrequency="normal" style={[style, ink]}>
       {text}
     </Animated.Text>
   );

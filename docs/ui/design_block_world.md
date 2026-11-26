@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.4.3
+> **Version:** 0.4.4
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -570,7 +570,7 @@ of its art.
 | `colour` | A text colour name from the pack, allowed on the material beneath (`textOn`) |
 | `outline` | `none` or a text colour name: a 1px stroke at device scale |
 | `glow` | `none` or a text colour name: a soft halo |
-| `lit` | 0–1, default 1: how much the shader layer's light reaches the frame, its glyphs and the cells beneath (§5.9). 0 keeps them unlit. |
+| `lit` | 0–1, default 0: how much the shader layer's light tints the frame's glyphs (§5.9). At 0 the text keeps its own colour by day and by night; 1 lets it take the light like the art around it. The cells beneath are lit like any other cells, whatever `lit` is. |
 | `weight`, `align`, `max-lines` | As in the renderer's text rules. Amounts are never cut. |
 
 - Wrapping, hyphenation and formatting are the platform's, in the current
@@ -962,7 +962,10 @@ the grid.
   move its siblings (the checker reports overlaps, §7.1). The canvas is as
   tall as its lowest child. Flow containers and canvases nest freely.
 - **Backdrop.** Where nothing is placed, the page shows the pack's
-  `page.backdrop`. Text without a `colour` takes `page.text`.
+  `page.backdrop`. The page's canvas is at least as tall as the visible
+  page, so the backdrop fills the screen below short content and the
+  space the shell reserves at its end. Text without a `colour` takes
+  `page.text`.
 - **Drawing.** The page's canvas draws only the tiles near the visible
   part while it scrolls; layout covers the whole page.
 - **No jump on arrival.** Text is native, so it is measured once before
@@ -1109,7 +1112,7 @@ change can reach (§7.3).
 | Buffer | Channels |
 |---|---|
 | `albedo` | The block's material colour: its pack colour with pattern, joins, rims, torn edges, liquid depth bands and shade stop (§4.2). **Painted light marks are left out:** edge lips (`EdgeRule.lip`), glass glare (`GlareRule`), liquid glints and foam offsets, and the emitter lift (`LightTable.emit`). They encode a fixed light direction, and moving light would contradict them. The fallback layer keeps them. |
-| `geometry` | Height (summed `thickness`, §4.5); the height of the solid surface beneath any glass, mist or water, which is what casts shadows; `surface` and whether the block emits light; the light weight (1, or a text frame's `lit` beneath it, §4.8). |
+| `geometry` | Height (summed `thickness`, §4.5); the height of the solid surface beneath any glass, mist or water, which is what casts shadows; `surface` and whether the block emits light; the light weight (1; text frames do not change it, §4.8). |
 | `optics` | Depth plane; `opacity`; `reflect`; whether the cell is an opening (below); cover (0–1); for reflecting cells, the first row of their reflecting column (the waterline). |
 | `backing` | For glass, mist and water, the colour of the solid block beneath. |
 
@@ -1132,7 +1135,9 @@ version.
   glows.
 - **Sky.** Sun direction, sunlight colour, sky colour and daylight, from
   the device's local time through the shader pack's sky keyframes. This is
-  day and night in the shader layer.
+  day and night in the shader layer. The sky colour never falls below the
+  pack's `skyFloor`, channel by channel, so the darkest hour is dim, cold
+  and blue rather than black, and lights still stand out from it.
 - **Clock** for ripples, and the user's settings (reduced motion).
 
 #### 5.9.2 Passes
@@ -1192,6 +1197,7 @@ interface ShaderPack {
   bloom: number
   haze: Record<'far' | 'mid' | 'near', number>
   sky: Array<{ hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }>
+  skyFloor: RGB                      // per-channel lower bound of the sky colour (Warm Cabin: #687A9E)
   grade: { shoulder: number }
 }
 ```
@@ -1200,10 +1206,13 @@ interface ShaderPack {
 
 - It never moves anything, never changes a block's material and never
   takes taps. Under reduced motion its moving parts (ripples) hold still.
-- **Text frames take light by their `lit` (§4.8).** The cells beneath a
-  frame are lit by that weight. The glyphs are native text, so they take
-  one tint, the light at the frame's centre, weighted by `lit`. The reveal
-  is drawn above the light, unlit, so every frame stays readable on demand
+- **Text keeps its colour unless she lets light in (§4.8).** The cells
+  beneath a frame are lit like any other cells. The glyphs are native
+  text, so they take one tint, the light at the frame's centre, weighted
+  by the frame's `lit`; at the default 0 they keep their colour. An
+  `outline` she sets is drawn as a stroke all around each glyph (eight
+  directions at device scale) and takes the same tint. The reveal is drawn
+  above the light, unlit, so every frame stays readable on demand
   (invariant 15).
 - Particles and pieces in a transition take the light at their centre.
 - Users may turn it off to save battery or on low-end phones; the platform
@@ -1344,7 +1353,7 @@ The renderer re-checks at run time and reports a `problem`.
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
 | Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
 | Text pairing | Text colour is recommended on the material beneath it (`textOn`). A warning on her pages; an error on official content. | Checker (warning) |
-| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. A warning on her pages; an error on official content and for a pack's recommended pairs. With the shader layer, the same rule is checked on the lit result at the darkest and brightest light the frame receives through the sky keyframes, with its page's lights on. | Checker (warning), pack gate |
+| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. A warning on her pages; an error on official content and for a pack's recommended pairs. With the shader layer, the lit result at the brightest light the frame receives through the sky keyframes, with its page's lights on, is checked by the same rule. At the darkest light it is reported as advice only, never an error: night is part of the atmosphere, and the reveal and the increased-contrast setting keep every frame readable (invariant 15). | Checker (warning), pack gate |
 | Reveal | Every text frame is reachable by a long press, and the revealed part reaches 4.5:1 | Renderer |
 | Tap targets | Hit box at least the §4.1 minimum at every supported density | Checker, renderer |
 | `me` uncovered | No `tap-area` overlaps `me` | Checker |
@@ -1465,8 +1474,13 @@ measured.
 13. **Moving light.** At night, dragging the lamp across the brass and the
     torn note moves highlights and shadows smoothly with the finger, in
     both sampling modes. No fixed lip or glare is left behind. A note with
-    `lit="0"` stays unlit beside the lamp; one with `lit="1"` darkens with
-    the room, and a long press reveals it at 4.5:1 or better. With the
+    the default `lit` keeps its ink colour beside the lamp and at midnight,
+    and no lighter plate appears beneath it; one with `lit="1"` takes the
+    lamp's tint and darkens with the room. A long press reveals either at
+    4.5:1 or better. At midnight the sky light is clamped at the pack's
+    `skyFloor` (the page's blocks reflect only part of it, so they show
+    darker than the floor itself), and the lamp's pool is clearly brighter
+    and warmer than the boards around it. With the
     shader layer off, the page draws the fallback with its painted light
     marks.
 14. **Light first.** In the dusk room, with the shader layer off, the

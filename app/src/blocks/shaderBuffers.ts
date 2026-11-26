@@ -1,10 +1,9 @@
-import { resolveRef } from './catalog';
-import { makeSceneBuilder, TILE, type Piece, type Tick } from './playback';
+import { resolveRef } from './catalog.ts';
+import { makeSceneBuilder, TILE, type Piece, type Tick } from './playback.ts';
 import type { Raster } from './stageA';
 import type { DepthPlane, RGB, ShaderPack, StylePack } from './types';
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type LightFrame = Rect & { node: string; lit?: number };
 export type ShaderTile = Rect & { buffers: Uint8Array[]; bottom: number[] };
 export type DraggedPiece = { id: string; x: number; y: number };
 type LightAnchor = { id: string; localX: number; localY: number };
@@ -49,7 +48,7 @@ export function texel(scene: ShaderScene, x: number, y: number) {
   return { bytes: t.buffers, i: 4 * ((y - t.y) * t.w + x - t.x) };
 }
 
-type Entry = Rect & { piece: Piece; raster: Raster; key: string; order: number };
+type Entry = Rect & { piece: Piece; raster: Raster; key: string };
 const put = (bytes: Uint8Array, i: number, colour: number) => {
   bytes[i] = colour >> 16;
   bytes[i + 1] = colour >> 8;
@@ -103,7 +102,6 @@ export function makeShaderBuilder(pack: StylePack) {
   function buildTile(
     rect: Rect,
     entries: Entry[],
-    frames: (LightFrame & { order: number })[],
     above?: ShaderTile,
   ) {
     const { x, y, w, h } = rect;
@@ -111,7 +109,6 @@ export function makeShaderBuilder(pack: StylePack) {
     const buffers = Array.from({ length: 4 }, () => new Uint8Array(n * 4));
     const [albedo, geometry, optics, backing] = buffers;
     const solidPlane = new Int8Array(n).fill(-1);
-    const topOrder = new Int32Array(n).fill(-1);
     for (let i = 3; i < n * 4; i += 4) geometry[i] = optics[i] = backing[i] = 255;
     for (const e of entries) {
       const depth = plane(e.piece.depth);
@@ -131,7 +128,6 @@ export function makeShaderBuilder(pack: StylePack) {
           }
           geometry[i] = height + c.height;
           geometry[i + 2] = 255;
-          topOrder[j] = e.order;
           put(albedo, i, colour);
           albedo[i + 3] = 255;
           const opening = !solid && !c.reflect && solidPlane[j] <= 0;
@@ -141,14 +137,6 @@ export function makeShaderBuilder(pack: StylePack) {
           // Mixed radix leaves all metadata in opaque RGB, immune to alpha premultiplication.
           optics[i] = depth + 3 * (surface + 3 * (kind + 3 * (opticalState + 4 * Number(!!c.light))));
           optics[i + 1] = Math.round(255 * (solid || c.opaque ? 1 : material(c.ref).cover));
-        }
-    }
-    for (const f of frames) {
-      for (let py = Math.max(y, f.y); py < Math.min(y + h, f.y + f.h); py++)
-        for (let px = Math.max(x, f.x); px < Math.min(x + w, f.x + f.w); px++) {
-          const j = (py - y) * w + px - x;
-          if (topOrder[j] <= f.order)
-            geometry[j * 4 + 2] = Math.round(255 * Math.max(0, Math.min(1, f.lit ?? 1)));
         }
     }
     const bottom = above ? [...above.bottom] : Array<number>(w).fill(-1);
@@ -168,20 +156,18 @@ export function makeShaderBuilder(pack: StylePack) {
     raster: builder.raster,
     build(
       pieces: readonly Piece[],
-      frames: readonly LightFrame[],
       w: number,
       h: number,
       tick: Tick,
       viewport: Rect = { x: 0, y: 0, w, h },
     ): ShaderScene {
-      const entries = pieces.map((piece, order) => {
+      const entries = pieces.map((piece) => {
         const raster = builder.raster(piece, tick);
         if (!identities.has(raster)) identities.set(raster, next++);
         const x = piece.x + raster.offset.x,
           y = piece.y + raster.offset.y;
         return {
           piece,
-          order,
           raster,
           x,
           y,
@@ -190,19 +176,16 @@ export function makeShaderBuilder(pack: StylePack) {
           key: JSON.stringify([piece.id, x, y, piece.depth, identities.get(raster)]),
         };
       });
-      const weights = frames.map((f) => ({ ...f, order: pieces.findIndex((p) => p.id === f.node) }));
       const scene: ShaderScene = { w, h, tiles: [], lights: [], rebuilt: 0 };
       const cols = Math.ceil(w / TILE);
       for (let y = 0; y < h; y += TILE)
         for (let x = 0; x < w; x += TILE) {
           const rect = { x, y, w: Math.min(w - x, TILE), h: Math.min(h - y, TILE) };
           const input = entries.filter((e) => overlaps(rect, e));
-          const text = weights.filter((f) => overlaps(rect, f));
           const above = scene.tiles[scene.tiles.length - cols];
           const key = JSON.stringify([
             rect,
             input.map((e) => e.key),
-            text.map((f) => [f, input.map((e) => e.order <= f.order)]),
             above?.bottom,
           ]);
           const address = x + ',' + y;
@@ -213,7 +196,7 @@ export function makeShaderBuilder(pack: StylePack) {
           }
           let tile = variants.get(key);
           if (!tile) {
-            tile = buildTile(rect, input, text, above);
+            tile = buildTile(rect, input, above);
             variants.set(key, tile);
             if (variants.size > 64) variants.delete(variants.keys().next().value!);
             scene.rebuilt++;
@@ -257,8 +240,9 @@ export function skyAt(pack: ShaderPack, hour: number) {
   const span = (b.hour - a.hour + 24) % 24 || 24;
   const f = ((h - a.hour + 24) % 24) / span;
   const mix = (u: number[], v: number[]) => u.map((n, i) => n + (v[i] - n) * f);
+  const floor = rgb(pack.skyFloor);
   return {
-    sky: mix(rgb(a.sky), rgb(b.sky)),
+    sky: mix(rgb(a.sky), rgb(b.sky)).map((channel, i) => Math.max(floor[i], channel)),
     sunlight: mix(rgb(a.sunlight), rgb(b.sunlight)),
     sun: mix(a.sun, b.sun),
     daylight: a.daylight + (b.daylight - a.daylight) * f,

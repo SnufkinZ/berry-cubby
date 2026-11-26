@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react';
+import { Image, Text, View, type LayoutChangeEvent } from 'react-native';
+import type { Label } from './pageText';
+
+function PhotoSize({
+  uri,
+  width,
+  onLayout,
+}: {
+  uri: string;
+  width: number;
+  onLayout: (e: LayoutChangeEvent) => void;
+}) {
+  const [ratio, setRatio] = useState<number>();
+  useEffect(() => {
+    let mounted = true;
+    Image.getSize(
+      uri,
+      (w, h) => {
+        if (mounted) setRatio(w > 0 ? h / w : 1);
+      },
+      () => {
+        if (mounted) setRatio(1);
+      },
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [uri]);
+  return ratio === undefined ? null : (
+    <View
+      aria-hidden
+      pointerEvents="none"
+      style={{ position: 'absolute', width, height: width * ratio, opacity: 0 }}
+      onLayout={onLayout}
+    />
+  );
+}
+
+export function MeasureLabel({
+  label,
+  maxWidth,
+  onLayout,
+}: {
+  label: Label;
+  maxWidth: number;
+  onLayout: (e: LayoutChangeEvent) => void;
+}) {
+  if (label.photo) return <PhotoSize uri={label.photo.uri} width={maxWidth} onLayout={onLayout} />;
+  return (
+    <Text
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      numberOfLines={label.maxLines}
+      android_hyphenationFrequency="normal"
+      style={{
+        position: 'absolute',
+        opacity: 0,
+        maxWidth,
+        fontSize: label.size,
+        fontFamily: label.family,
+        fontWeight: label.weight,
+      }}
+      onLayout={onLayout}
+    >
+      {label.text || ' '}
+    </Text>
+  );
+}

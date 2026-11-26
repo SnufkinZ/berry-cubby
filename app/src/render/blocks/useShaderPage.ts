@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PixelRatio, Platform } from 'react-native';
 import { LOOP_MS, rates, schedule, type Piece, type Tick } from '../../blocks/playback';
-import { makeShaderBuilder, skyAt, type LightFrame, type ShaderTile } from '../../blocks/shaderBuffers';
+import { makeShaderBuilder, skyAt, type ShaderTile } from '../../blocks/shaderBuffers';
 import type { ShaderPack, StylePack } from '../../blocks/types';
 import { makePageTextures, prepareLighting, type LightingFrame } from './shaderPicture';
 
@@ -24,7 +24,6 @@ export const rest: Tick = { at: 0, phase: 0, ripple: 0, frames: {} };
 export function useShaderPage(
   enabled: boolean,
   pieces: readonly Piece[],
-  texts: readonly LightFrame[],
   w: number,
   h: number,
   style: StylePack,
@@ -49,8 +48,8 @@ export function useShaderPage(
     return schedule({ ...r, ripple: 0 });
   }, [enabled, still, pieces, builder]);
   const built = useMemo(
-    () => buildLoop(enabled ? steps : [], (step) => builder.build(pieces, texts, w, h, step, viewport)),
-    [enabled, builder, pieces, texts, w, h, steps, viewport],
+    () => buildLoop(enabled ? steps : [], (step) => builder.build(pieces, w, h, step, viewport)),
+    [enabled, builder, pieces, w, h, steps, viewport],
   );
   const data = built.data;
   const pages = useMemo(() => data.map((s) => textures.page(s)), [data, textures]);

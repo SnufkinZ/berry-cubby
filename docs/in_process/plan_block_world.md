@@ -941,3 +941,39 @@ module.
 2. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.
 3. Milestone 3: Today and her room rebuilt as block rooms.
 4. Run the docs gate with `--base main` while `origin/main` lags.
+
+### Night text: ink keeps its colour
+
+**Date:** 2026-11-26
+**Change:** The first block pages (`feat/block-pages`, uncommitted) showed
+labels unreadable at midnight: ink glyphs were multiplied by the light,
+turning dark red on a dark blue page, and frames with `lit` below 1 left
+bright plates beneath them. Three rounds of side-by-side renders on Chrome
+and the standard emulator compared: a sky floor; light text that switches
+on per frame (lost in lamp pools); and, with untinted glyphs, ink alone, a
+floor raised to 3:1 (#D1E3FF, which reads as an overcast day), ink with a
+1 px paper outline, ink with a soft halo, and paper with an ink outline
+(best at night, about 1.2:1 at noon). No variant reaches 4.5:1 everywhere
+at night without losing the night. The author chose ink alone by default,
+with the outline as her option.
+**Result:** Design 0.4.4: `lit` defaults to 0 and weights only the glyphs;
+`outline` is drawn in eight directions; `ShaderPack.skyFloor` (Warm Cabin
+#687A9E); contrast at the darkest light is advice, the reveal and the
+increased-contrast setting are the floor; the page canvas fills the
+visible page.
+**Next:**
+1. Implement 0.4.4 on `feat/block-pages`, then merge it into
+   `feat/block-world` with the renderer protocol update for `tap`.
+2. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.
+3. Milestone 3: Today and her room rebuilt as block rooms.
+4. Deferred: under the shader layer at noon, eight recommended light-on-dark
+   pairs of Warm Cabin (`paper` or `honey` on humus, wine, plum, inkblue,
+   cocoa) fall to 2.8–3.8:1, because noon lights dark materials above
+   their pack colour. Lowering noon `daylight` to 0.42 with a yellower sun
+   passed them but turned noon olive and dimmer than morning, so it was
+   reverted. Retry keeping the sunlight colour and a noon that is not
+   dimmer than morning; failing that, mark the pairs large-text only.
+5. Inner `scroll` regions drag at about 8 fps on the standard emulator
+   (page scroll is native, about 46 fps): each step goes through React
+   state and recomposites tiles. Move the inner offset to the UI thread
+   like the page offset.

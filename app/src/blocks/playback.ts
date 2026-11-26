@@ -22,6 +22,7 @@ export interface Piece {
   /** The node's size in blocks, when the art is fitted to it (skins). */
   size?: { w: number; h: number };
   depth?: DepthPlane;
+  clip?: { x: number; y: number; w: number; h: number };
   variant?: Omit<Variant, 'frame' | 'phase'>;
 }
 
@@ -117,6 +118,7 @@ export function schedule(r: Rates, still = false, loop = LOOP_MS): Tick[] {
  */
 export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
   const cache = new Map<string, Raster>();
+  const clippedRasters = new Map<string, Raster>();
   const cycles = new Map<string, boolean>();
   const doesCycle = (p: Piece) => {
     let c = cycles.get(p.hash);
@@ -136,17 +138,35 @@ export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
       r = resolveArt(p.art, pack, { ...v, frame, phase }, p.size, materialOnly);
       cache.set(key, r);
     }
-    return r;
+    const clip = p.clip;
+    if (!clip) return r;
+    const left = clip.x - p.x - r.offset.x;
+    const top = clip.y - p.y - r.offset.y;
+    if (left <= 0 && top <= 0 && left + clip.w >= r.w && top + clip.h >= r.h) return r;
+    const clippedKey = key + '|clip:' + [left, top, clip.w, clip.h].join(',');
+    let clipped = clippedRasters.get(clippedKey);
+    if (!clipped) {
+      const inside = (i: number) => {
+        const x = i % r.w;
+        const y = Math.floor(i / r.w);
+        return x >= left && x < left + clip.w && y >= top && y < top + clip.h;
+      };
+      clipped = { ...r, cells: r.cells.map((cell, i) => inside(i) ? cell : null), support: r.support.filter(inside) };
+    } else clippedRasters.delete(clippedKey);
+    clippedRasters.set(clippedKey, clipped);
+    if (clippedRasters.size > 64) clippedRasters.delete(clippedRasters.keys().next().value!);
+    return clipped;
   };
   const tileCache = new Map<string, CachedTile>();
   return {
     raster,
+    get clippedRasterCount() { return clippedRasters.size; },
     tileCache,
     scene(pieces: readonly Piece[], w: number, h: number, t: Tick): Scene {
       const placed: Placed[] = pieces.map(p => ({ raster: raster(p, t), x: p.x, y: p.y }));
       return composite(placed, w, h, pack, { ripple: t.ripple });
     },
-    clear() { cache.clear(); cycles.clear(); tileCache.clear(); },
+    clear() { cache.clear(); clippedRasters.clear(); cycles.clear(); tileCache.clear(); },
   };
 }
 
@@ -231,7 +251,9 @@ function describe(p: Piece, pack: StylePack): Entry {
     bounds.w = Math.max(bounds.w, width);
     bounds.h = Math.max(bounds.h, height);
   }
-  let light = 0, reflect = false, cycle = false;
+  let light = 0;
+  let reflect = false;
+  let cycle = false;
   for (const id of typesOf(p.art)) {
     const ref = resolveRef(id);
     if (!ref) continue;
@@ -240,7 +262,7 @@ function describe(p: Piece, pack: StylePack): Entry {
     reflect ||= props.reflect;
     cycle ||= cycleRate(pack, id) > 0;
   }
-  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value]);
+  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value, p.clip]);
   return { piece: p, bounds, signature, cycle, reflect, light };
 }
 
@@ -249,7 +271,9 @@ function describe(p: Piece, pack: StylePack): Entry {
 function tileInputs(tile: Bounds, entries: Entry[], w: number, h: number) {
   const water = entries.filter(e => e.reflect && e.bounds.x < tile.x + tile.w && tile.x < e.bounds.x + e.bounds.w)
     .map(e => e.bounds).sort((a, b) => a.y - b.y);
-  let sourceY = tile.y, bottom = -Infinity, start = 0;
+  let sourceY = tile.y;
+  let bottom = -Infinity;
+  let start = 0;
   let reflects = false;
   for (const b of water) {
     if (b.y > bottom) start = b.y;
@@ -261,8 +285,10 @@ function tileInputs(tile: Bounds, entries: Entry[], w: number, h: number) {
   }
   const rippleMargin = reflects ? 1 : 0;
   // contact reaches one block down, so a piece resting just above the tile darkens its top row
-  let x = tile.x - rippleMargin, y = sourceY - CONTACT_REACH;
-  let right = tile.x + tile.w + rippleMargin, end = tile.y + tile.h;
+  let x = tile.x - rippleMargin;
+  let y = sourceY - CONTACT_REACH;
+  let right = tile.x + tile.w + rippleMargin;
+  let end = tile.y + tile.h;
   for (const { bounds: b, light } of entries) {
     if (!light) continue;
     const reach = { x: tile.x - light, y: tile.y - light, w: tile.w + 2 * light, h: tile.h + 2 * light };

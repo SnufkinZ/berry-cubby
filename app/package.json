@@ -59,6 +59,7 @@
     "typecheck": "tsc --noEmit",
     "tokens:showcase": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-showcase-tokens.mjs",
     "lint": "expo lint",
+    "blocks:contrast": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-shader-contrast.mjs",
     "rooms": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compile-rooms.mjs"
   },
   "private": true,

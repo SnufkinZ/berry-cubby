@@ -2,6 +2,17 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.4.4
+
+- Night text: glyphs keep their colour by default (`lit` defaults to 0 and
+  weights only the glyphs; the cells beneath a frame are always lit).
+  `outline` is drawn in eight directions. The shader pack gains
+  `skyFloor`, so midnight stays dim and blue rather than black. With the
+  shader layer, contrast at the darkest light is advice, not an error;
+  the reveal and the increased-contrast setting are the floor.
+- Layout: a page's canvas is at least the visible page's height, so the
+  backdrop fills the screen.
+
 ## 0.4.3
 
 - Status note: block rooms are wired through the compiler, protocol, host

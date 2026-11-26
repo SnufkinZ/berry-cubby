@@ -33,11 +33,12 @@ import { makeImage } from './CanvasTiles';
 
 const NEAREST = { filter: FilterMode.Nearest, mipmap: MipmapMode.None } as const;
 
-const boxOf = (p: Piece, r: { w: number; h: number }): PieceBox => ({
+const boxOf = (p: CanvasPiece, r: { w: number; h: number }): PieceBox => ({
   id: p.id,
   art: p.hash,
   x: p.x,
   y: p.y,
+  layoutY: p.layoutY,
   w: r.w,
   h: r.h,
 });
