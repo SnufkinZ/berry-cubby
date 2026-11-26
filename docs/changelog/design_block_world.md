@@ -2,6 +2,66 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.4.1
+
+After GPT's review of 0.4.0 against the room history and the engine host:
+- **The generated module is an installable blueprint** (§4.11): `arts`
+  (name → hash), `artObjects` (hash → `Art`) and `blocks: true`.
+- **The block mode is part of the room** (§4.9): kept in the room document,
+  the history's snapshots, the room package and its hash, and every render
+  snapshot. A document without it is an old room.
+- **The host publishes art** (§4.9), after a turn is validated and
+  committed: one `art` message, then the snapshot or patch. A failed turn
+  publishes nothing. First connection and resync resend all the art the
+  snapshot names.
+- **`artValue`** replaces the node's `value` for art steps (`:art-value` in
+  the source), so an `input` keeps `value` for its text.
+- Canvas width: bundled rooms are official, so the compiler rejects what
+  the checker warns about on her pages (§4.11, §7.1); a boundary case is
+  fixed. A `nine` centre must be at least one block in each direction; the
+  sign example uses `nine 1 1 1 1`.
+- **The host reads art from history** (§4.9): by hash, from the version
+  the room was opened at, before it commits a turn; an unresolved art fails
+  the turn. The blueprint's `artObjects` serve only the first install.
+- **Script art delivery is deferred** (§4.9, §8); block rooms deliver
+  literal art first.
+- **`Place.cell` gains `anchor`** (§4.10); a move or resize without one
+  keeps the node's anchor.
+- Acceptance 18: a block room from source to restart and resync, with the
+  sign redrawn after install, so the history's art is shown, not the
+  blueprint's.
+
+## 0.4.0
+
+- **Default control skins** (§4.6). Each pack ships official skins for
+  `button`, `checkbox`, `switch`, `input` and `portal`, with every state
+  and a `nine` stretch. A control without a skin takes the pack's; she may
+  replace it on any node. Text frames, containers and the rest have no
+  default skin. The checker's "skin present" error becomes a pack gate
+  check (§7.1). The pack gains `skins` and `page` (backdrop and default
+  text colour).
+- **A `nine` skin's border is its node's padding**, so a frame never covers
+  its text.
+- **Layout on the block grid** (§5.2): every box is whole blocks at a
+  whole-block position; text is measured with the real font, then rounded
+  up; skins follow their node; a canvas places children in blocks; a page
+  shows only after its first layout settles, and later reflows move whole
+  blocks with the move transition.
+- **Block rooms** (§4.9, §4.11): `<template blocks>` switches a room to the
+  block vocabulary and block coordinates; other rooms keep the old
+  components until rebuilt. Art must arrive before a node names it. The
+  room compiler turns `<art>` into `Art`, hashes it and writes the art
+  table.
+- Acceptance 16 (default skins) and 17 (text grows on the grid) are new.
+
+## 0.3.1
+
+- **Openings** (§5.9.1): sunlight enters through glass or mist, not
+  reflecting, whose block beneath is on the `far` plane or which has
+  nothing beneath it. A window is glass over far scenery, with no flag.
+  Raised by the shader layer implementation: the spike found windows by a
+  piece's name.
+
 ## 0.3.0
 
 - **Quiet materials** (§4.3). New pattern kinds `boards`, `facets`,

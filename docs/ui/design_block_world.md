@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.3.0
+> **Version:** 0.4.1
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -312,6 +312,8 @@ interface StylePack {
   chrome: { navBar: 'pixel' | 'smooth' }
   transitions: { add: string; remove: string; move: string; redraw: string }   // effect type ids (§5.10)
   icons?: Record<string, ArtRef>
+  skins: Record<'button' | 'checkbox' | 'switch' | 'input' | 'portal', Art>   // default control skins (§4.6)
+  page: { backdrop: BlockRef; text: string }   // what fills a page where nothing is placed; the default text colour name
 }
 type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 5 shades, darkest first, base at 2; used by
                                                                // pattern, edges and shade stops;
@@ -458,7 +460,8 @@ or off:
 </art>
 ```
 
-- **Data steps.** The renderer picks the step for the node's bound value.
+- **Data steps.** The renderer picks the step for the node's bound art
+  value (`artValue`, §4.9).
   The value comes from template bindings, fed by official blueprints or the
   data layer. Literal art supports up to 12 steps.
 - **States.** The renderer switches state variants locally, without a
@@ -515,9 +518,20 @@ stickers and every other decoration in her world.
   - draws it at the node's laid-out size, rounded up to whole blocks;
   - picks its state from the node (`pressed`, `disabled`, `focus`,
     `checked`, `selected`);
-  - picks its step from the node's bound `value`.
+  - picks its step from the node's bound art value (`artValue`).
 - A skin that cannot cover its node's content box at a checked size (a
   `fixed` sheet that is too small) is a checker error.
+- **A skin's border is its node's padding.** With a `nine` stretch, the
+  node's content sits inside the skin's centre region, so the frame of a
+  sign or a button never covers its text. Other skins have no padding of
+  their own; the container's `padding` applies.
+- **Default skins.** A control (`button`, `checkbox`, `switch`, `input`,
+  `portal`) without `skin` or `art` takes the pack's default skin
+  (`StylePack.skins`): official art made of blocks, with a `nine` stretch
+  and every state the control can enter. She may replace it on any node
+  with her own. A pack swap changes default skins and never hers. Text
+  frames, layout containers, `tap-area`, `image` and `scroll` have no
+  default skin: what is behind them is whatever she placed there.
 
 ### 4.7 Functional blocks
 
@@ -602,8 +616,10 @@ what she hides and why is hers.
 
 Protocol version 0 (renderer §4.2–§4.3) gains:
 
-- **On a node:** `skin: ArtRef`, `art: ArtRef`, `value: number` (the
-  bound data value for steps) and `depth: 'far' | 'mid' | 'near'` (§4.5).
+- **On a node:** `skin: ArtRef`, `art: ArtRef`, `artValue: number` (the
+  bound value its art's steps read) and `depth: 'far' | 'mid' | 'near'`
+  (§4.5). `artValue` is separate from a control's own props, so an `input`
+  keeps its text in `value` and can still step its skin.
 - **`ArtRef` is the art's content hash.** It is the room history's object
   hash: SHA-256 of the art's canonical JSON (design_patch_log §4.1). Storage,
   the room package and the renderer's caches use the same hash.
@@ -614,11 +630,42 @@ Protocol version 0 (renderer §4.2–§4.3) gains:
   name has a new hash, so its nodes change and the renderer shows the new
   drawing at once, with the page tree unchanged.
 - **New logic message:** `{ type: 'art'; arts: Record<ArtRef, Art> }`. It
-  delivers art the renderer does not yet have, before the patch that uses
-  it. Art is cached by hash, so unchanged art is never resent.
+  delivers art before the snapshot or patch that uses it. The renderer
+  caches art by hash.
+- **The host sends art, not her engine.** The engine still answers a turn
+  with one snapshot or patch. The room package the engine runs carries only
+  the art table (name → hash); the art itself is in the room history. The
+  host reads every art the new tree names, by hash, from the history
+  version the room was opened at, before it commits the turn. An art that
+  does not resolve fails the turn. After the host has validated and
+  committed the turn, it publishes, in this order and together: one `art`
+  message with every art the new tree names that this connection has not
+  been sent yet, then the snapshot or patch. A turn that fails publishes
+  nothing, so the renderer never sees art without its tree or a tree
+  without its art. The installing blueprint's `artObjects` are read only
+  when the room is created (§4.11); a redrawn art comes from history.
+- **First connection and resync resend all art.** With the first snapshot
+  of a connection, and with the snapshot that answers a `resync`, the `art`
+  message carries every art that snapshot names, whatever was sent before.
+  Patches send only art new to the connection. A node naming art the
+  renderer does not hold is a protocol error: it resyncs (renderer §4.3),
+  and the resync brings the art back.
+- **Block rooms.** A room declares that it is built of blocks (§4.11).
+  The mode is part of the room, kept everywhere the room is: the room
+  document (`blocks: true` beside `pages` and `arts`), the room history's
+  stored snapshots, the room package (and so its hash) and every render
+  snapshot. A document without it is an old room; nothing infers the mode
+  from the tags in use. A block room's `cell` boxes are in blocks:
+  `{ x, y, w, h, anchor? }` on a `canvas`, with `anchor` one of `start`,
+  `center`, `end`. Old rooms keep the 48-column canvas and the old
+  components until they are rebuilt (plan_block_world §9). A room is one
+  or the other, never both.
 - **New render message (script art only):** `{ type: 'size'; node; w; h }`.
   The renderer reports the node's resolved size in blocks. The logic layer
   answers with art covering every state the node can enter at that size.
+  How script art is first measured and how the art it makes reaches the
+  host are designed with script art (§8); this version delivers literal
+  art only.
 
 ### 4.10 Delivering her changes
 
@@ -637,19 +684,23 @@ interface StructuralPatch {
 
 type Place = { after: string } | { before: string }          // a sibling's id, in a flow container
            | { first: true } | { last: true }               // in a flow container
-           | { cell: { x: number; y: number; w: number; h: number } }   // on a canvas, in blocks
+           | { cell: { x: number; y: number; w: number; h: number; anchor?: 'start' | 'center' | 'end' } }   // on a canvas, in blocks
 
 type PatchOp =
   | { op: 'add'; parent: string; at: Place; node: TreeNode }   // renderer §4.1 node, with its subtree
   | { op: 'remove'; node: string }                             // and its subtree
   | { op: 'move'; node: string; parent?: string; at: Place }  // a new cell also resizes
   | { op: 'set'; node: string; props: Record<string, Json | null> }  // incl. skin, art; null clears
-  | { op: 'bind'; node: string; bind: Record<string, Expr | null> }  // incl. value; null clears
+  | { op: 'bind'; node: string; bind: Record<string, Expr | null> }  // incl. artValue; null clears
   | { op: 'text'; node: string; text: TreeNode['text'] }
   | { op: 'hide'; node: string; hidden: boolean }             // arrange mode's Hide
   | { op: 'art.put'; name: string; art: Art }                  // add, or replace by name
   | { op: 'art.remove'; name: string }
 ```
+
+A `cell` without `anchor` keeps the node's current anchor when it moves or
+resizes a node, and is `start` for a node it adds, so resizing a sign that
+hangs from the end edge keeps it there.
 
 Who made a patch, its base version, reason, size and importance belong to
 the room history (design_patch_log), not to the patch. Pins are user marks
@@ -725,6 +776,65 @@ patches. This path is data only, so it works whatever the switch is.
 **Scripts on.** In addition to patches, she may ship whole room packages
 with scripts and script art. They load through the engine's external room
 source only where the switch is on (isolated engine §4.2).
+
+### 4.11 Room source for block rooms
+
+A bundled room (renderer §4.6) becomes a block room with
+`<template blocks>`. The room compiler then accepts this vocabulary and
+rejects the old components (`card`, `text`, `bubble`, `progress`, token
+props such as `color` and `tone`):
+
+| Tag | Notes |
+|---|---|
+| `page`, `stack`, `row`, `list`, `scroll`, `canvas` | Layout (§5.2). `gap` and `padding` in whole blocks; `skin`, `depth` |
+| `text-frame` | §4.8; its text content is the node's text |
+| `button`, `checkbox`, `switch`, `input`, `portal`, `tap-area`, `image`, `me`, `effect` | §4.7, §5.10. A `button`'s text content is its label, drawn as a text frame in its content box |
+| `art` | Literal art (§4.4): `name`, `steps`, `fps`, `support`; children `sheet`, `step`, `state`, `frame` |
+
+**Art in the source.**
+
+```html
+<art name="sign" support="">
+  <sheet legend="w=planks:walnut e=planks:walnut:3" stretch="nine 1 1 1 1">
+    eeeeeee
+    ewwwwwe
+    ewwwwwe
+    eeeeeee
+  </sheet>
+  <state name="pressed" offset="0,1" />
+</art>
+```
+
+- `legend` maps one character per `BlockRef`; `.` is empty. Rows are the
+  element's text lines, trimmed, all of one width.
+- `stretch` is `fixed`, `nine top right bottom left` or
+  `repeat x a b | y a b`.
+- `support` is a list of `x,y,w` runs; an empty value rests on nothing
+  (§4.4).
+- A node uses art by name: `skin="sign"`, `art="sign"`; `:art-value`
+  binds the value its steps read (an `input` keeps `value` and `v-model`
+  for its text); `depth="far"` sets its plane. On a `canvas` child, `x`,
+  `y`, `w`, `h` and `anchor` place it in blocks.
+
+**What the compiler does.**
+- It turns every `<art>` into `Art` (§4.4) and computes its `ArtRef` (the
+  SHA-256 of its canonical JSON, design_patch_log §4.1). The generated
+  module is an installable blueprint: the art table `arts` (name → hash),
+  the art itself `artObjects` (hash → `Art`), and `blocks: true`. Installing
+  a room from its blueprint reads each art by its hash from `artObjects`
+  and checks the hash (design_patch_log).
+- It rejects: an unknown `BlockRef`; rows of unequal width; a legend
+  character without an entry; a name used by two arts; a `skin` or `art`
+  naming no art; a `nine` stretch whose centre is less than one block wide
+  or high; a canvas child without a box; half grain in a room; more than 12
+  steps or the depth cap in one art (§7.3).
+- **Bundled rooms are official content**, so the compiler also rejects
+  what the checker reports as an error on official content (§7.1): a
+  canvas child extending beyond the narrowest column from its anchor is
+  rejected here, and is a warning when her structural patch makes it (§4.5,
+  §7.1). The boundary: in a 106-block column, `anchor="end"`, `x="0"`,
+  `w="106"` fits; `w="107"` does not.
+- Everything else the checker judges on rendered pages (§7.1).
 
 ## 5. Runtime / Lifecycle Semantics
 
@@ -827,12 +937,40 @@ new places. Stage A caches stay valid across moves.
 
 ### 5.2 Layout and sizing
 
-- Flow layout measures each node's content (text with the real font, then
-  functional blocks) and draws its skin at the content box rounded up to
-  whole blocks.
-- Layout and skins are redone when any of these change: the language, the
-  system text size, the column width, the density or the pack. The pack's
-  fonts change text metrics.
+A block room's page is one block canvas, as wide as the content column
+holds blocks (§4.1) and as tall as its content. Everything on it lands on
+the grid.
+
+- **Whole blocks everywhere.** Every node's box is a whole number of blocks
+  in both directions, at a whole-block position. `gap` and `padding` are
+  in blocks. Flow containers (`stack`, `row`, `list`) place their children
+  as in renderer §5.3, so a position is always a sum of whole blocks.
+- **Measure, then round up.** A text frame is laid out with the real font
+  in the width its parent gives it, then its height is rounded up to whole
+  blocks. A control is its content (its label) plus its skin's border,
+  rounded up, and never smaller than the minimum hit box (§4.1). A
+  container is its children plus `padding`, rounded up.
+- **Skins follow their node.** A node's skin is drawn at its box. A `nine`
+  skin keeps its corners and borders and repeats its centre; a `repeat`
+  skin repeats; a `fixed` skin keeps its size (§4.6). When text grows, its
+  frame, its container and their skins grow with it.
+- **Canvas.** A `canvas` places children by `x y w h` and `anchor` in
+  blocks, mirrored in right-to-left languages (§4.1). A child's `h` is a
+  minimum: text inside it grows it downward, and a grown child does not
+  move its siblings (the checker reports overlaps, §7.1). The canvas is as
+  tall as its lowest child. Flow containers and canvases nest freely.
+- **Backdrop.** Where nothing is placed, the page shows the pack's
+  `page.backdrop`. Text without a `colour` takes `page.text`.
+- **Drawing.** The page's canvas draws only the tiles near the visible
+  part while it scrolls; layout covers the whole page.
+- **No jump on arrival.** Text is native, so it is measured once before
+  the page shows. A page appears only after its first layout settles, at
+  most a few frames after it opens; a later reflow (a language or text size
+  change, new data) moves whole blocks, with the pieces' move transition
+  (§5.10).
+- **When layout is redone:** the language, the system text size, the
+  column width, the density, the pack (its fonts change text metrics), or
+  any content changes.
 - Reflow is the platform's: a `row` wraps when its children do not fit. Her
   art never decides reflow.
 
@@ -970,8 +1108,17 @@ change can reach (§7.3).
 |---|---|
 | `albedo` | The block's material colour: its pack colour with pattern, joins, rims, torn edges, liquid depth bands and shade stop (§4.2). **Painted light marks are left out:** edge lips (`EdgeRule.lip`), glass glare (`GlareRule`), liquid glints and foam offsets, and the emitter lift (`LightTable.emit`). They encode a fixed light direction, and moving light would contradict them. The fallback layer keeps them. |
 | `geometry` | Height (summed `thickness`, §4.5); the height of the solid surface beneath any glass, mist or water, which is what casts shadows; `surface` and whether the block emits light; the light weight (1, or a text frame's `lit` beneath it, §4.8). |
-| `optics` | Depth plane; `opacity`; `reflect`; whether the cell is a glass opening light passes through; cover (0–1); for reflecting cells, the first row of their reflecting column (the waterline). |
+| `optics` | Depth plane; `opacity`; `reflect`; whether the cell is an opening (below); cover (0–1); for reflecting cells, the first row of their reflecting column (the waterline). |
 | `backing` | For glass, mist and water, the colour of the solid block beneath. |
+
+**Openings.** Sunlight enters through a glass or mist cell, not a
+reflecting one, whose top solid block beneath is on the `far` plane, or
+which has nothing beneath it. What she sees through it is outside, so light
+comes in through it. A window is glass over far scenery (sky, hills); a jar
+of honey against a wall is not. No flag marks a window: she makes one by
+placing glass over far art. Opaque blocks in front, such as a frame or its
+bars, cut the shafts. Open holes without glass are not openings in this
+version.
 
 **Uniforms.**
 - **Lights.** Each art piece with emitting blocks is one light: at the
@@ -1190,7 +1337,7 @@ The renderer re-checks at run time and reports a `problem`.
 | Properties | Every official block type's properties are registry ids with values of the right kind and range | Content gate |
 | Quiet faces | On a 24×24 face of every material colour, at least 60% of blocks are at the base shade; cycling patterns exempt (§4.3) | Pack gate |
 | Grain | Her art is block grain. Official half-grain art uses only `paint`, is at most 32×32 and appears only in the platform bands. | Checker, content gate |
-| Skin present | Every control (`button`, `input`, `checkbox`, `switch`, `portal`) has a skin or art. `text-frame`, `image`, `scroll` and `tap-area` need none: a text frame relies on what is beneath it, and the contrast check covers it. | Checker |
+| Default skins | Every pack has a default skin for each control type, covering every state the control can enter, with a `nine` stretch whose centre holds the largest label at the narrowest column | Pack gate |
 | Skin fits | A skin covers its node's content box at every checked size | Checker |
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
 | Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
@@ -1204,7 +1351,7 @@ The renderer re-checks at run time and reports a `problem`.
 | Depth | At most the depth cap per cell | Checker, renderer |
 | Data steps | Neighbouring steps differ visibly: at least 12 blocks change | Checker |
 | Containment | A child's art stays inside its container unless the container allows overflow | Checker |
-| Canvas width | Canvas content stays within the narrowest column from its anchor | Checker (warning) |
+| Canvas width | Canvas content stays within the narrowest column from its anchor. A warning on her pages; an error on official content, where the room compiler rejects it (§4.11). | Checker (warning), room compiler |
 
 ### 7.2 Independent visual review
 
@@ -1332,6 +1479,25 @@ measured.
     hooks. A rug on the floor shows one seam under its hem. Moving the jar
     along the shelf moves its contact and recomposites only the tiles
     nearby.
+16. **Default skins.** A block room with a `button`, a `checkbox` and an
+    `input`, none with a skin, renders them in the pack's default skins,
+    and every state shows when it applies. Giving the button her own skin
+    changes only that button. A pack swap changes the default skins and
+    leaves hers.
+17. **Text grows, everything stays on the grid.** A list of three tasks,
+    each a text frame on her `nine` sign skin, renders at the narrowest
+    column in English, Simplified Chinese and the pseudo-locale, at the
+    smallest and the largest system text size. Each sign grows with its
+    text, every box is whole blocks at whole-block positions, nothing
+    overlaps, and the page shows without a visible jump.
+18. **A block room from source to restart.** A bundled block room with one
+    custom sign skin, drawing A, compiles; the room is installed from its
+    blueprint on first open (A read from `artObjects` by hash). She redraws
+    the sign as B under the same name (`art.put`). The app restarts and the
+    room reopens from its history as a block room showing B. With the
+    renderer's art cache cleared and a patch naming the sign, the renderer
+    resyncs and the resync's `art` message brings B back, not A. A turn
+    that fails validation shows neither new art nor a new tree.
 
 ## 8. Deferred Scope
 
@@ -1357,6 +1523,9 @@ measured.
   - **Splitting.** When a behaviour cuts an art piece apart (a plank burnt
     through the middle), the piece splits by face connectivity inside it.
     Each part keeps a traceable link to the original piece.
+- **Script art delivery:** how script art is first measured, and how the
+  art her engine makes reaches the host and the renderer (§4.9, §5.3).
+  Block rooms deliver literal art until then.
 - Building by the user. When the user builds with blocks, they get the same
   blocks, rules and checks as her; only who decides differs. The same holds
   for logic blocks.

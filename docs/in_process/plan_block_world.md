@@ -886,3 +886,28 @@ decided from samples.
 2. Milestone 2's second half: protocol, compiler, functional blocks and
    text layout.
 3. The shader layer in `app/src/render/blocks/`.
+
+### Block rooms: default skins, layout, protocol and compiler
+
+**Date:** 2026-11-25
+**Change:** Milestone 2's second half connects her rooms to the block
+canvas. The author asked for official default skins for controls, so a
+page needs no drawn buttons first; she may replace them. The author also
+confirmed that text frames stay transparent: a sign is her art used as a
+container's skin, stretching by the rule she declares. GPT is building the
+shader layer meanwhile (brief: `local_notes/pixel_test/BRIEF_shader_layer.md`);
+its window question became design 0.3.1 (openings: glass over far
+scenery).
+**Result:** Design 0.4.0: default skins, layout on the block grid, block
+rooms in the protocol and the room source. GPT reviewed it against the
+room history on main and the engine host; design 0.4.1 adds the blueprint
+art objects, the persisted block mode, host-published art with resend on
+resync, and `artValue`.
+**Next:**
+0. Merge main (the room history) into `feat/block-world` once the shader
+   layer work in this worktree is committed.
+1. Protocol and room compiler for block rooms (`app/src/protocol/`,
+   `app/src/template/`), with tests.
+2. The renderer draws block rooms on the canvas: layout, skins, functional
+   blocks, text frames; the Warm Cabin default skins (official art).
+3. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.
