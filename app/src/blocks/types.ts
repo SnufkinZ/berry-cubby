@@ -176,6 +176,37 @@ export interface StylePack {
   reveal: { plate: RGB };
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> };
   chrome: { navBar: 'pixel' | 'smooth' };
+  /** The effect type each tree change plays (§5.10). */
+  transitions: { add: string; remove: string; move: string; redraw: string };
+}
+
+// ---------------------------------------------------------------- effects
+
+/** An official effect: particles of whole blocks that move smoothly (§5.10). */
+export interface EffectType {
+  id: string;
+  /** Default particle colours. */
+  blocks: BlockRef[];
+  /** Particles per play. */
+  count: number;
+  /** Lifetime in ms; each particle lives between 60% and 100% of it. */
+  life: number;
+  motion: {
+    /** Initial speed in blocks per second. */
+    speed: number;
+    /** Spread around the direction, in degrees. */
+    spread: number;
+    /** Blocks per second squared, downward. */
+    gravity: number;
+    /** Speed lost per second, as a rate (0 keeps speed). */
+    drag: number;
+  };
+  /** The default direction in degrees: 0 points to the end, -90 up. */
+  direction: number;
+  /** Particles shrink to nothing over the last third of their life. */
+  shrink?: true;
+  /** What a caller may set. */
+  params: ('blocks' | 'count' | 'direction')[];
 }
 
 // ---------------------------------------------------------------- sheets and art

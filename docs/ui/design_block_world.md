@@ -11,16 +11,18 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.1.8
+> **Version:** 0.2.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
-> **Code:** `app/src/blocks/**` (grid, property registry, block catalog, style packs and their gate, stage A and stage B compositing, `applyOverlay`); `app/scripts/block-kit.ts`, `app/scripts/derive-pairings.ts`, `app/scripts/render-blocks.ts`, `app/scripts/render-studies.ts` (pack pairings and review renders)
+> **Code:** `app/src/blocks/**` (grid, property registry, block catalog, style packs and their gate, stage A and stage B compositing, playback, effects, transitions, hit testing and reveal, `applyOverlay`); `app/src/render/blocks/**` (the block canvas); `app/src/dev/BlocksDemo*` (development demo); `app/scripts/block-kit.ts`, `app/scripts/derive-pairings.ts`, `app/scripts/render-blocks.ts`, `app/scripts/render-studies.ts` (pack pairings and review renders)
 
-The block core is implemented as pure logic in `app/src/blocks/`. The
-canvas that draws it (ADR-0005), the protocol extension (§4.9), text frames,
-functional blocks and the starter layout are not yet; the renderer files
-that draw blocks join the `Code` line when they land.
+The block core is implemented as pure logic in `app/src/blocks/`, and the
+Skia block canvas (ADR-0005) in `app/src/render/blocks/` draws it, with
+playback, effects, transitions, text frames, hit testing and reveal. Not yet
+implemented: the protocol extension (§4.9), functional blocks, the starter
+layout, shade stops (§4.2), depth planes (§4.5) and the shader layer (§5.9),
+whose contract comes from the shader spike in `app/src/dev/shaderSpike/`.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -183,8 +185,20 @@ scripts are on.
 She refers to a block as `type:colour`, for example `wool:red`, `wood:oak`
 or `paint:rose`. A bare `type` uses its default colour.
 
+**Shade stops.** She may add a stop, `type:colour:stop` with a stop from 0
+(darkest) to 4 (lightest), to choose one shade of that colour's official
+5-shade ramp: `cloth:rose:1` in the hollow of a fold, `cloth:rose:3` on its
+ridge. With stops she draws folds, weave, grain and volume.
+- **A stop is material, never light.** Light, shadow, contact and rims are
+  computed on top of it (§5.1, §5.9), so moving a lamp to the other side
+  lights her folds from that side.
+- **It replaces the pattern's choice** for that block. Edge, join and light
+  rules still adjust from it, clamped to the ramp.
+- **No new colour exists.** A stop indexes an official shade; a pack swap
+  maps it to the new pack's shade at the same stop.
+
 ```ts
-type BlockRef = string            // "type:colour" | "type"
+type BlockRef = string            // "type:colour" | "type" | "type:colour:stop" (stop 0–4)
 
 interface BlockType {
   id: string
@@ -297,7 +311,8 @@ interface StylePack {
   transitions: { add: string; remove: string; move: string; redraw: string }   // effect type ids (§5.10)
   icons?: Record<string, ArtRef>
 }
-type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 2–5 shades used by pattern and edges;
+type PackColour = { base: RGB; ramp: RGB[]; cover?: number }   // ramp: 5 shades, darkest first, base at 2; used by
+                                                               // pattern, edges and shade stops;
                                                                // cover overrides the material's (rose glass covers more than clear)
 
 type EdgeRule = { bevel: 'none' | 'n4' | 'n8'; round?: boolean }
@@ -447,6 +462,13 @@ stickers and every other decoration in her world.
   from a layer index.
 - **Depth cap.** At most **16** sheets may cover one cell. The value is
   provisional (§7.3).
+- **Depth plane.** Each placed art piece, and each node with a skin, has a
+  plane: `depth="far | mid | near"`, default `mid`. It says how far the
+  piece is from the viewer, which height cannot: height is how far a block
+  stands out from what lies beneath it, so a hill painted on a wall is low
+  but far, and a pot on a shelf is high but close. The shader layer reads
+  planes for depth haze and light (§5.9). A plane never changes drawing
+  order: stacking stays tree order.
 - **What is one thing.** Identity is declared when she places art: the
   blocks of one art piece are one thing, and separate art pieces never join
   by touching. Bindings, patches, the room history and taps all address
@@ -501,6 +523,7 @@ of its art.
 | `colour` | A text colour name from the pack, allowed on the material beneath (`textOn`) |
 | `outline` | `none` or a text colour name: a 1px stroke at device scale |
 | `glow` | `none` or a text colour name: a soft halo |
+| `lit` | 0–1, default 1: how much the shader layer's light reaches the frame, its glyphs and the cells beneath (§5.9). 0 keeps them unlit. |
 | `weight`, `align`, `max-lines` | As in the renderer's text rules. Amounts are never cut. |
 
 - Wrapping, hyphenation and formatting are the platform's, in the current
@@ -512,13 +535,21 @@ of its art.
 **Reveal.** Any text she places in the open can be read on demand, however
 she coloured it:
 - **Long press.** Long-pressing a point (500 ms without moving) reveals:
-  - every uncovered text frame whose box contains that point;
-  - every uncovered text frame of the node whose skin or art is under the
-    finger, so pressing a sign reveals its words.
-- **Covered text stays hidden.** Text under art drawn later is not revealed.
-  It shows when the covering art is moved aside. In arrange mode, a long
-  press lifts the covering piece; while it is held, what lies beneath shows,
-  and dropping it back where it was changes nothing (§5.5).
+  - every text frame whose box contains that point;
+  - every text frame of the node whose skin or art is under the finger, so
+    pressing a sign reveals its words.
+- **Covered text stays hidden.** Art drawn later stays above a text frame
+  and above its reveal, block by block: a sticker over one digit hides
+  exactly that digit, and a reveal shows the rest. Covered text shows when
+  the covering art is moved aside. In arrange mode, a long press lifts the
+  covering piece; while it is held, what lies beneath shows, and dropping it
+  back where it was changes nothing (§5.5).
+- **How covering is drawn.** Text frames are native text views above the
+  block canvas (ADR-0005), so wrapping, fallback fonts for every script and
+  the system text size are the platform's. The cells of art drawn later
+  inside a frame are drawn again above the text, and above any reveal, on a
+  transparent cover layer, from the frame and palette step currently
+  showing.
 - **How it looks.** Revealed text is drawn above her world and below the
   platform bands, without moving anything. It gets an outline and a glow in
   the pack text colours with the highest contrast against the colours
@@ -528,20 +559,20 @@ she coloured it:
   after release, then fades. Under reduced motion it ends at once.
 - **What it never does.** It never fires her controls' events, never
   reaches her scripts, and never changes stored structures.
-- **The system's increased-contrast setting** keeps every uncovered text
-  frame revealed. Screen readers read every text frame, covered or not:
+- **The system's increased-contrast setting** keeps every text frame
+  revealed, covered cells still on top. Screen readers read every text frame, covered or not:
   accessibility is a floor, and a puzzle she hides under a sticker is still
   read aloud.
 
-Reveal is a platform mechanism. It applies to all uncovered text alike;
+Reveal is a platform mechanism. It applies to all text alike;
 what she hides and why is hers.
 
 ### 4.9 Render description extension
 
 Protocol version 0 (renderer §4.2–§4.3) gains:
 
-- **On a node:** `skin: ArtRef`, `art: ArtRef` and `value: number` (the
-  bound data value for steps).
+- **On a node:** `skin: ArtRef`, `art: ArtRef`, `value: number` (the
+  bound data value for steps) and `depth: 'far' | 'mid' | 'near'` (§4.5).
 - **`ArtRef` is the art's content hash.** It is the room history's object
   hash: SHA-256 of the art's canonical JSON (design_patch_log §4.1). Storage,
   the room package and the renderer's caches use the same hash.
@@ -673,8 +704,9 @@ Work happens in two stages, cached at different levels.
 **Stage A: per art.** The cache key is the art hash, the size, the variant
 (state and step), the frame and the pack.
 1. **Colour.** Each block resolves to one pack colour from its material.
-   The `pattern` rule is keyed to the block's position within its own sheet
-   and a fixed seed. Then `edges` apply, and `joins` with neighbours inside
+   A block with a shade stop takes that shade (§4.2). Otherwise the
+   `pattern` rule picks it, keyed to the block's position within its own
+   sheet and a fixed seed. Then `edges` apply, and `joins` with neighbours inside
    the same art. There is one colour per block.
 2. **Placement rules.** `rim`, `edge: 'torn'` and `overlay` apply within the
    art.
@@ -695,6 +727,7 @@ Work happens in two stages, cached at different levels.
 
 The result is a local raster. Each cell keeps:
 - its resolved colour, its ramp offset and its `BlockRef`;
+- the index of its sheet in the variant's stack, for taps (§5.5);
 - the active properties stage B reads: thickness, opacity, light, surface
   and reflect.
 
@@ -748,7 +781,10 @@ change in or near it:
 - anything within the radius of a light;
 - the page size or the pack.
 
-Stage A caches stay valid across moves.
+The canvas recomposites by 32×32 tiles. Each tile is computed from the
+pieces that can reach it by the rules above and is kept while they are
+unchanged, so moving one piece recomputes only the tiles near its old and
+new places. Stage A caches stay valid across moves.
 
 ### 5.2 Layout and sizing
 
@@ -782,6 +818,11 @@ Stage A caches stay valid across moves.
   block shows changes in steps, like pixel art: `frames` play at 4–12 fps,
   and palette cycling runs at up to 10 steps per second. Playback is the
   renderer's.
+- **Playback.** The renderer computes the tiles of one 4-second loop in
+  which every frame rate (4, 6, 8, 12 fps), palette cycling and ripples
+  step a whole number of times. Each distinct tile is uploaded once, and
+  the UI thread picks the tile for the current step. Taps, reveal and
+  covering use the step currently showing.
 - **At rest, everything sits on the grid.** A moving piece lands on whole
   blocks, and the scene's shadow, glass and light are recomputed there. A
   block in motion is still one 3pt block of one colour, so motion never
@@ -794,11 +835,11 @@ Stage A caches stay valid across moves.
 ### 5.5 Interaction
 
 - Controls and `me` handle their own events (§4.7).
-- A `tap-area` reports
+- A `tap-area` takes taps anywhere in its box and reports
   `{ type: 'event'; node; event: 'tap'; value: { x, y, sheet, block } }`:
-  block coordinates in its art, and the `BlockRef` of the topmost block
-  there (absent on an empty cell). She can look up its properties
-  (§4.2.1).
+  block coordinates in its art; the `BlockRef` of the topmost block there
+  and the index of its sheet in the art's current stack, both absent on an
+  empty cell. She can look up the block's properties (§4.2.1).
 - **Hit priority, highest first:**
   1. the platform bands (§5.8);
   2. `me`;
@@ -810,7 +851,7 @@ Stage A caches stay valid across moves.
 - **Long press** (500 ms without moving) belongs to the platform below the
   bands and `me`, which keep their own long press (navigation §5.6):
   - **Use mode:** on text, or on a node that holds text, it reveals the
-    text (§4.8). Elsewhere it does nothing. A long press never fires a
+    text, covered cells excepted (§4.8). Elsewhere it does nothing. A long press never fires a
     control's `click` or a `tap-area`'s `tap`.
   - **Arrange mode** (building system §14), entered only from the profile
     menu (navigation §5.5): on uncovered text it reveals the text; on
@@ -859,24 +900,127 @@ geometry, tap targets and rules (navigation §5.4).
 
 ### 5.9 Two lighting layers
 
-Light and water are drawn in two layers, like blocks and a shader pack in
-Minecraft:
+Light is drawn in two layers, like Minecraft's own lighting and a shader
+pack:
 
-1. **Quantized light** (always on). Shadows, glass, reflection, light by
-   surface and, later, beams and day and night are stage B rules (§5.1).
-   Water and glass already read as water and glass here: waterline, depth
-   bands, foam, glints, ripples and glare. Every result is one colour per
-   block. This is the whole picture on every
-   device, and the picture the checker and the visual review judge.
-2. **The shader layer** (optional). A GPU post-processing pass over the
-   composited block canvas adds what whole blocks cannot: smooth light
-   across block edges, bloom, volumetric beams, specular highlights by
-   `surface`, and realistic water with refraction and waves (§8). It
-   is a user setting (off, low, high), off by default on devices below a
-   measured performance tier. It never changes the cells beneath a text
-   frame or a control's label, never moves a hit box, and stops under
-   reduced motion and low-power mode. Block colours, art and structures are
-   the same with it on or off.
+1. **The shader layer: the normal look, on by default.** A real-time GPU
+   pass lights the page every frame from unlit buffers, the way a Minecraft
+   shader pack lights blocks. Nothing in the buffers is light; all light is
+   computed. The contract below comes from the shader spike
+   (plan_block_world Track, report in `local_notes/pixel_test/shader-spike/`).
+2. **Quantized light: the fallback.** With the shader layer off, the stage
+   B rules of §5.1 light the page: shadow, reflection, glass and mist, and
+   light by surface, with water and glass reading as water and glass
+   (waterline, depth bands, foam, glints, ripples, glare). Every result is
+   one colour per block.
+
+**Why light may be smoother than blocks.** Her world has one resolution
+(PRINCIPLES §2.5): every material is one colour per block, and she and the
+platform draw with the same blocks. Light is not drawn by anyone. It is
+computed from the blocks she places: emitters, `surface`, height, glass,
+water and planes. She controls it exactly as the platform does, by placing
+blocks, so smooth light adds no resolution that only the platform can draw.
+
+#### 5.9.1 Buffers
+
+The canvas builds four page-sized images, one texel per block, from the
+stage A rasters (§5.1). Like stage A, they are rebuilt only in the tiles a
+change can reach (§7.3).
+
+| Buffer | Channels |
+|---|---|
+| `albedo` | The block's material colour: its pack colour with pattern, joins, rims, torn edges, liquid depth bands and shade stop (§4.2). **Painted light marks are left out:** edge bevels (`EdgeRule.bevel`), glass glare (`GlareRule`), and liquid glints and foam offsets. They encode a fixed light direction, and moving light would contradict them. The fallback layer keeps them. |
+| `geometry` | Height (summed `thickness`, §4.5); the height of the solid surface beneath any glass, mist or water, which is what casts shadows; `surface` and whether the block emits light; the light weight (1, or a text frame's `lit` beneath it, §4.8). |
+| `optics` | Depth plane; `opacity`; `reflect`; whether the cell is a glass opening light passes through; cover (0–1); for reflecting cells, the first row of their reflecting column (the waterline). |
+| `backing` | For glass, mist and water, the colour of the solid block beneath. |
+
+**Uniforms.**
+- **Lights.** Each art piece with emitting blocks is one light: at the
+  centre of its emitting cells, raised above their surface, coloured by its
+  emitting blocks' base colour. Its reach is the largest `light` radius
+  among those blocks, scaled by the shader pack's `reach`; light falls to
+  zero at the reach. At most **4 lights** per page are computed, nearest the
+  visible area first (provisional, §7.3). Every emitter, lit or not, still
+  glows.
+- **Sky.** Sun direction, sunlight colour, sky colour and daylight, from
+  the device's local time through the shader pack's sky keyframes. This is
+  day and night in the shader layer.
+- **Clock** for ripples, and the user's settings (reduced motion).
+
+#### 5.9.2 Passes
+
+One fragment pass evaluates, for each physical pixel:
+
+1. **Normal** from the height map, smoothed across blocks or flat per block
+   (`normals`).
+2. **Ambient**: sky colour, darkened where higher neighbours stand close
+   (contact occlusion). This replaces drawn drop shadows.
+3. **Direct light** from the sun and each light: by the normal, falling to
+   zero at the light's reach, with a soft shadow found by marching the
+   height map toward the light.
+4. **Specular** by `surface`: glossy catches a narrow highlight; metal
+   swings harder and takes the light's colour.
+5. **Glass and mist**: the backing colour shows through by cover. Sunlight
+   through glass openings falls as shafts on the planes in front.
+6. **Water**: reflecting cells mirror the lit scene above their waterline,
+   with moving ripples, fading with depth.
+7. **Emission**: emitting blocks add their own colour.
+8. **Air**: bloom around lights, and haze toward the sky colour by depth
+   plane (far most, near none).
+9. **Grade**: a soft shoulder keeps highlights from clipping.
+
+**Sampling.** The shader pack chooses how light meets the grid:
+- `continuous` (default): every step per physical pixel. Light, shadow and
+  highlights move smoothly across blocks; each block's material stays one
+  colour.
+- `block`: steps 1–7 once per block, at its centre, so each block shows one
+  lit colour; air (step 8) stays smooth unless `softAir` is off. `levels`
+  (3–8) may quantize the light amount (not the final colour), for a stepped
+  pixel-art look.
+
+Both modes ran at the same frame rate in the spike, so the choice is the
+pack's look, not performance.
+
+#### 5.9.3 The shader pack
+
+Official, data only, separate from style packs. The user chooses one, as
+with style packs; the first release has one.
+
+```ts
+interface ShaderPack {
+  id: string; name: TextKey; version: number
+  sampling: 'continuous' | 'block'   // default 'continuous'
+  normals: 'smooth' | 'block'
+  softAir: boolean                   // block sampling: bloom and haze stay smooth
+  levels?: number                    // block sampling: 3–8 light levels; absent = smooth
+  reach: number                      // scales every light's radius
+  ambient: number                    // ambient strength
+  occlusion: number                  // contact darkening strength
+  shadow: { strength: number; softness: number }
+  specular: Record<'glossy' | 'metal', { strength: number; tightness: number }>
+  water: { mix: number; fade: number; ripple: number }
+  shafts: number
+  bloom: number
+  haze: Record<'far' | 'mid' | 'near', number>
+  sky: Array<{ hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }>
+  grade: { shoulder: number }
+}
+```
+
+#### 5.9.4 Rules
+
+- It never moves anything, never changes a block's material and never
+  takes taps. Under reduced motion its moving parts (ripples) hold still.
+- **Text frames take light by their `lit` (§4.8).** The cells beneath a
+  frame are lit by that weight. The glyphs are native text, so they take
+  one tint, the light at the frame's centre, weighted by `lit`. The reveal
+  is drawn above the light, unlit, so every frame stays readable on demand
+  (invariant 15).
+- Particles and pieces in a transition take the light at their centre.
+- Users may turn it off to save battery or on low-end phones; the platform
+  turns it off under low-power mode and below a measured device tier. Then
+  the fallback draws the page, painted light marks included.
+- The checker judges both layers (§7.1); the visual review looks at both.
 
 ### 5.10 Effects and transitions
 
@@ -892,6 +1036,7 @@ interface EffectType {
   blocks: BlockRef[]                        // default particle colours
   count: number; life: number               // particles per play; lifetime in ms
   motion: { speed: number; spread: number; gravity: number; drag: number }  // blocks per second, degrees, …
+  direction: number                         // default direction in degrees: 0 toward the end, -90 up
   shrink?: true                             // particles shrink to nothing at the end of their life
   params: ('blocks' | 'count' | 'direction')[]   // what a caller may set
 }
@@ -943,15 +1088,16 @@ the user's from arrange mode, an undo, redo or restore) is animated:
    source, art, scripts or stored structures.
 2. One block resolves to one colour, aligned to physical pixels. Her world
    has one resolution: half blocks appear only in official icon art in the
-   platform bands, made of `paint`. Only the optional shader layer (§5.9)
-   draws across block edges, and it changes light, never what she built.
+   platform bands, made of `paint`. Only the shader layer (§5.9) varies
+   within a block, and only its light: every block's material is one colour.
 3. A pack swap never changes saved structures, anchors, explicit canvas
    coordinates, states or data. Only colours, fonts, the navigation bar
    variant and flow-layout positions change.
 4. Elevation effects depend only on block types, thickness and order, never
    on a layer index.
-5. Text is never made of blocks. It is drawn above its own node's art, and
-   its size follows the system text size.
+5. Text is never made of blocks. It is native text drawn above its own
+   node's art and below art drawn later, and its size follows the system
+   text size.
 6. Every control's hit box is at least the minimum of §4.1, whatever its art.
 7. Every shipped pack passes contrast for every recommended pair in
    `textOn`, on the block's interior colours and first shadow step. Her pages
@@ -976,8 +1122,9 @@ the user's from arrange mode, an undo, redo or restore) is animated:
 14. A block's properties come from its type alone, through the property
     registry. No pack, colour or placement changes them, and no stored
     structure contains a property value.
-15. Every text frame can be read on demand. Uncovered text is revealed by a
-    long press at 4.5:1 or better, above her world. Covered text shows when
+15. Every text frame can be read on demand. A long press reveals the
+    uncovered part of a frame at 4.5:1 or better; covered cells stay on
+    top. Covered text shows when
     the covering art is lifted in arrange mode (§4.8). Screen readers always
     read it.
 16. Every block, in motion or at rest, is one 3pt block of one colour.
@@ -1007,8 +1154,8 @@ The renderer re-checks at run time and reports a `problem`.
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |
 | Text inside | Text stays inside its frame. Long words are split with hyphens, never across the frame. | Checker, renderer |
 | Text pairing | Text colour is recommended on the material beneath it (`textOn`). A warning on her pages; an error on official content. | Checker (warning) |
-| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. A warning on her pages; an error on official content and for a pack's recommended pairs. The shader layer leaves the cells beneath text untouched, so it does not change this result. | Checker (warning), pack gate |
-| Reveal | Every uncovered text frame is reachable by a long press, and its revealed form reaches 4.5:1 | Renderer |
+| Contrast | Text colour vs the worst composited colour beneath it after stage B (glass and shadow included), outline and glow counted: at least 4.5:1, or 3:1 for large text. A warning on her pages; an error on official content and for a pack's recommended pairs. With the shader layer, the same rule is checked on the lit result at the darkest and brightest light the frame receives through the sky keyframes, with its page's lights on. | Checker (warning), pack gate |
+| Reveal | Every text frame is reachable by a long press, and the revealed part reaches 4.5:1 | Renderer |
 | Tap targets | Hit box at least the §4.1 minimum at every supported density | Checker, renderer |
 | `me` uncovered | No `tap-area` overlaps `me` | Checker |
 | Text uncovered | Art drawn later covering a glyph of a text frame is a warning on her pages (lifting the art in arrange mode shows the text) and an error on official content | Checker (warning), renderer |
@@ -1044,6 +1191,10 @@ measured.
 | Script-art redraws per page | 10 per second, each at most 40×40 blocks | 10 Hz updates all visible: P95 about 48 ms standard, 19 ms low-spec. 20 Hz at 40×40 dropped slots |
 | Data steps per literal art | 12 | Not a performance limit |
 | Art frame rates | 4, 6, 8 or 12 fps | 8 fps measured; 12 fps not yet measured |
+| Recompositing after a move | Only tiles the moved piece can reach | Desktop: median 0.6 ms for the 106×96 demo; not yet measured on a device |
+| Shader layer | All passes on, every frame | 106×96 page, 2026-11-25: about 60 fps on desktop Chrome and the standard emulator; 30–42 on the low-spec emulator (software GPU), 45–46 with shadows off. Continuous and block sampling measured alike. Drag to pixel 13 / 52 / 113 ms |
+| Lights computed per page | 4 | The spike's limit; more lights not yet measured |
+| Shader buffer rebuild | Only tiles a change can reach | Rebuilding all four buffers on each lamp move took 17 ms standard, 25 ms low-spec; tiles are required |
 
 ### 7.4 Failure handling
 
@@ -1116,28 +1267,33 @@ measured.
     user's undo pops it back. A `confetti` effect bound to the done count
     plays once per checked task, with her scripts off. With reduced motion,
     both become a short cross-fade with no particles.
+12. **Shade stops and planes.** A curtain drawn with stops 1 and 3 shows its
+    folds in every pack, in both lighting layers. Moving the lamp to its
+    other side moves the light on the folds, not the folds. Hills on the
+    far plane take haze with the shader layer on; the same art on the mid
+    plane does not.
+13. **Moving light.** At night, dragging the lamp across the brass and the
+    torn note moves highlights and shadows smoothly with the finger, in
+    both sampling modes. No fixed bevel or glare is left behind. A note with
+    `lit="0"` stays unlit beside the lamp; one with `lit="1"` darkens with
+    the room, and a long press reveals it at 4.5:1 or better. With the
+    shader layer off, the page draws the fallback with its painted light
+    marks.
 
 ## 8. Deferred Scope
 
 - Logic blocks (plan_block_world §13).
-- **Light and water: the two layers of §5.9**, after the renderer's base is
-  stable.
-  - **Layer 1, quantized light** (always on; stage B rules on block
-    properties; output is one colour per block). Reflection, liquids, glare
-    and light by surface are in §5.1 now; still deferred:
-    - **Light beams** (`beam`): a mist-like translucent block that maps what
-      lies beneath it one step brighter through `LightTable`.
-    - **Day and night**: an ambient light level by her local time maps
-      every cell through a pack table; at night, light-emitting blocks light
-      their radius and the rest darkens. This replaces the old night colours
-      of her room (visual system §5).
-  - **Layer 2, the shader layer** (optional; GPU post-processing on the
-    composited block canvas through Skia runtime effects, like a Minecraft
-    shader pack): smooth light falloff and coloured light across block
-    edges, bloom around light-emitting blocks, volumetric beams, water with
-    reflection, refraction, moving highlights and waves, soft shadows, and
-    sky colour by time of day. Its parameters come from an official
-    **shader pack**, data only, separate from style packs.
+- **Shader layer, later:** more than 4 lights per page; refraction and
+  smooth waves; the device tier below which it turns off, after a physical
+  low-end phone is measured.
+- **Quantized light, still deferred:**
+  - **Light beams** (`beam`): a mist-like translucent block that maps what
+    lies beneath it one step brighter through `LightTable`.
+  - **Day and night**: an ambient light level by her local time maps every
+    cell through a pack table; at night, light-emitting blocks light their
+    radius and the rest darkens. This replaces the old night colours of her
+    room (visual system §5).
+  - **Depth planes** in the quantized layer (haze by plane).
 - Executing block behaviours (fire, falling, growth) and their undo, under
   invariant 13. Each one activates the reserved properties it reads
   (§4.2.1), and the first one that needs it adds per-block state to the

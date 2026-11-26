@@ -104,4 +104,5 @@ export const WARM_CABIN: StylePack = {
   reveal: { plate: '#FFF4E3' },
   fonts: { short: 'Fredoka', long: 'Nunito' },
   chrome: { navBar: 'pixel' },
+  transitions: { add: 'pop', remove: 'puff', move: 'dust', redraw: 'sparkle' },
 };

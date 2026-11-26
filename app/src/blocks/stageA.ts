@@ -12,6 +12,8 @@ import { activeProps } from './registry.ts';
 import type { Art, BlockRef, RGB, Sheet, State, StylePack } from './types.ts';
 
 export interface RasterCell {
+  /** Index in the active variant stack, including transparent sheets. */
+  sheet: number;
   ref: BlockRef;
   colour: RGB;
   /** The ramp index the colour came from, for lifts in stage B. */
@@ -323,7 +325,7 @@ export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { 
   const h = size?.h ?? Math.max(0, ...fitted.map(s => s.h));
   const cells: (RasterCell | null)[] = new Array(w * h).fill(null);
   const unknown = new Set<string>();
-  for (const sheet of fitted) {
+  for (const [sheetIndex, sheet] of fitted.entries()) {
     const g = resolveSheet(sheet, pack, v.phase ?? 0, unknown);
     for (let y = 0; y < Math.min(h, sheet.h); y++)
       for (let x = 0; x < Math.min(w, sheet.w); x++) {
@@ -334,6 +336,7 @@ export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { 
         const below = cells[i];
         const p = activeProps(r.type.props);
         const cell: RasterCell = {
+          sheet: sheetIndex,
           ref: r.ref,
           colour,
           tone: g.tones[y * sheet.w + x],

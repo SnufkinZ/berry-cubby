@@ -793,3 +793,72 @@ by block does not look good"). Design 0.1.8:
   block behaviours; glow and bloom stay with the shader layer.
 **Result:** Design 0.1.8.
 **Next:** Milestone 2: the Skia canvas, with transitions and particles.
+---
+### Block canvas, review fixes and the atmosphere direction, design 0.2.0
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** Milestone 2, first half: the Skia block canvas runs on Android
+and the web (tiles, cycling on the UI thread, transitions, particles, taps,
+reveal). A GPT review found six problems; a GPT coding agent fixed them and
+Claude reviewed the fixes:
+- Claude had moved text into Skia so stickers could cover it, departing
+  from ADR-0005 without asking; Chinese then failed on the web. Text is
+  native again, and a cover layer redraws later art's cells above it. The
+  same layer keeps a covered digit hidden during reveal, replacing a 50%
+  coverage threshold that broke acceptance 7.
+- Whole-page recompositing on every move (about 90 ms on desktop) became
+  per-tile recomputation near the change (0.6 ms).
+- Frame steps at 6 and 12 fps, current-frame taps and covers, and taps on
+  empty tap-area cells were fixed.
+
+The author found the demo flat and ugly and set a direction: atmosphere
+like REPLACED, Summer Catchers, Lacuna, Spiritfarer, Planet of Lana, Hoa
+and Sky. GPT concept art
+(`local_notes/art_reference/atmosphere/`) showed hue-shifted ramps,
+contact shadows instead of drop shadows, rim light and calmer patterns.
+Its "shader" images were a 2D filter, and the author pointed out that a
+Minecraft shader pack lights the scene from data in real time. Decisions:
+- One set of view rules for every page, Today included.
+- The shader layer is the normal look, on by default, off for battery or
+  low-end phones; quantized light becomes the fallback.
+- Shade stops (`type:colour:stop`) let her draw material detail; light is
+  computed on top. Reason: freedom matches the world's resolution
+  (PRINCIPLES §2.5), and a stop adds no colour.
+- Depth planes (`far | mid | near`) are explicit, because height measures
+  relief, not distance.
+**Result:** Design 0.2.0. A GPT coding agent builds a shader spike in
+`app/src/dev/shaderSpike/` (brief: `local_notes/pixel_test/BRIEF_shader_spike.md`).
+**Next:**
+1. The spike report sets the shader passes and the buffer contract; Claude
+   records them in §5.9 for approval.
+2. New pack ramps, contact shadow, rim and pattern rules from the concept
+   art, as a design change.
+3. Milestone 2's second half: protocol, compiler, functional blocks and
+   text layout.
+
+### Shader spike and the shader contract
+
+**Date:** 2026-11-25
+**Change:** A GPT coding agent built the spike in `app/src/dev/shaderSpike/`
+(report: `local_notes/pixel_test/shader-spike/REPORT.md`). Round 1: all
+passes at about 60 fps on desktop Chrome and the standard emulator, 35–42
+on the low-spec emulator; rebuilding every buffer on a lamp move costs
+17–25 ms, so rebuilds must be tiled. Round 2 compared light per pixel,
+per block, and per block in 3–8 steps, with painted light marks on and
+off. The three ran alike in frame rate. Claude recommended per block for
+crisp edges; the author chose continuous light because it looks better and
+matches the references (Sky, Spiritfarer, Minecraft shader packs). Decisions:
+- `continuous` sampling by default, `block` kept as a shader pack option.
+- Painted light marks are dropped from the shader layer's albedo; they
+  fought the moving highlight as a second edge.
+- Text is not exempt from light: a frame's `lit` (0–1) says how much light
+  reaches it, and the reveal keeps it readable (mechanism, not usage).
+**Result:** Design §5.9 records the buffers, passes and `ShaderPack`.
+**Next:**
+1. The materials design change (ramps, contact occlusion, rim, patterns),
+   tuned under the shader layer; it must also counter the softer block
+   edges of continuous light.
+2. Milestone 2's second half: protocol, compiler, functional blocks and
+   text layout.
+3. Implement the shader layer in `app/src/render/blocks/` from §5.9, with
+   tiled buffer rebuilds.

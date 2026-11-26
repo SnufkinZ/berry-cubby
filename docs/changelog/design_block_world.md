@@ -2,6 +2,46 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.2.0
+
+- **The block canvas is implemented** (`app/src/render/blocks/`, ADR-0005),
+  with playback, effects, transitions, hit testing and reveal in the block
+  core. The `Code` line gains the canvas and its development demo.
+- **Text frames are native text, covered block by block** (§4.8). Art drawn
+  later is drawn again above the text and above any reveal, on a cover
+  layer. A long press reveals every frame at the point or of the pressed
+  node; covered cells stay on top, so a sticker hides exactly the digit it
+  covers (acceptance 7). "Uncovered text" in the reveal rules, invariant 15
+  and §7.1 becomes "the uncovered part of a frame".
+- **Shade stops** (§4.2): `type:colour:stop` picks one of the colour's 5
+  official shades, for material detail drawn by her. Light is computed on
+  top. Every pack ramp has 5 shades.
+- **Depth planes** (§4.5, §4.9): `depth="far | mid | near"`, default `mid`,
+  on art pieces and skinned nodes, for haze and light.
+- **The shader layer is the normal look, on by default** (§5.9). It lights
+  unlit buffers per pixel every frame, like a Minecraft shader pack; the
+  quantized stage B rules become the fallback when it is off. Invariant 2
+  now says only its light varies within a block. From the shader spike:
+  - four buffers (`albedo`, `geometry`, `optics`, `backing`), lights and
+    sky as uniforms, and nine passes (§5.9.1, §5.9.2);
+  - painted light marks (bevels, glass glare, liquid glints and foam
+    offsets) are left out of `albedo` and kept by the fallback;
+  - `ShaderPack` (§5.9.3), with `continuous` sampling by default and
+    `block` sampling as an option; day and night come from its sky
+    keyframes;
+  - smooth light adds no drawing resolution, because light is computed
+    from the blocks she places (PRINCIPLES §2.5).
+- **Text frames gain `lit`** (§4.8), 0–1, default 1: how much the shader
+  light reaches a frame. The reveal stays unlit, above the light. The
+  contrast check runs on the lit result across the sky keyframes (§7.1).
+- §7.3 gains the shader layer's measurements and limits (4 lights per
+  page, tiled buffer rebuilds); acceptance 13 is new.
+- Taps on a `tap-area` reach its whole box and report the sheet index
+  (§5.5). Stage A keeps each cell's sheet index (§5.1).
+- Recompositing works by tiles, near what changed (§5.1, §7.3); playback
+  runs one 4-second loop of precomputed tiles (§5.4).
+- `EffectType` gains `direction` (§5.10). Acceptance 12 is new.
+
 ## 0.1.8
 
 - **Movement is smooth; content changes in steps** (§5.4). Positions

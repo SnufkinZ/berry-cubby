@@ -84,17 +84,15 @@ export function composite(
     const r = p.raster;
     const ox = p.x + r.offset.x;
     const oy = p.y + r.offset.y;
-    const base = new Map<number, number>();
-    for (let cy = 0; cy < r.h; cy++)
-      for (let cx = 0; cx < r.w; cx++) {
+    for (let cy = Math.max(0, -oy); cy < Math.min(r.h, h - oy); cy++)
+      for (let cx = Math.max(0, -ox); cx < Math.min(r.w, w - ox); cx++) {
         const c = r.cells[cy * r.w + cx];
         const x = ox + cx;
         const y = oy + cy;
-        if (!c || x < 0 || y < 0 || x >= w || y >= h) continue;
+        if (!c) continue;
         const i = y * w + x;
-        if (!base.has(i)) base.set(i, height[i]);
         const before = colour[i];
-        height[i] = base.get(i)! + c.height;
+        height[i] += c.height;
         if (c.opacity !== 'solid') {
           const solidBelow = opacity[i] === 'solid';
           // Glass over glass or water shows what is composited beneath so far,
