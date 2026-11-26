@@ -2,6 +2,14 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.4.2
+
+- **The shader layer is implemented** in the block canvas, with depth planes
+  and the Warm Cabin shader pack; the status note says so. §7.3 carries the
+  production measurements: frame rates on par with the spike, the light
+  following the finger on the UI thread (7–46 ms to a changed pixel), and
+  tiled buffer rebuilds of a few milliseconds. No contract changed.
+
 ## 0.4.1
 
 After GPT's review of 0.4.0 against the room history and the engine host:

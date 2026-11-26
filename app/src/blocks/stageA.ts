@@ -27,7 +27,7 @@ export interface RasterCell {
   /** A glass outline or glare cell: drawn at full cover, so the pane reads as glass. */
   opaque?: true;
   /** Under glass or mist: the topmost solid block beneath it in the same art. */
-  beneath?: { ref: BlockRef; colour: RGB };
+  beneath?: { ref: BlockRef; colour: RGB; height: number };
 }
 
 export interface Raster {
@@ -169,6 +169,7 @@ export function resolveSheet(
   pack: StylePack,
   phase = 0,
   unknown = new Set<string>(),
+  materialOnly = false,
 ): Grid & { colours: (RGB | null)[]; tones: number[]; opaque: boolean[] } {
   const { w, h } = sheet;
   const g = readSheet(sheet, unknown);
@@ -298,7 +299,7 @@ export function resolveSheet(
       // below the waterline, the open outline takes the deepest band: a small puddle keeps its rim
       if (d > 0 && N4.some(([dx, dy]) => !at(x + dx, y + dy))) off = -lq.depth.max;
       if (d < 2 && lq.glint && hash(x, y, seed) / 4294967296 < lq.glint.density && (hash(x, y, seed + 1) + phase) % 2 === 0) off = 2;
-      if (d < 2 && lateral) off = lq.foam;
+      if (d < 2 && lateral && !materialOnly) off = lq.foam;
     } else if (style.glare && !edged) {
       const b = boxes.get(r.type.id)!;
       const span = Math.min(b.x1 - b.x0, b.y1 - b.y0) + 1;
@@ -320,7 +321,7 @@ export function resolveSheet(
 }
 
 /** Resolves art for a variant and an optional target size into a local raster. */
-export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { w: number; h: number }): Raster {
+export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { w: number; h: number }, materialOnly = false): Raster {
   const { sheets, offset } = selectSheets(art, v);
   const fitted = size ? sheets.map(s => fitSheet(s, size.w, size.h)) : sheets;
   const w = size?.w ?? Math.max(0, ...fitted.map(s => s.w));
@@ -328,7 +329,7 @@ export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { 
   const cells: (RasterCell | null)[] = new Array(w * h).fill(null);
   const unknown = new Set<string>();
   for (const [sheetIndex, sheet] of fitted.entries()) {
-    const g = resolveSheet(sheet, pack, v.phase ?? 0, unknown);
+    const g = resolveSheet(sheet, pack, v.phase ?? 0, unknown, materialOnly);
     for (let y = 0; y < Math.min(h, sheet.h); y++)
       for (let x = 0; x < Math.min(w, sheet.w); x++) {
         const r = g[y * sheet.w + x];
@@ -351,7 +352,7 @@ export function resolveArt(art: Art, pack: StylePack, v: Variant = {}, size?: { 
         if (g.opaque[y * sheet.w + x]) cell.opaque = true;
         if (p.opacity !== 'solid' && below) {
           const solid = below.opacity === 'solid' ? below : below.beneath;
-          if (solid) cell.beneath = { ref: solid.ref, colour: solid.colour };
+          if (solid) cell.beneath = { ref: solid.ref, colour: solid.colour, height: solid.height };
         }
         cells[i] = cell;
       }

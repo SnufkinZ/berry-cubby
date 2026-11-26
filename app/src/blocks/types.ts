@@ -8,6 +8,27 @@
 export type BlockRef = string;
 /** `#RRGGBB`, upper case. Only packs hold colour values. */
 export type RGB = string;
+export type DepthPlane = 'far' | 'mid' | 'near';
+export interface ShaderPack {
+  id: string;
+  name: string;
+  version: number;
+  sampling: 'continuous' | 'block';
+  normals: 'smooth' | 'block';
+  softAir: boolean;
+  levels?: number;
+  reach: number;
+  ambient: number;
+  occlusion: number;
+  shadow: { strength: number; softness: number };
+  specular: Record<'glossy' | 'metal', { strength: number; tightness: number }>;
+  water: { mix: number; fade: number; ripple: number };
+  shafts: number;
+  bloom: number;
+  haze: Record<DepthPlane, number>;
+  sky: { hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }[];
+  grade: { shoulder: number };
+}
 export type PropValue = boolean | number | string;
 
 // ---------------------------------------------------------------- block types

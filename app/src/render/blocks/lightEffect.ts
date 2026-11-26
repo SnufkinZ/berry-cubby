@@ -1,0 +1,166 @@
+// All positions and ray lengths are in page blocks. Child pictures contain
+// immutable material tiles and are sampled in the destination canvas context.
+const air = `
+uniform shader optics;
+uniform float4 lights[4];
+uniform float3 colours[4], sky, haze;
+uniform float bloom, daylight, shoulder;
+float2 cell(float2 p) { return floor(p)+0.5; }
+float code(float2 p) { return floor(optics.eval(cell(p)).r*255.+0.5); }
+float fog(float2 p) {
+  float plane=mod(code(p),3.);
+  return plane<0.5?haze.x:plane<1.5?haze.y:haze.z;
+}
+float3 atmosphere(float3 c,float2 p,bool soft) {
+  for(int i=0;i<4;i++){
+    if(lights[i].w<=0.)continue;
+    float d=distance(p,lights[i].xy);
+    if(d<lights[i].w) c+=colours[i]*bloom*exp(-0.19*d)*(1.-smoothstep(0.,lights[i].w,d));
+  }
+  float h=fog(p);
+  if(soft){
+    float2 q=cell(p-0.5),f=fract(p-0.5);
+    h=mix(mix(fog(q),fog(q+float2(1,0)),f.x),mix(fog(q+float2(0,1)),fog(q+1.),f.x),f.y);
+  }
+  return mix(c,sky*(0.65+0.4*daylight),h);
+}
+float3 grade(float3 c) {
+  float peak=max(max(c.r,c.g),c.b), range=max(0.001,1.-shoulder);
+  return peak>shoulder ? c*(shoulder+range*(1.-exp(-(peak-shoulder)/range)))/peak : c;
+}
+`;
+export const lightingSource =
+  `
+uniform shader albedo, geometry, backing;
+` +
+  air +
+  `
+uniform float2 page;
+uniform float3 sun, sunlight, water;
+uniform float4 spec;
+uniform float2 shadow;
+uniform float blockSize, clock, smoothNormal, levels, ambient, occlusion, shafts, deferredAir;
+float heightAt(float2 p){return geometry.eval(cell(p)).r*255.;}
+float2 gradient(float2 p) {
+  if(smoothNormal<0.5)return float2(heightAt(p-float2(1,0))-heightAt(p+float2(1,0)),
+    heightAt(p-float2(0,1))-heightAt(p+float2(0,1)));
+  float2 q=cell(p-0.5), f=fract(p-0.5);
+  float a=heightAt(q), b=heightAt(q+float2(1,0));
+  float c=heightAt(q+float2(0,1)), d=heightAt(q+float2(1,1));
+  float top=mix(a,b,f.x), bottom=mix(c,d,f.x);
+  float left=mix(mix(heightAt(q-float2(1,0)),a,f.x),mix(heightAt(q+float2(-1,1)),c,f.x),f.y);
+  float right=mix(mix(b,heightAt(q+float2(2,0)),f.x),mix(d,heightAt(q+float2(2,1)),f.x),f.y);
+  float up=mix(mix(heightAt(q+float2(0,-1)),heightAt(q+float2(1,-1)),f.x),top,f.y);
+  float down=mix(bottom,mix(heightAt(q+float2(0,2)),heightAt(q+float2(1,2)),f.x),f.y);
+  return float2(left-right,up-down);
+}
+float solid(float2 p){return geometry.eval(cell(p)).g*255.;}
+float visibility(float2 p,float h,float3 delta){
+  float reach=max(length(delta.xy),0.001), v=1.;
+  for(int j=0;j<12;++j){
+    float d=0.85+float(j)*(0.9+float(j)*0.12);
+    if(d>=reach)break;
+    float gap=h+0.40+delta.z*d/reach-solid(p+delta.xy*d/reach);
+    v=min(v,smoothstep(-shadow.y*d,0.12+shadow.y*d,gap));
+    if(v<=0.) break;
+  }
+  return mix(1.-shadow.x,1.,v);
+}
+float shaftAt(float2 p,float h){
+  if(daylight<0.01||shafts<=0.||mod(code(p),3.)<0.5)return 0.;
+  float2 ray=sun.xy/max(length(sun.xy),0.001);
+  // Project the window mask onto the receiver. Integrating along the
+  // aperture would blur away a one-cell mullion.
+  float travel=14.2/max(0.15,sun.z);
+  float2 source=p+ray*travel;
+  if(any(lessThan(source,float2(0)))||any(greaterThanEqual(source,page)))return 0.;
+  float4 o=optics.eval(cell(source));
+  if(mod(floor(floor(o.r*255.+0.5)/54.),2.)<0.5)return 0.;
+  for(int j=1;j<=48;++j){
+    float d=float(j)*travel/49.;
+    float2 q=p+ray*d;
+    if(mod(code(q),3.)>1.5 && solid(q)>h+0.35+d*0.018)return 0.;
+  }
+  return (1.-o.g)*shafts*daylight;
+}
+void addLight(float3 n,float3 l,float s,float3 incident,inout float3 diff,inout float3 shine){
+  diff+=incident*(0.20+0.80*max(0.,dot(n,l)));
+  if(s>0.5){
+    float a=max(0.,dot(n,normalize(l+float3(0,0,1))));
+    shine+=incident*(s>1.5?spec.z*pow(a,spec.w):spec.x*pow(a,spec.y));
+  }
+}
+float3 materialAt(float2 p) {
+  float4 o=optics.eval(cell(p));
+  float kind=mod(floor(code(p)/9.),3.);
+  float3 c=albedo.eval(cell(p)).rgb;
+  return kind<0.5?c:mix(backing.eval(cell(p)).rgb,c,o.g);
+}
+float3 lit(float2 p){
+  float h=heightAt(p), c=code(p), s=mod(floor(c/3.),3.);
+  float3 n=normalize(float3(gradient(p),2.));
+  float a=max(0.,solid(p+float2(1.5,0))-h)+max(0.,solid(p-float2(1.5,0))-h)
+         +max(0.,solid(p+float2(0,1.5))-h)+max(0.,solid(p-float2(0,1.5))-h);
+  float ao=1.-occlusion*min(1.,a*0.18);
+  float3 diff=sky*ambient*ao, shine=float3(0.);
+  addLight(n,normalize(sun),s,sunlight*daylight*visibility(p,h,sun*30.),diff,shine);
+  for(int i=0;i<4;++i){
+    float4 l=lights[i]; if(l.w<=0.)continue;
+    float d=distance(p,l.xy);
+    if(d>=l.w)continue;
+    float3 delta=float3(l.xy-p,max(1.,l.z-h));
+    float falloff=1.-smoothstep(0.,l.w,d);
+    addLight(n,normalize(delta),s,colours[i]*1.2*falloff*falloff*visibility(p,h,delta),diff,shine);
+  }
+  float3 beam=sunlight*shaftAt(p,h)*ao,base=materialAt(p);
+  float gain=1.;
+  if(levels>=3.){
+    float v=max(0.0001,dot(diff+shine+beam,float3(0.2126,0.7152,0.0722)));
+    float band=floor(clamp((log2(v)+2.)/3.,0.,1.)*(levels-1.)+0.5)/(levels-1.);
+    gain=exp2(-2.+3.*band)/v;
+  }
+  float3 result=(base*diff+(s>1.5?base*0.75+0.25:float3(1))*shine+beam)*gain+(c>=108.?base*0.68:float3(0));
+  if(mod(floor(c/27.),4.)==3.)result=mix(result,sky*(0.65+0.4*daylight),haze.x*(1.-optics.eval(cell(p)).g));
+  return result;
+}
+half4 main(float2 pixel){
+  float2 p=pixel/blockSize;
+  float4 mat=albedo.eval(cell(p));
+  if(mat.a<0.5)return half4(0);
+  float3 c=lit(p);
+  if(mod(floor(code(p)/27.),4.)==1.){
+    float rows=floor(optics.eval(cell(p)).b*255.+0.5);
+    float depth=rows+fract(p.y);
+    // A saturated byte points 255 rows towards the next part of the same column.
+    for(int j=0;j<64;++j){
+      if(rows<255.)break;
+      rows=floor(optics.eval(cell(float2(p.x,p.y-depth))).b*255.+0.5);
+      depth+=rows;
+    }
+    float2 mirror=float2(p.x+water.z*sin(depth*1.65+clock*3.+p.x*0.15)*(1.+0.13*depth),p.y-2.*depth-0.15);
+    if(smoothNormal<0.5)mirror=cell(mirror);
+    if(mirror.y>=0. && albedo.eval(cell(mirror)).a>0.5)c=mix(c,atmosphere(lit(mirror),mirror,false),water.x*exp(-water.y*depth));
+  }
+  if(deferredAir>0.5)return half4(c/(1.+c),1);
+  float weight=geometry.eval(cell(p)).b;
+  float3 colour=grade(atmosphere(c,p,false));
+  return half4(weight>=1.?colour:mix(materialAt(p),colour,weight),1.);
+}`;
+export const displaySource =
+  `
+uniform shader cells, albedo, geometry, backing;
+` +
+  air +
+  `
+uniform float blockSize, softAir;
+half4 main(float2 pixel){
+  float2 p=pixel/blockSize, q=cell(p);
+  half4 sampleColor=cells.eval(q);
+  if(softAir<0.5||sampleColor.a<0.5)return sampleColor;
+  float3 c=sampleColor.rgb/max(float3(1./255.),1.-sampleColor.rgb);
+  float3 base=albedo.eval(q).rgb;
+  if(mod(floor(code(q)/9.),3.)>0.5)base=mix(backing.eval(q).rgb,base,optics.eval(q).g);
+  return half4(mix(base,grade(atmosphere(c,p,true)),geometry.eval(q).b),1.);
+}`;
+
+

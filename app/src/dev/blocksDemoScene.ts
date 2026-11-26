@@ -97,11 +97,43 @@ export function demoScene(s: DemoState): CanvasPiece[] {
     p('pool', art1(ellipse(30, 8, 'water:brook')), 72, 86),
   );
   if (s.sticker) out.push(p('sticker', hung(art1(rect(2, 6, 'paint:rose'))), 48, 39));
-  return out;
+  return out.map(piece => {
+    if (['sky', 'cloud', 'hills'].includes(piece.id)) return { ...piece, depth: 'far' };
+    if (['leg-a', 'leg-b', 'desk', 'fern', 'pot'].includes(piece.id)) return { ...piece, depth: 'near' };
+    return piece;
+  });
 }
 
+/** Acceptance fixtures use the same materials, canvas and light as the dusk room. */
+export function materialStudy(s: DemoState, hillsFar: boolean) {
+  const pieces=demoScene(s).map(piece=>piece.id==='hills'?{...piece,depth:hillsFar?'far' as const:'mid' as const}:piece);
+  pieces.push(p('curtain',hung(art1(sheet(14,20,(x)=>'cloth:rose:'+((x%6)<3?'1':'3')))),2,29),
+    p('brass-study',art1(rect(8,6,'metal:brass')),57,44),
+    p('wool-study',art1(rect(8,6,'wool:pine')),66,44),
+    p('candle',art1(rect(2,3,'glow:candle')),64,41),
+    // Expose the same hillside art directly beside the pane for a plane comparison.
+    {...pieces.find(part=>part.id==='hills')!,id:'hill-study',x:76,y:2});
+  return pieces;
+}
+
+export const todayStudy = [
+  p('page',art1(tile(W,H,'planks:oak')),0,0),
+  p('title',art1(rect(94,18,'dotted:vanilla')),6,5),
+  p('focus',art1(rect(94,15,'plaster:custard')),6,27),
+  ...['Walk outside','Water the fern','Read a chapter'].flatMap((_,i)=>[
+    p('task-'+i,art1(rect(94,12,'torn:ivory')),6,47+15*i),
+    p('check-'+i,art1(sheet(7,7,(x,y)=>x===0||y===0||x===6||y===6||(i===1&&(x===y||x===6-y))?'paint:ink':null)),13,49+15*i)]),
+];
+export const todayTexts:TextFrame[]=[
+  {node:'title',text:'Today',x:12,y:8,w:82,h:12,colour:'ink',weight:'bold'},
+  {node:'focus',text:'Right now · 2 tasks left',x:10,y:29,w:86,h:11,colour:'ink',size:13},
+  ...['Walk outside','Water the fern · Done','Read a chapter'].map((text,i)=>({
+    node:'task-'+i,text,x:23,y:48+15*i,w:70,h:10,colour:'ink',size:14
+  })),
+];
+
 export const TEXTS: TextFrame[] = [
-  { node: 'note', text: '草莓 · Berry', x: 10, y: 35, w: 26, h: 12, colour: 'ink', size: 12 },
+  { node: 'note', lit: 1, text: '草莓 · Berry', x: 10, y: 35, w: 26, h: 12, colour: 'ink', size: 12 },
   // pale words on pale paper: hard to read until revealed
-  { node: 'torn', text: '128', x: 41, y: 39, w: 16, h: 6, colour: 'paper', size: 11 },
+  { node: 'torn', lit: 1, text: '128', x: 41, y: 39, w: 16, h: 6, colour: 'paper', size: 11 },
 ];

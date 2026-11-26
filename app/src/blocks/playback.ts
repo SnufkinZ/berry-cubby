@@ -9,7 +9,7 @@ import { resolveRef } from './catalog.ts';
 import { activeProps } from './registry.ts';
 import { resolveArt, selectSheets, type Raster, type Variant } from './stageA.ts';
 import { composite, CONTACT_REACH, type Placed, type Scene } from './stageB.ts';
-import type { Art, Sheet, StylePack } from './types.ts';
+import type { Art, DepthPlane, Sheet, StylePack } from './types.ts';
 
 /** A piece of art placed on the page: one node's art at a cell, in blocks. */
 export interface Piece {
@@ -21,6 +21,7 @@ export interface Piece {
   y: number;
   /** The node's size in blocks, when the art is fitted to it (skins). */
   size?: { w: number; h: number };
+  depth?: DepthPlane;
   variant?: Omit<Variant, 'frame' | 'phase'>;
 }
 
@@ -114,7 +115,7 @@ export function schedule(r: Rates, still = false, loop = LOOP_MS): Tick[] {
  * Composites the page at one tick. Stage A results are cached per piece and
  * reused across ticks when the piece neither cycles nor has frames.
  */
-export function makeSceneBuilder(pack: StylePack) {
+export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
   const cache = new Map<string, Raster>();
   const cycles = new Map<string, boolean>();
   const doesCycle = (p: Piece) => {
@@ -132,7 +133,7 @@ export function makeSceneBuilder(pack: StylePack) {
     const key = `${p.hash}|${p.size?.w ?? ''}x${p.size?.h ?? ''}|${[...(v.states ?? [])].sort().join(',')}|${v.value ?? ''}|${frame}|${phase}`;
     let r = cache.get(key);
     if (!r) {
-      r = resolveArt(p.art, pack, { ...v, frame, phase }, p.size);
+      r = resolveArt(p.art, pack, { ...v, frame, phase }, p.size, materialOnly);
       cache.set(key, r);
     }
     return r;

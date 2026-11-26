@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.4.1
+> **Version:** 0.4.2
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -21,10 +21,10 @@ The block core is implemented as pure logic in `app/src/blocks/`, and the
 Skia block canvas (ADR-0005) in `app/src/render/blocks/` draws it, with
 playback, effects, transitions, text frames, hit testing and reveal, shade
 stops, and the quiet patterns, lips, contact shadows and emitter lift of
-0.3.0. Not yet implemented: the protocol extension (§4.9), functional
-blocks, the starter layout, depth planes (§4.5, read only by the shader
-layer) and the shader layer (§5.9), whose contract comes from the shader
-spike in `app/src/dev/shaderSpike/`.
+0.3.0, and the shader layer (§5.9) with depth planes and the Warm Cabin
+shader pack. Not yet implemented: the protocol extension (§4.9),
+functional blocks, layout on the block grid (§5.2), default skins and the
+starter layout.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -1380,9 +1380,9 @@ measured.
 | Data steps per literal art | 12 | Not a performance limit |
 | Art frame rates | 4, 6, 8 or 12 fps | 8 fps measured; 12 fps not yet measured |
 | Recompositing after a move | Only tiles the moved piece can reach | Desktop: median 0.6 ms for the 106×96 demo; not yet measured on a device |
-| Shader layer | All passes on, every frame | 106×96 page, 2026-11-25: about 60 fps on desktop Chrome and the standard emulator; 30–42 on the low-spec emulator (software GPU), 45–46 with shadows off. Continuous and block sampling measured alike. Drag to pixel 13 / 52 / 113 ms |
+| Shader layer | All passes on, every frame | Production canvas, 106×96 dusk room, 2026-11-25: desktop Chrome 60 fps in both modes; standard emulator 40.8 continuous, 35.5 block (the spike measured 37.9 in the same session); low-spec emulator 53.0 continuous, 60.0 block. Drag to changed pixel, median of five: 7 / 26 / 46 ms; the light follows the finger on the UI thread while JS is busy. Not yet measured on a physical phone |
 | Lights computed per page | 4 | The spike's limit; more lights not yet measured |
-| Shader buffer rebuild | Only tiles a change can reach | Rebuilding all four buffers on each lamp move took 17 ms standard, 25 ms low-spec; tiles are required |
+| Shader buffer rebuild | Only tiles a change can reach | Production: a lamp move rebuilds 2–3 tiles in 2–4.5 ms, a plant move 4 tiles in 0.5–8 ms (Chrome to emulators); the spike's whole-page rebuild took 17–25 ms |
 
 ### 7.4 Failure handling
 
