@@ -1,7 +1,7 @@
 # On-Device Data Layer (Records, Room State and the `db` Socket)
 
 > **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup.
-> **Version:** 0.1.2
+> **Version:** 0.1.3
 > **Status:** Partially built
 > **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
 > **Location:** `docs/design_data_layer.md`
@@ -241,7 +241,11 @@ turn's effects budget (engine §5.5).
   (one turn's writes).
 - Tables: `records` (one row per record: id, type, owner, times, fields as
   JSON, `deletedAt`), `room_state` (per room), `change_log` (append-only),
+  the room history's tables (`objects`, `versions`, `rooms`, `pins`,
+  `layouts`, `owners`; [design_patch_log.md](design_patch_log.md) §4.3),
   and the migration version (`PRAGMA user_version`).
+- The room history shares this connection. `read` and `write` run an action
+  on it, `write` inside one transaction; there is no second database.
 - Removing a record sets `deletedAt`; removed records are invisible to
   queries and `useRecord`. Nothing is physically deleted in this version.
 - On the web, `expo-sqlite`'s WebAssembly build is used. It requires the
@@ -329,7 +333,7 @@ Each committed write appends: sequence number, time, actor (`user` in this
 version), room id and package hash, operation, type, record id, and the
 fields it set (all fields for an insert, only the changed fields' new values
 for an update, `null` for a field actually cleared, none for a remove). The log is not a source of truth: the
-`records` table is. It feeds the decorating diary's data entries and lets
+`records` table is. It feeds the room history's data entries later and lets
 her see what changed; undo, backup and sync will extend it (ADR-0003). It is
 bounded by size (§5.6): when over its cap, the oldest entries are removed in
 the same transaction.
@@ -347,6 +351,7 @@ The guest, host and store share the limits in `protocol/persistence.ts`.
 | Consecutive refreshes caused by a room changing its queries | 8 | Report `data_limit` once and pause the chain until user input or a write to a subscribed type |
 | Change log | 4 MiB | Oldest entries removed (§5.5) |
 | `text` field length | 10,000 characters | Write throws in the sandbox |
+| Room history patches and saved layouts | design_patch_log §5.8 (`historyLimits`) | `history_limit` |
 
 Results delivered to a room also count against its memory cap.
 
@@ -355,7 +360,10 @@ Results delivered to a room also count against its memory cap.
 - The store's own tables and the built-in types' fields change only through
   numbered, forward-only migrations that add, never remove or narrow.
   A migration runs in one transaction at open; failure reports
-  `data_unavailable` and leaves the file untouched.
+  `data_unavailable` and leaves the file untouched. Migration 1 creates the
+  records, room state and change log; 2 adds the room state revision; 3
+  adds the room history's tables. A version-3 file without `owners` gets it
+  at open, filled from `versions`.
 - The database lives in the app's default data directory, which both
   platforms include in their app-data backup. The first version relies on
   that (ADR-0003). Android's cloud backup quota is 25 MB per app; above it,

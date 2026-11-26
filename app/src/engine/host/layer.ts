@@ -12,6 +12,10 @@ type Snapshot = Extract<LogicMessage, { type: 'snapshot' }>;
 type Schedule = (job: () => Promise<void>) => void;
 type Work = { msg: RenderMessage | { type: 'data' }; scheduled: boolean };
 type State = 'opening' | 'recovering' | 'active' | 'suspended' | 'closed';
+export interface RoomPackageSource {
+  resolve(blueprint: RoomPackage): RoomPackage;
+  subscribe(room: string, changed: () => void): () => void;
+}
 class Fault extends Error {
   constructor(readonly reason: string, detail: string) { super(detail); }
 }
@@ -39,9 +43,16 @@ class Connection implements LogicConnection {
   private refreshQueued = false;
   private queryTurns = 0;
   private limitReported = false;
+  private replacementPending = false;
+  private reloading = false;
+  private readonly blueprint?: RoomPackage;
+  private readonly unsubscribeHead?: () => void;
 
   constructor(private pkg: RoomPackage | undefined, private props: Record<string, Json>,
-    private core: EngineCore, private schedule: Schedule, private forget: () => void, private store?: DataStore) {
+    private core: EngineCore, private schedule: Schedule, private forget: () => void, private store?: DataStore,
+    private source?: RoomPackageSource) {
+    this.blueprint = pkg;
+    if (source && pkg) this.unsubscribeHead = source.subscribe(pkg.id, () => this.headChanged());
     if (store && pkg) store.listeners.add(this.refresh);
     if (!pkg) queueMicrotask(() => {
       if (this.state === 'closed') return;
@@ -49,6 +60,20 @@ class Connection implements LogicConnection {
       this.suspend('No room package');
     });
     else this.queueOpen(false);
+  }
+
+  /** Finish the in-flight turn, then rebuild before any still-queued user work. */
+  private headChanged() {
+    this.reloading = true;
+    if (this.replacementPending || this.state === 'suspended') return;
+    this.replacementPending = true;
+    this.schedule(async () => {
+      this.replacementPending = false;
+      if (this.state === 'closed' || this.state === 'suspended') return;
+      this.invalidate();
+      this.state = 'recovering';
+      this.queueOpen(false);
+    });
   }
 
   subscribe(fn: (m: LogicMessage) => void) {
@@ -89,6 +114,7 @@ class Connection implements LogicConnection {
     this.problem('room_suspended', detail);
   }
   close() {
+    this.unsubscribeHead?.();
     this.store?.listeners.delete(this.refresh);
     this.state = 'closed';
     this.invalidate();
@@ -143,7 +169,7 @@ class Connection implements LogicConnection {
     const { msg } = work;
     this.schedule(async () => {
       work.scheduled = false;
-      if (!this.pending.has(work) || this.state !== 'active') return;
+      if (!this.pending.has(work) || this.state !== 'active' || this.replacementPending) return;
       const generation = this.generation;
       try {
         const user = msg.type === 'event' || msg.type === 'input';
@@ -251,11 +277,18 @@ class Connection implements LogicConnection {
   /** A candidate keeps its generation until publication, even when it yields the engine to a neighbor. */
   private stage(generation: number, turn: string, step: () => Promise<void>) {
     this.schedule(async () => {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || this.replacementPending) return;
       try { await step(); }
       catch (error) {
-        if (generation !== this.generation) return;
-        this.reportFault(error, turn);
+        if (generation !== this.generation || this.replacementPending) return;
+        if (error instanceof StaleRoomState) {
+          this.readDisk = false;
+          this.invalidate();
+          this.state = 'recovering';
+          this.queueOpen(true);
+          return;
+        }
+        this.reportFault(error, this.reloading ? 'head reload: ' + turn : turn);
         if (generation === this.generation) this.suspend('Room could not open its committed pages');
       }
     });
@@ -274,9 +307,11 @@ class Connection implements LogicConnection {
             catch (e) { throw new DataError('data_unavailable', e instanceof Error ? e.message : 'Could not open storage'); }
             if (generation !== this.generation) return;
           }
-          if (!this.readDisk) {
+          if (this.source) this.pkg = this.source.resolve(this.blueprint!);
+          if (!this.readDisk || this.reloading) {
             const saved = this.store.load(this.pkg!.id);
-            this.checkpoint = saved ? { ...saved.checkpoint, acks: {} } : undefined;
+            const acks = this.checkpoint?.acks ?? {};
+            this.checkpoint = saved ? { ...saved.checkpoint, acks } : undefined;
             this.revision = saved?.revision ?? 0;
             this.upgrade = !!saved && saved.hash !== this.pkg!.hash;
             this.readDisk = true;
@@ -308,7 +343,7 @@ class Connection implements LogicConnection {
       const msg: RenderMessage = resync ? { type: 'resync' } : { type: 'pages', open: pages };
       const result = await this.turn(this.runtime!, { kind: 'message', msg, reconstructing: true,
         data: this.subscriptions?.read(), idBase: this.store?.idBase(), now: new Date().toISOString(), budgetMs: limits.messageMs });
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || this.replacementPending) return;
       if (result.navigate.length || result.writes?.length) throw new Error('Unexpected effects during page replay');
       this.subscriptions?.validate(result.subscriptions);
       this.subscriptions?.adopt(result.subscriptions);
@@ -349,6 +384,7 @@ class Connection implements LogicConnection {
     this.checkpoint = result.checkpoint;
     this.openingScheduled = false;
     this.state = 'active';
+    this.reloading = false;
     this.restarting = false;
     if (retry) this.failures = [];
     this.pending.forEach(work => this.scheduleWork(work));
@@ -358,7 +394,7 @@ class Connection implements LogicConnection {
 }
 
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
-  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore): LogicLayer {
+  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource): LogicLayer {
   const open = new Set<Connection>();
   let tail = Promise.resolve();
   const schedule: Schedule = job => { tail = tail.then(job, job); };
@@ -370,7 +406,7 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
       const c = new Connection(pkg, props, core, schedule, () => {
         open.delete(c);
         if (!open.size) { unsubscribe?.(); unsubscribe = undefined; }
-      }, store);
+      }, store, source);
       open.add(c);
       return c;
     },

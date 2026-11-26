@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.4
+> **Version:** 0.1.5
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -114,9 +114,15 @@ interface RoomPackage {
   pages: { name: string; tree: TreeNode }[]   // navigation §4.4; a room without <page> has one page, "main"
   script: string        // the body of setup(api, props): plain JavaScript, no import, no export
   data?: DataManifest   // read and write grants for built-in record types
+  arts?: Record<string, string>  // art name -> content hash (block world §4.9)
   hash: string          // SHA-256 of the canonical JSON of the fields above
 }
 ```
+
+- Canonical JSON sorts object keys and keeps array order
+  (`protocol/canonical.ts`). The room compiler and the device compute the
+  hash the same way. The art table is part of the hash, so a package that
+  only redraws an art piece under the same name has a new hash.
 
 - `TreeNode` and the expression subset are renderer §4.1. Templates are
   compiled and checked before they reach the phone; the app contains no
@@ -134,7 +140,10 @@ interface RoomSource {
 ```
 
 The host combines two sources, in order:
-1. **Bundled:** packages compiled into the app. Always available.
+1. **Bundled:** packages compiled into the app. Always available. When the
+   host is given a package source (`RoomPackageSource`), a bundled package is
+   only the room's blueprint: each open resolves it to the room's current
+   head in the room history (design_patch_log §5.6).
 2. **External:** packages from her (delivered after the checker passes them).
    Consulted only when the ADR-0001 switch for the current platform is on.
    Off by default on every platform; development builds may turn it on.
@@ -295,8 +304,9 @@ instance and are released when the field is retired.
 it. Only results for the live connection and current generation may commit.
 Keep the last committed checkpoint throughout these steps:
 
-1. Create a candidate runtime and load the same package and props using
-   the checkpoint. Stage all candidate results privately.
+1. Create a candidate runtime and load the package and props using the
+   checkpoint. The package is the same one, or the room's new head when the
+   recovery is a head reload (below). Stage all candidate results privately.
 2. Replay the latest full page list. Validate the resulting snapshot against
    the requested instance roots, node store rules and byte budgets. If the
    shell changes the list meanwhile, reconcile the newest list before
@@ -309,6 +319,17 @@ A failure in creation, load, page replay or snapshot validation discards
 the candidate and suspends the room immediately. The prior checkpoint
 remains available. The host also suspends on the provisional rolling
 failure threshold or queue limit (§5.5).
+
+**Head reload.** When the room history commits a new head for an open room,
+the host runs atomic recovery with the new package at the next turn
+boundary. The turn in flight finishes first, and queued turns wait for the
+candidate. Heads committed meanwhile coalesce into one reload of the
+latest. The candidate is an upgrade load (data layer §5.3), keeps the
+connection's input acknowledgements and still-queued edits, and replays the
+page list. If another connection's upgrade wins the checkpoint revision
+race, the candidate reads the disk again and rebuilds. A failure suspends
+the room with a `problem` naming the head reload, and Retry resolves the
+newest head.
 
 **Suspension and Retry.** The platform placeholder owns Retry, available
 even for an already-open dock room. Suspension preserves the checkpoint

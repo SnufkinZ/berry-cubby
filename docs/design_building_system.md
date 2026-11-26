@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.12.0
+> **Version:** 0.13.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
@@ -43,7 +43,7 @@ art and how blocks are drawn live in
 | **The platform provides the floors** | Data ownership and permissions, transactions and deduplication, important reminders, formatting values for the user's language and region: the platform implements these; her code only combines them. The platform builds only what her sandbox cannot do (PRINCIPLES.md §2.2); domain logic, including arithmetic on amounts, is hers. |
 | **The system decides on whose behalf** | That she wrote the code doesn't mean every operation is on her behalf. An operation triggered by the user tapping a button is on the user's behalf; one she initiates is on hers. The host system decides this; a script cannot claim it. |
 | **Data is never destroyed** | Data structures can evolve, but old data is never deleted or corrupted. |
-| **Versions are traceable; undo has boundaries** | Every change has a version record, forming a "decorating diary". Layout and code can be undone, but undoing a layout never deletes data the user entered (§11). |
+| **Versions are traceable; undo has boundaries** | Every change is a version in the room's history ([design_patch_log.md](design_patch_log.md)). Layout and code can be undone, but undoing a layout never deletes data the user entered (§11). |
 | **System controls mean what they say** | Controls the user explicitly operates, such as pin and lock, she must respect. Her personality shows in how she responds, not in ignoring them (§14). |
 | **As close to Vue as possible** | She naturally writes Vue-style code. Every difference from Vue needs extra explanation and invites mistakes, so copy Vue wherever possible. |
 
@@ -159,7 +159,7 @@ A scrolling header row and a floating back button provide page chrome. The [navi
 
 Dock changes affect muscle memory, so:
 - Change frequency is limited and adjusted to what she knows about you (the same principle as service-space change frequency).
-- Every change shows a system notice and is recorded in the decorating diary.
+- Every change shows a system notice and is recorded in the room history.
 - Entries you pinned follow the pin rules (see §14).
 
 #### Level 2: inside a room (sub-pages)
@@ -279,7 +279,7 @@ The checker parses the template into a JSON component tree as the stored origina
 }
 ```
 
-- Every node has a stable `id`; user drags, her patches and the decorating diary all locate nodes by it.
+- Every node has a stable `id`; user drags, her patches and the room history all locate nodes by it.
 - When she wants to change a room, the system **converts the component tree back into template text** for her to read. Because the template language is restricted, this round trip loses no information (formatting is normalized).
 
 ---
@@ -582,7 +582,7 @@ She wrote the code of every room, but **on whose behalf** an operation runs depe
 | You tap "Got it", and the program updates this card's level and date | **You** | Runs directly within the scope you authorized |
 | You tap "Add expense", and the program adds an expense | **You** | Same |
 | She adjusts the review plan of the whole deck on her own | **Her** | Under her permissions: her own data she may change directly; your data needs a proposal first |
-| Processing triggered by recurring tasks or durable events | **The room** | Runs within the room's permission manifest and is recorded in the decorating diary |
+| Processing triggered by recurring tasks or durable events | **The room** | Runs within the room's permission manifest and is recorded in the room history |
 | She releases a new code version that needs to read or write more data | — | Must be re-authorized |
 
 ### Permission manifest
@@ -624,9 +624,9 @@ Every schema change has a version number and can be rolled back. This correspond
 | **Structural patch** | Operates on the component tree directly: add, delete, move, resize, change props; add, replace or remove art; set a skin; bind a value | The user in arrange mode; her small adjustments | Moving things, redrawing art, adding a sticky note |
 | **Source patch** | She rewrites part of the template or some functions in the script; the checker re-parses | Her larger changes | New features, logic changes, new rooms |
 
-Structural patches never contain script code, so they work with her scripts switched off. For bundled rooms they are stored on the device as a per-room overlay and applied before the room's first snapshot (design_block_world §4.10).
+Structural patches never contain script code, so they work with her scripts switched off. A room is the user's document from the moment it exists: an official room is copied from its blueprint, and app updates never change it. Each structural patch is applied to the room's current version (design_block_world §4.10) and committed as a new version of the room's history, which keeps every version for undo, redo, restore and saved layouts ([design_patch_log.md](design_patch_log.md)).
 
-Both kinds go through the checker. When a source patch takes effect, the system compares the old and new component trees and derives "what moved, what was added, what was deleted", used for animation and the decorating diary.
+Both kinds go through the checker. When a source patch takes effect, the system compares the old and new component trees and derives "what moved, what was added, what was deleted", used for animation and the room history. Adding or removing other items never counts as moving an item (design_patch_log §4.5.1).
 
 ### Data-schema patches
 
@@ -634,7 +634,7 @@ Defining data types, adding fields, renaming, hiding fields and so on are a sepa
 
 ### Every change carries
 
-- **Reason:** why she made it (written into the decorating diary and used for system notices).
+- **Reason:** why she made it (written into the room history and used for system notices).
 - **Scale:** small or major, which decides whether user consent is needed (§14).
 - **Base version:** which version of the room the change was made against.
 - **Importance:** her judgment of the change, which decides how much checking it gets (§12).
@@ -643,8 +643,9 @@ Defining data types, adding fields, renaming, hiding fields and so on are a sepa
 
 She starts redecorating from version 7; meanwhile you drag a component and the room becomes version 8. Her change can't simply overwrite:
 
-- If her change and yours **don't touch the same component**, the system merges them automatically and checks again.
-- If they **touch the same component**, or the merge fails checks, it goes back to her to redo against version 8.
+- The history never merges: a change made against an older version is refused as stale (design_patch_log §5.3).
+- If nothing her change touches was changed since version 7, her pipeline applies it to version 8, checks it again and submits it as a new change.
+- If anything it touches was changed, it goes back to her to redo against version 8, even when it would pass every check.
 - Your change wins. Components you pinned can't be touched by her changes at all (§14).
 
 ### All or nothing
@@ -655,7 +656,7 @@ The component tree, script, data schema and permission manifest involved in one 
 
 | What is undone | What happens | What doesn't happen |
 |---|---|---|
-| **Layout and art** (moved things, redrawn art) | Restored to how it was | No data is affected |
+| **Layout and art** (moved things, redrawn art) | Restored to how it was, by undo, redo, restoring an earlier version or a saved layout (design_patch_log §5.4, §5.5) | No data is affected |
 | **Code** (roll back to an older template and script) | The room gets the older version's functionality | The old database is not restored; data the user entered meanwhile is kept |
 | **Data schema** (new fields, etc.) | Rolled back non-destructively, e.g. by hiding the new field | Data already entered is not deleted |
 | **One business operation** (e.g. a wrongly logged expense) | The room provides a compensating operation (delete this one, correct this one) | Not "turning back time" but a new, recorded change |
@@ -846,9 +847,10 @@ In arrange mode, a long press on uncovered text still reveals it. A long press o
 | Pin | "Don't move this." A hard rule she must obey (see below). Not in her room |
 | Prefer not to move | A soft preference she takes into account but may override by her own judgment (see below). Not in her room |
 | Hide | Temporarily stop showing a component |
-| Undo | Undo the most recent change (hers or the user's) |
+| Undo, redo | Undo the most recent change (hers or the user's); redo it until the next change |
+| Restore, save layout | Return to any earlier version or a saved layout; the restore itself can be undone |
 
-All of these become structural patches and go through the checker as well.
+Drags, resizes and hiding become structural patches and go through the checker as well. Undo, redo and restore return to states that existed and are not checked. Selecting an item shows who placed it and who last changed it, and when (design_patch_log §4.6).
 
 **Apps she builds have their layout locked by default**, serious and stable like a proper app; adjusting them requires entering arrange mode. **Her room can be arranged too, but it stays hers.** The user may drag, resize and hide things there; the user cannot pin or mark *prefer not to move*, because nothing in her room binds her. She notices the user's changes and answers them in character: she may keep them, comment, or move things back (her own patch, which the user sees and can undo like any other).
 
@@ -883,7 +885,7 @@ Dock entries can likewise be pinned or set to "prefer not to move".
 
 | Scale | Examples | Rule |
 |---|---|---|
-| **Small** | Add a sticky note, badge or sticker; adjust a service-space layout; change anything in her own room | She decides herself; viewable afterwards in the decorating diary |
+| **Small** | Add a sticky note, badge or sticker; adjust a service-space layout; change anything in her own room | She decides herself; the user sees a notice and can undo it |
 | **Major** | Build a new room (app); change a data schema; demolish a room; change user data | Proposed first; takes effect only after you agree |
 
 As the relationship deepens and she knows you better, the "small" range can grow.
@@ -953,6 +955,8 @@ An LLM can't see the screen. She understands a room through the following, all g
 **4. Data summary:** an overview of the data relevant to the room, e.g. "3 tasks today, 1 done; 9 pomodoros this week".
 
 **5. Block view:** for any art piece or region, the exact blocks as text: which block lies on top in each cell, what covers what, and each block type's properties. Her world has one resolution, so this view is exact; nothing she placed is hidden from her.
+
+**6. Room history:** the room's recent changes and, per item, who placed it and who last changed it (design_patch_log §4.6). A user's undo of something she made is marked, so she can notice and answer it.
 
 **Long term:** at important moments such as a "major renovation", occasionally show her a screenshot, as a premium feature for subscribers.
 

@@ -7,6 +7,7 @@
  */
 import { parse as parseScript } from '@babel/parser';
 import { createHash } from 'node:crypto';
+import { canonical } from '../protocol/canonical.ts';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import type { Cell, Json } from '../protocol/index.ts';
@@ -341,8 +342,8 @@ export function emitModule(c: CompiledSource, sourcePath: string, typesPath = '.
   const sockets = ['db', 'useQuery', 'useRecord'].filter(name => new RegExp('\\b' + name + '\\b').test(c.setupBody) && !c.bindings.includes(name));
   const script = [`const { ${[...SCRIPT_APIS, ...sockets, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
     `return { ${c.bindings.join(', ')} };`].join('\n');
-  const content = { format: 1, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }) };
-  const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex');
+  const content = { format: 1, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }), arts: {} };
+  const hash = createHash('sha256').update(canonical(content)).digest('hex');
   return [
     `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,
     `import type { RoomPackage } from '${typesPath}';`,

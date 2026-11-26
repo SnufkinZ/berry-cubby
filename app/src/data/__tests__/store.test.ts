@@ -125,7 +125,7 @@ it('adds the checkpoint revision to a v1 database and rolls back a failed migrat
         expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:1});
       } else {
         expect(f.store.load(pkg.id)).toMatchObject({hash:pkg.hash,revision:1,checkpoint:{state:cp.state,dates:cp.dates,random:cp.random}});
-        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:2});
+        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:3});
       }
     } finally { f.close(); }
   }

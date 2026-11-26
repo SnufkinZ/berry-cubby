@@ -21,6 +21,7 @@ import {
   type LanguagePreference,
 } from '../i18n';
 import { RoomsDemo } from './RoomsDemo';
+import { HistoryPanel } from './HistoryPanel';
 
 const FONT_SCALES = [1, 1.5, 2] as const;
 
@@ -191,7 +192,7 @@ export function Gallery() {
   const theme = useTheme();
   const direction = useDirection();
   const [fontScale, setFontScale] = useState(1);
-  const [tab, setTab] = useState<'components' | 'rooms'>('components');
+  const [tab, setTab] = useState<'components' | 'rooms' | 'history'>('components');
   return (
     <DesignProvider devFontScale={fontScale}>
       <ScrollView
@@ -203,7 +204,6 @@ export function Gallery() {
           <Text role="title">{t('gallery.title')}</Text>
           <Text color="muted">{t('gallery.subtitle')}</Text>
         </View>
-        <Controls fontScale={fontScale} setFontScale={setFontScale} />
         <Row>
           <Button size="small" tone={tab === 'components' ? 'primary' : 'ghost'} onPress={() => setTab('components')}>
             {t('gallery.tab_components')}
@@ -211,8 +211,10 @@ export function Gallery() {
           <Button size="small" tone={tab === 'rooms' ? 'primary' : 'ghost'} onPress={() => setTab('rooms')}>
             {t('gallery.tab_rooms')}
           </Button>
+          <Button size="small" tone={tab === 'history' ? 'primary' : 'ghost'} onPress={() => setTab('history')}>{t('history.title')}</Button>
         </Row>
-        {tab === 'components' ? <Samples /> : <RoomsDemo />}
+        {tab !== 'history' && <Controls fontScale={fontScale} setFontScale={setFontScale} />}
+        {tab === 'history' ? <HistoryPanel /> : tab === 'components' ? <Samples /> : <RoomsDemo />}
       </ScrollView>
     </DesignProvider>
   );

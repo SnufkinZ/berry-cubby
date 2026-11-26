@@ -3,7 +3,6 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BlocksDemoLoader } from '../dev/BlocksDemoLoader';
-import { Gallery } from '../dev/Gallery';
 import { ShaderSpikeLoader } from '../dev/shaderSpike/Loader';
 import { BackButton, HEADER_ROW } from '../shell/chrome';
 
@@ -12,6 +11,8 @@ export default function Dev() {
   const safe = useSafeAreaInsets();
   const [tab, setTab] = useState<'gallery' | 'blocks' | 'shader'>('gallery');
   if (!__DEV__) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- strip the gallery from production bundles
+  const { Gallery } = require('../dev/Gallery') as typeof import('../dev/Gallery');
   return (
     <View style={{ flex: 1, paddingTop: safe.top + HEADER_ROW }}>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, paddingBottom: 8 }}>
