@@ -1,16 +1,27 @@
-import { View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BlocksDemoLoader } from '../dev/BlocksDemoLoader';
 import { Gallery } from '../dev/Gallery';
+import { ShaderSpikeLoader } from '../dev/shaderSpike/Loader';
 import { BackButton, HEADER_ROW } from '../shell/chrome';
 
-/** The component gallery and sample rooms, development builds only (docs/ui/design_navigation.md §3). */
+/** The component gallery, sample rooms and the block canvas demo, development builds only (docs/ui/design_navigation.md §3). */
 export default function Dev() {
   const safe = useSafeAreaInsets();
+  const [tab, setTab] = useState<'gallery' | 'blocks' | 'shader'>('gallery');
   if (!__DEV__) return null;
   return (
     <View style={{ flex: 1, paddingTop: safe.top + HEADER_ROW }}>
-      <Gallery />
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, paddingBottom: 8 }}>
+        {(['gallery', 'blocks', 'shader'] as const).map(t => (
+          <Pressable key={t} onPress={() => setTab(t)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: tab === t ? '#FFE09A' : 'transparent' }}>
+            <Text>{t === 'gallery' ? 'Gallery' : t === 'blocks' ? 'Blocks' : 'Shader'}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {tab === 'gallery' ? <Gallery /> : tab === 'blocks' ? <BlocksDemoLoader /> : <ShaderSpikeLoader />}
       <BackButton />
     </View>
   );
