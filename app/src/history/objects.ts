@@ -10,6 +10,7 @@ export { canonical } from '../protocol/canonical';
 export const hashObject = (value: unknown) => sha256(canonical(value));
 
 interface Manifest {
+  blocks?: true;
   format: 1;
   pages: { name: string; tree: string }[];
   arts: Record<string, string>;
@@ -25,6 +26,7 @@ export function saveDocument(db: SqlConnection, doc: RoomDocument): string {
   }
   const manifest: Manifest = {
     format: 1,
+    ...(doc.blocks && { blocks: doc.blocks }),
     pages: doc.pages.map((p) => ({ name: p.name, tree: put(p.tree) })),
     arts: Object.fromEntries(Object.entries(doc.arts).map(([name, art]) => [name, put(art)])),
     script: put(doc.script),
@@ -35,36 +37,39 @@ export function saveDocument(db: SqlConnection, doc: RoomDocument): string {
 type ReadObject = <T>(hash: string) => T;
 type Adapter = (manifest: Manifest, read: ReadObject) => RoomDocument;
 export const formatOne: Adapter = (m, read) => ({
+  ...(m.blocks && { blocks: m.blocks }),
   pages: m.pages.map((p) => ({ name: p.name, tree: read(p.tree) })),
   arts: Object.fromEntries(Object.entries(m.arts).map(([name, hash]) => [name, read<Art>(hash)])),
   script: read(m.script),
   ...(m.data && { data: m.data }),
 });
+export function readObject<T>(db: SqlConnection, key: string): T {
+  // One web SQLite worker reply is bounded. A page or art object can span several replies.
+  const chunk = 96 * 1024;
+  const row = db.getFirstSync<{ body: string; chars: number }>(
+    'SELECT substr(body,1,?) AS body,length(body) AS chars FROM objects WHERE hash=?',
+    chunk,
+    key,
+  );
+  if (!row) throw new DataError('history_format', 'Missing snapshot object ' + key);
+  let body = row.body;
+  for (let offset = chunk; offset < row.chars; offset += chunk) {
+    body += db.getFirstSync<{ part: string }>(
+      'SELECT substr(body,?,?) AS part FROM objects WHERE hash=?',
+      offset + 1,
+      chunk,
+      key,
+    )!.part;
+  }
+  return JSON.parse(body);
+}
+
 export function readDocument(
   db: SqlConnection,
   hash: string,
   adapters: ReadonlyMap<number, Adapter>,
 ): RoomDocument {
-  const read: ReadObject = (key) => {
-    // One web SQLite worker reply is bounded. A page can span several accepted patches.
-    const chunk = 96 * 1024;
-    const row = db.getFirstSync<{ body: string; chars: number }>(
-      'SELECT substr(body,1,?) AS body,length(body) AS chars FROM objects WHERE hash=?',
-      chunk,
-      key,
-    );
-    if (!row) throw new DataError('history_format', 'Missing snapshot object ' + key);
-    let body = row.body;
-    for (let offset = chunk; offset < row.chars; offset += chunk) {
-      body += db.getFirstSync<{ part: string }>(
-        'SELECT substr(body,?,?) AS part FROM objects WHERE hash=?',
-        offset + 1,
-        chunk,
-        key,
-      )!.part;
-    }
-    return JSON.parse(body);
-  };
+  const read: ReadObject = (key) => readObject(db, key);
   const manifest = read<Manifest>(hash);
   const adapt = adapters.get(manifest.format);
   if (!adapt) throw new DataError('history_format', 'Unsupported room document format ' + manifest.format);

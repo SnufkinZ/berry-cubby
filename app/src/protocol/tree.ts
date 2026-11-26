@@ -3,6 +3,7 @@ import type { LogicMessage, NodeId, PageInstanceId, RenderNode } from './index';
 
 export type Roots = Record<PageInstanceId, NodeId>;
 export interface ProtocolTree {
+  blocks?: true;
   rev: number;
   nodes: ReadonlyMap<NodeId, RenderNode>;
   roots: Roots;
@@ -12,13 +13,28 @@ type TreeResult = { ok: true; tree: ProtocolTree } | ErrorResult;
 export type SnapshotData = Omit<Extract<LogicMessage, { type: 'snapshot' }>, 'type' | 'protocol'>;
 export type PatchData = Omit<Extract<LogicMessage, { type: 'patch' }>, 'type'>;
 
-function validate(nodes: Map<NodeId, RenderNode>, roots: Roots): { ok: true } | ErrorResult {
+function invalidBlockFields(n: RenderNode, blocks?: true): boolean {
+  if (!blocks) return n.art !== undefined || n.skin !== undefined || n.artValue !== undefined ||
+    n.depth !== undefined || n.cell?.anchor !== undefined;
+  for (const hash of [n.art, n.skin]) {
+    if (hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) return true;
+  }
+  if (n.artValue !== undefined && !Number.isFinite(n.artValue)) return true;
+  if (n.depth !== undefined && !['far', 'mid', 'near'].includes(n.depth)) return true;
+  const c = n.cell;
+  if (!c) return false;
+  return ![c.x, c.y, c.w, c.h].every(Number.isSafeInteger) || c.w < 1 || c.h < 1 ||
+    (c.anchor !== undefined && !['start', 'center', 'end'].includes(c.anchor));
+}
+
+function validate(nodes: Map<NodeId, RenderNode>, roots: Roots, blocks?: true): { ok: true } | ErrorResult {
   const rootIds = new Set(Object.values(roots));
   for (const [inst, root] of Object.entries(roots)) {
     if (!nodes.has(root)) return { ok: false, reason: `root "${root}" of "${inst}" is missing` };
   }
   const parentOf = new Map<NodeId, NodeId>();
   for (const n of nodes.values()) {
+    if (invalidBlockFields(n, blocks)) return { ok: false, reason: 'invalid block fields on ' + n.id };
     for (const c of n.children ?? []) {
       if (!nodes.has(c)) return { ok: false, reason: `"${n.id}" names a missing child "${c}"` };
       if (parentOf.has(c)) return { ok: false, reason: `"${c}" has two parents` };
@@ -38,15 +54,16 @@ function duplicates(list: RenderNode[]): string | null {
   return null;
 }
 
-function finish(rev: number, nodes: Map<NodeId, RenderNode>, roots: Roots): TreeResult {
-  const valid = validate(nodes, roots);
-  return valid.ok ? { ok: true, tree: { rev, nodes, roots: { ...roots } } } : valid;
+function finish(rev: number, nodes: Map<NodeId, RenderNode>, roots: Roots, blocks?: true): TreeResult {
+  const valid = validate(nodes, roots, blocks);
+  return valid.ok ? { ok: true, tree: { ...(blocks && { blocks }), rev, nodes, roots: { ...roots } } } : valid;
 }
 
 export function snapshotTree(message: SnapshotData): TreeResult {
+  if (message.blocks !== undefined && message.blocks !== true) return { ok: false, reason: 'invalid room mode' };
   const duplicate = duplicates(message.nodes);
   if (duplicate !== null) return { ok: false, reason: `duplicate id "${duplicate}"` };
-  return finish(message.rev, new Map(message.nodes.map(node => [node.id, node])), message.roots);
+  return finish(message.rev, new Map(message.nodes.map(node => [node.id, node])), message.roots, message.blocks);
 }
 
 export function patchTree(previous: ProtocolTree | undefined, message: PatchData): TreeResult {
@@ -58,5 +75,5 @@ export function patchTree(previous: ProtocolTree | undefined, message: PatchData
   const nodes = new Map(previous.nodes);
   for (const id of message.remove) nodes.delete(id);
   for (const node of message.upsert) nodes.set(node.id, node);
-  return finish(message.rev, nodes, message.roots ?? previous.roots);
+  return finish(message.rev, nodes, message.roots ?? previous.roots, previous.blocks);
 }

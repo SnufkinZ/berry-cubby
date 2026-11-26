@@ -4,6 +4,7 @@
  * and patches are validated and applied as one unit. Also holds each input's
  * local text until the logic layer acknowledges it.
  */
+import type { Art } from '../blocks/types';
 import type { NodeId, PageInstanceId, RenderNode } from '../protocol/index.ts';
 
 import { patchTree, snapshotTree, type PatchData, type ProtocolTree, type Roots, type SnapshotData } from '../protocol/tree';
@@ -17,7 +18,7 @@ export interface InputView {
 
 type Listener = () => void;
 
-export type ApplyResult = { ok: true } | { ok: false; reason: string };
+export type ApplyResult = { ok: true } | { ok: false; reason: string; missingArt?: true };
 
 function sameRoots(a: Roots, b: Roots): boolean {
   const ka = Object.keys(a);
@@ -26,6 +27,21 @@ function sameRoots(a: Roots, b: Roots): boolean {
 
 export class NodeStore {
   private tree?: ProtocolTree;
+  private arts = new Map<string, Art>();
+
+  get blocks(): boolean { return this.tree?.blocks === true; }
+  getArt(hash: string): Art | undefined { return this.arts.get(hash); }
+  receiveArt(arts: Record<string, Art>) {
+    for (const [hash, art] of Object.entries(arts)) this.arts.set(hash, art);
+  }
+  clearArtCache() { this.arts.clear(); }
+  private missingArt(nodes: Iterable<RenderNode>): string | undefined {
+    for (const node of nodes) {
+      for (const hash of [node.art, node.skin]) {
+        if (hash !== undefined && !this.arts.has(hash)) return hash;
+      }
+    }
+  }
   private nodeListeners = new Map<NodeId, Set<Listener>>();
   private rootListeners = new Set<Listener>();
   private inputs = new Map<NodeId, { local: string; sent: number; acked: number; view: InputView }>();
@@ -38,6 +54,7 @@ export class NodeStore {
     const touched = this.tree?.nodes.keys() ?? [];
     this.tree = undefined;
     this.inputs.clear();
+    this.clearArtCache();
     this.notify(touched, true);
   }
 
@@ -66,8 +83,10 @@ export class NodeStore {
     const result = snapshotTree(m);
     if (!result.ok) return result;
     const next = result.tree;
+    const missing = next.blocks && this.missingArt(next.nodes.values());
+    if (missing !== undefined) return { ok: false, reason: 'missing art ' + missing, missingArt: true };
     const touched = new Set([...(this.tree?.nodes.keys() ?? []), ...next.nodes.keys()]);
-    const rootChanged = !sameRoots(this.tree?.roots ?? {}, next.roots);
+    const rootChanged = this.tree?.blocks !== next.blocks || !sameRoots(this.tree?.roots ?? {}, next.roots);
     this.tree = next;
     for (const id of this.inputs.keys()) if (!next.nodes.has(id)) this.inputs.delete(id);
     this.applyAcks(m.acks, touched);
@@ -78,6 +97,8 @@ export class NodeStore {
   applyPatch(m: PatchData): ApplyResult {
     const result = patchTree(this.tree, m);
     if (!result.ok) return result;
+    const missing = result.tree.blocks && this.missingArt(result.tree.nodes.values());
+    if (missing !== undefined) return { ok: false, reason: 'missing art ' + missing, missingArt: true };
     const rootChanged = !sameRoots(this.tree?.roots ?? {}, result.tree.roots);
     this.tree = result.tree;
     const touched = new Set<NodeId>([...m.remove, ...m.upsert.map((n) => n.id)]);

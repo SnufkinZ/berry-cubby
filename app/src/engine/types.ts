@@ -1,7 +1,16 @@
 import type { Json, LogicMessage, NavigateRequest, RenderMessage } from '../protocol';
 import type { CompiledPage } from '../template/compile';
 import type { Results, StorageRoom, StoredCheckpoint, Subscription, Write } from '../protocol/persistence';
-export interface RoomPackage extends StorageRoom { format: 1; pages: CompiledPage[]; script: string; arts?: Record<string,string> }
+import type { Art } from '../blocks/types';
+export interface RoomPackage extends StorageRoom {
+  format: 1;
+  pages: CompiledPage[];
+  script: string;
+  blocks?: true;
+  arts?: Record<string, string>;
+}
+/** Installation data stays with the host; the guest package carries only hashes. */
+export type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> };
 export interface Checkpoint extends StoredCheckpoint {
   acks: Record<string, number>;
 }

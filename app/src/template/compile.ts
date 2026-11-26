@@ -11,7 +11,12 @@ import { canonical } from '../protocol/canonical.ts';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import type { Cell, Json } from '../protocol/index.ts';
-import { checkValue, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
+import { narrowestColumn } from '../blocks/grid.ts';
+import type { RoomBlueprint } from '../engine/types.ts';
+import type { Art } from '../blocks/types.ts';
+import type { ElementNode } from '@vue/compiler-dom';
+import { customArt, literalArt } from './literalArt.ts';
+import { checkValue, BLOCK_VOCABULARY, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
 import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
 import type { DataManifest } from '../data/schema.ts';
@@ -25,6 +30,9 @@ export interface CompiledPage {
 }
 
 export interface CompiledSource {
+  blocks?: true;
+  arts?: Record<string, string>;
+  artObjects?: Record<string, Art>;
   data?: DataManifest;
   id: string;
   /** In template order; the first is the root page. */
@@ -108,7 +116,9 @@ class TreeBuilder {
   private file: string;
   private known: Set<string>;
   // No parameter properties: Node's type stripping loads this file at build time.
-  constructor(file: string, known: Set<string>) {
+  private arts?: Record<string, string>;
+  constructor(file: string, known: Set<string>, arts?: Record<string, string>) {
+    this.arts = arts;
     this.file = file;
     this.known = known;
   }
@@ -144,8 +154,9 @@ class TreeBuilder {
   }
 
   element(el: VNode, scope: Set<string>, parentType: string | null): TreeNode {
-    const spec: ComponentSpec | undefined = VOCABULARY[el.tag];
-    if (!spec) this.err(`<${el.tag}> is not a component. Available: ${Object.keys(VOCABULARY).join(', ')}`);
+    const vocabulary = this.arts ? BLOCK_VOCABULARY : VOCABULARY;
+    const spec: ComponentSpec | undefined = Object.hasOwn(vocabulary, el.tag) ? vocabulary[el.tag] : undefined;
+    if (!spec) this.err(`<${el.tag}> is not a component. Available: ${Object.keys(vocabulary).join(', ')}`);
     const where = `<${el.tag}>`;
     if (el.tag === 'page' && parentType !== null) this.err('<page> is only allowed at the top level of the template');
     const idAttr = el.props.find((p: VNode) => p.type === ATTRIBUTE && p.name === 'id');
@@ -170,16 +181,25 @@ class TreeBuilder {
     for (const p of el.props as VNode[]) {
       if (p.type === ATTRIBUTE) {
         if (p.name === 'id') continue;
+        if (this.arts && p.name === 'anchor') {
+          const anchor = p.value?.content;
+          if (parentType !== 'canvas' || !['start', 'center', 'end'].includes(anchor)) this.err(where + ': invalid canvas anchor');
+          cell.anchor = anchor;
+          continue;
+        }
         if ((CELL_KEYS as readonly string[]).includes(p.name)) {
           if (parentType !== 'canvas') this.err(`${where}: ${p.name} is only for children of <canvas>`);
           const v = Number(p.value?.content);
-          if (!Number.isInteger(v) || v < 0) this.err(`${where}: ${p.name} must be a whole number of cells`);
-          cell[p.name as keyof Cell] = v;
+          if (!Number.isSafeInteger(v) || (v < 0 && !(this.arts && p.name === 'x'))) this.err(`${where}: ${p.name} must be a whole number of cells`);
+          cell[p.name as typeof CELL_KEYS[number]] = v;
           continue;
         }
         const ps = spec.props[p.name];
         if (!ps) this.err(`${where} has no prop "${p.name}". Available: ${Object.keys(spec.props).join(', ') || 'none'}`);
-        (node.props ??= {})[p.name] = staticValue(ps, p.value?.content, `${where} ${p.name}`);
+        const value = staticValue(ps, p.value?.content, where + ' ' + p.name);
+        if (this.arts && (p.name === 'art' || p.name === 'skin') && !Object.hasOwn(this.arts, String(value))) this.err(where + ': unknown art ' + value);
+        if (this.arts && ['gap', 'padding', 'max-lines'].includes(p.name) && !Number.isSafeInteger(value)) this.err(where + ': ' + p.name + ' must be a whole number');
+        (node.props ??= {})[p.name === 'art-value' ? 'artValue' : p.name] = value;
         continue;
       }
       if (p.type !== DIRECTIVE) continue;
@@ -193,7 +213,7 @@ class TreeBuilder {
             break;
           }
           if (!arg || !spec.props[arg]) this.err(`${where} has no prop "${arg}"`);
-          (node.bind ??= {})[arg] = this.expr(p.exp?.content ?? '', inner, `${where} :${arg}`);
+          (node.bind ??= {})[arg === 'art-value' ? 'artValue' : arg] = this.expr(p.exp?.content ?? '', inner, `${where} :${arg}`);
           break;
         }
         case 'on': {
@@ -232,11 +252,14 @@ class TreeBuilder {
       }
     }
 
-    const cellKeys = Object.keys(cell);
     if (parentType === 'canvas') {
-      if (cellKeys.length !== 4) this.err(`${where}: a child of <canvas> needs x, y, w and h`);
+      if (CELL_KEYS.some(k => cell[k] === undefined)) this.err(`${where}: a child of <canvas> needs x, y, w and h`);
       const c = cell as Cell;
-      if (c.w < 1 || c.h < 1 || c.x + c.w > CANVAS_COLUMNS) this.err(`${where}: the cell box must fit in ${CANVAS_COLUMNS} columns`);
+      const width = this.arts ? narrowestColumn() : CANVAS_COLUMNS;
+      let left = c.x;
+      if (c.anchor === 'center') left += Math.floor((width - c.w) / 2);
+      if (c.anchor === 'end') left = width - c.w - c.x;
+      if (c.w < 1 || c.h < 1 || left < 0 || left + c.w > width) this.err(where + ': the cell box must fit in ' + width + ' columns');
       node.cell = c;
     }
 
@@ -303,10 +326,32 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
   if (descriptor.script) throw new CompileError(`${file}: use <script setup> only`);
   const { bindings, body } = script ? parseScriptBlock(script.content, file) : { bindings: [], body: '' };
 
-  const roots = (tpl.ast.children as VNode[]).filter((c) => c.type === ELEMENT);
+  const blocks = Object.hasOwn(tpl.attrs,'blocks');
+  if (blocks && ![true,''].includes(tpl.attrs.blocks)) throw new CompileError(file + ': use <template blocks>');
+  const custom = descriptor.customBlocks.filter(b => b.type === 'art');
+  if (!blocks && custom.length) throw new CompileError(file + ': art requires <template blocks>');
+  const arts: Record<string, string> = Object.create(null);
+  const artObjects: Record<string, Art> = Object.create(null);
+  let roots = (tpl.ast.children as VNode[]).filter((c) => c.type === ELEMENT);
+  if (blocks) {
+    try {
+      const definitions = [
+        ...custom.map(b => customArt(b.attrs, b.content)),
+        ...roots.filter(r => r.tag === 'art').map(r => literalArt(r as ElementNode)),
+      ];
+      for (const [name, art] of definitions) {
+        if (Object.hasOwn(arts, name)) throw Error('Duplicate art ' + name);
+        const ref = createHash('sha256').update(canonical(art)).digest('hex');
+        arts[name] = ref;
+        artObjects[ref] = art;
+      }
+    } catch (error) { throw new CompileError(file + ': ' + (error as Error).message); }
+    roots = roots.filter(r => r.tag !== 'art');
+  }
+  const artFields = blocks ? { blocks: true as const, arts, artObjects } : {};
   const strayText = (tpl.ast.children as VNode[]).some((c) => (c.type === TEXT && c.content.trim()) || c.type === INTERPOLATION);
   if (strayText) throw new CompileError(`${file}: text must be inside a component`);
-  const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]));
+  const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]), blocks ? arts : undefined);
   const scope = new Set([PAGE_PARAMS]);
   const checkRoot = (tree: TreeNode, what: string) => {
     if (tree.for || tree.if !== undefined) throw new CompileError(`${file}: ${what} cannot use v-if or v-for`);
@@ -316,7 +361,7 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
     if (roots.length !== 1) throw new CompileError(`${file}: the template needs exactly one root component, or only <page> elements`);
     const tree = builder.element(roots[0], scope, null);
     checkRoot(tree, 'the root');
-    return { id, ...manifest, pages: [{ name: MAIN_PAGE, tree }], bindings, setupBody: body };
+    return { id, ...manifest, ...artFields, pages: [{ name: MAIN_PAGE, tree }], bindings, setupBody: body };
   }
 
   // docs/ui/design_navigation.md §4.4: only <page name="…"> at the top level.
@@ -333,21 +378,26 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
     checkRoot(tree, `<page name="${name}">`);
     pages.push({ name, tree });
   }
-  return { id, ...manifest, pages, bindings, setupBody: body };
+  return { id, ...manifest, ...artFields, pages, bindings, setupBody: body };
 }
 
-/** The generated TypeScript module for one room. */
-/** `typesPath`: the import path of the engine's types from the generated folder. */
-export function emitModule(c: CompiledSource, sourcePath: string, typesPath = '../../../engine/types'): string {
+export function buildBlueprint(c: CompiledSource): RoomBlueprint {
   const sockets = ['db', 'useQuery', 'useRecord'].filter(name => new RegExp('\\b' + name + '\\b').test(c.setupBody) && !c.bindings.includes(name));
   const script = [`const { ${[...SCRIPT_APIS, ...sockets, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
     `return { ${c.bindings.join(', ')} };`].join('\n');
-  const content = { format: 1, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }), arts: {} };
+  const content = { format: 1 as const, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }), arts: c.arts ?? {}, ...(c.blocks && { blocks: c.blocks }) };
   const hash = createHash('sha256').update(canonical(content)).digest('hex');
+  return { ...content, hash, ...(c.blocks && { artObjects: c.artObjects }) };
+}
+
+/** Emit the installable blueprint, keeping legacy generated modules byte-stable. */
+export function emitModule(c: CompiledSource, sourcePath: string, typesPath = '../../../engine/types'): string {
+  const type = c.blocks ? 'RoomBlueprint' : 'RoomPackage';
+  const blueprint = buildBlueprint(c);
   return [
     `// Generated from ${sourcePath} by app/scripts/compile-rooms.mjs; do not edit.`,
-    `import type { RoomPackage } from '${typesPath}';`,
-    `export const room: RoomPackage = ${JSON.stringify({ ...content, hash })};`,
+    `import type { ${type} } from '${typesPath}';`,
+    `export const room: ${type} = ${JSON.stringify(blueprint)};`,
     '',
   ].join('\n');
 }

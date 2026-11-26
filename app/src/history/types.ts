@@ -2,6 +2,7 @@ import type { PatchFailure, RoomUi, StructuralPatch } from '../blocks/overlay';
 import type { DataManifest } from '../protocol/persistence';
 
 export interface RoomDocument extends RoomUi {
+  blocks?: true;
   script: string;
   data?: DataManifest;
 }

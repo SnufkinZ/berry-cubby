@@ -85,7 +85,7 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
       if (turn.kind === 'load') {
         rebuilding = turn.checkpoint;
         random = rebuilding?.random ?? turn.seed;
-        room = new GuestRoom({ id: turn.pkg.id, setup, pages: turn.pkg.pages }, restoredState(rebuilding), rebuilding?.acks ?? {}, data);
+        room = new GuestRoom({ id: turn.pkg.id, setup, pages: turn.pkg.pages, blocks: turn.pkg.blocks, arts: turn.pkg.arts }, restoredState(rebuilding), rebuilding?.acks ?? {}, data);
         room.start(turn.props);
       } else {
         if (turn.kind !== 'message' || !turn.reconstructing) rebuilding = undefined;

@@ -4,7 +4,7 @@
  * when a change is committed (design_patch_log §5.2). Pure and
  * deterministic: it reads no pack, density, language, data or time.
  */
-import type { Json } from '../protocol/index.ts';
+import type { Cell, Json } from '../protocol/index.ts';
 import type { Expr, TreeNode } from '../template/ast.ts';
 import type { Art } from './types.ts';
 
@@ -30,7 +30,7 @@ export type Place =
   | { before: string }
   | { first: true }
   | { last: true }
-  | { cell: { x: number; y: number; w: number; h: number } };
+  | { cell: Cell };
 
 export type PatchOp =
   | { op: 'add'; parent: string; at: Place; node: TreeNode }
@@ -156,7 +156,11 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       for (let p: TreeNode | undefined = parent; p; p = idx.parent.get(p.id)) if (p === n) throw new Fail('bad-place');
       detach(idx, n);
       if (!('cell' in op.at)) delete n.cell;
-      insert(parent, n, op.at);
+      let at = op.at;
+      if ('cell' in at && n.cell?.anchor && at.cell.anchor === undefined) {
+        at = { cell: { ...at.cell, anchor: n.cell.anchor } };
+      }
+      insert(parent, n, at);
       return;
     }
     case 'set': {

@@ -31,6 +31,8 @@ export interface RoomExpansion {
 }
 
 export interface ExpandOptions {
+  /** Present for block rooms; stored names become wire-level object hashes. */
+  arts?: Record<string, string>;
   /** The page instance; its id prefixes every node id (`p2/total`). Empty for none. */
   instance?: string;
   /** Names in scope for the whole tree, such as the page's `params`. */
@@ -50,7 +52,7 @@ export function expandTree(
   tree: TreeNode,
   bindings: Record<string, unknown>,
   helpers: Record<string, unknown>,
-  { instance = '', locals: rootLocals = {} }: ExpandOptions = {},
+  { instance = '', locals: rootLocals = {}, arts }: ExpandOptions = {},
 ): Expansion {
   const prefix = instance ? `${instance}/` : '';
   const nodes = new Map<NodeId, RenderNode>();
@@ -73,6 +75,27 @@ export function expandTree(
       if (v !== undefined) props[k] = v;
     }
     const node: RenderNode = { id, type: n.type, props };
+    if (arts) {
+      for (const key of ['art', 'skin'] as const) {
+        const name = props[key];
+        if (name != null) {
+          if (typeof name !== 'string' || !Object.hasOwn(arts, name)) throw new EvalError(id + ': unknown ' + key + ' ' + name);
+          node[key] = arts[name];
+        }
+        delete props[key];
+      }
+      if (props.artValue != null) {
+        if (typeof props.artValue !== 'number' || !Number.isFinite(props.artValue)) throw new EvalError(id + ': invalid artValue');
+        node.artValue = props.artValue;
+      }
+      delete props.artValue;
+      if (props.depth != null) {
+        const depth = props.depth;
+        if (depth !== 'far' && depth !== 'mid' && depth !== 'near') throw new EvalError(id + ': invalid depth');
+        node.depth = depth;
+      }
+      delete props.depth;
+    }
     if (n.model) {
       const v = unref(evaluate(n.model, e));
       props.value = v === null || v === undefined ? '' : String(v);

@@ -14,6 +14,7 @@ export function onCatalogChange(listener: () => void) {
   };
 }
 export const roomSource: RoomPackageSource = {
+  readArt: hash => roomHistory.readArt(hash),
   resolve(blueprint: RoomPackage) {
     const pkg = openBlueprint(roomHistory, blueprint, ROOMS[blueprint.id]?.kind !== 'her');
     const route = WORLD.rooms[pkg.id],

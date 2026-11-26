@@ -1,21 +1,20 @@
-import type { RoomPackage } from '../engine/types';
-import type { Art } from '../blocks/types';
+import type { RoomBlueprint, RoomPackage } from '../engine/types';
 import { DataError } from '../data/schema';
 import { hashObject } from './objects';
 import type { RoomHistory } from './RoomHistory';
 import type { RoomDocument } from './types';
+
+export type { RoomBlueprint } from '../engine/types';
 
 export function packageFromDocument(id: string, document: RoomDocument): RoomPackage {
   const { pages, script, data } = document;
   const arts = Object.fromEntries(
     Object.entries(document.arts).map(([name, art]) => [name, hashObject(art)]),
   );
-  const content = { format: 1 as const, id, pages, script, ...(data && { data }), arts };
+  const content = { format: 1 as const, id, pages, script, ...(document.blocks && { blocks: document.blocks }), ...(data && { data }), arts };
   return { ...content, hash: hashObject(content) };
 }
 
-/** An installable blueprint supplies the bytes for each art hash in its engine package. */
-export type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> };
 export function openBlueprint(history: RoomHistory, blueprint: RoomBlueprint, pinnable: boolean) {
   const { id, pages, script, data, hash } = blueprint;
   const existing = history.existingHead(id);
@@ -31,7 +30,7 @@ export function openBlueprint(history: RoomHistory, blueprint: RoomBlueprint, pi
   history.create({
     room: id,
     pinnable,
-    blueprint: { id, hash, document: { pages, script, arts, ...(data && { data }) } },
+    blueprint: { id, hash, document: { pages, script, arts, ...(blueprint.blocks && { blocks: blueprint.blocks }), ...(data && { data }) } },
   });
   return packageFromDocument(id, history.head(id).document);
 }

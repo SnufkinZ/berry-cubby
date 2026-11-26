@@ -1,3 +1,4 @@
+import type { Art } from '../../blocks/types';
 import type { Json, LogicConnection, LogicLayer, LogicMessage, PageInstance, RenderMessage } from '../../protocol';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
 import { guest } from '../generated/guest';
@@ -13,6 +14,7 @@ type Schedule = (job: () => Promise<void>) => void;
 type Work = { msg: RenderMessage | { type: 'data' }; scheduled: boolean };
 type State = 'opening' | 'recovering' | 'active' | 'suspended' | 'closed';
 export interface RoomPackageSource {
+  readArt?(hash: string): Art;
   resolve(blueprint: RoomPackage): RoomPackage;
   subscribe(room: string, changed: () => void): () => void;
 }
@@ -29,6 +31,8 @@ class Connection implements LogicConnection {
   private described?: PageInstance[];
   private pending = new Set<Work>();
   private mirror?: ProtocolTree;
+  private sentArt = new Set<string>();
+  private packageRefs = new Set<string>();
   private coreGeneration = 0;
   private settled = new Map<string, number>();
   private failures: number[] = [];
@@ -84,6 +88,28 @@ class Connection implements LogicConnection {
     for (const l of [...this.listeners]) {
       try { l(m); } catch (error) { console.error('Room message listener failed', error); }
     }
+  }
+  /** Prepare against the candidate version before committing. Only publication updates sentArt. */
+  private prepareArt(tree: ProtocolTree, snapshot: boolean): Record<string, Art> | undefined {
+    if (tree.blocks !== this.pkg?.blocks) throw new Error('Room mode mismatch');
+    if (!tree.blocks) return;
+    const arts: Record<string, Art> = Object.create(null);
+    for (const node of tree.nodes.values()) {
+      for (const hash of [node.skin, node.art]) {
+        if (hash === undefined) continue;
+        if (!this.packageRefs.has(hash)) throw new Error('Art outside the opened room version: ' + hash);
+        if (Object.hasOwn(arts, hash) || (!snapshot && this.sentArt.has(hash))) continue;
+        const art = this.source?.readArt?.(hash);
+        if (!art) throw new Error('Missing room art: ' + hash);
+        arts[hash] = art;
+      }
+    }
+    return Object.keys(arts).length ? arts : undefined;
+  }
+  private publishArt(arts: Record<string, Art> | undefined) {
+    if (!arts) return;
+    for (const hash of Object.keys(arts)) this.sentArt.add(hash);
+    this.emit({ type: 'art', arts });
   }
   private problem(code: string, detail: string) {
     this.emit({ type: 'problem', problem: { code, detail: detail.slice(0, 400) } });
@@ -197,12 +223,14 @@ class Connection implements LogicConnection {
           if (!valid?.ok) throw new Error('Invalid render result');
           mirror = valid.tree;
         }
+        const arts = render && mirror ? this.prepareArt(mirror, render.type === 'snapshot') : undefined;
         this.subscriptions?.validate(result.subscriptions);
         this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase!, user, this.revision);
         this.subscriptions?.adopt(result.subscriptions);
         this.mirror = mirror;
         this.checkpoint = result.checkpoint;
         if (msg.type === 'pages') this.described = msg.open;
+        this.publishArt(arts);
         for (const m of [...result.out, ...result.navigate]) {
           if (generation !== this.generation) break;
           if (m.type === 'patch') m.remove.forEach(id => this.settled.delete(id));
@@ -318,6 +346,7 @@ class Connection implements LogicConnection {
           }
           this.subscriptions = new Subscriptions(this.store, this.pkg!);
         }
+        this.packageRefs = new Set(Object.values(this.pkg!.arts ?? {}));
         const id = await this.core.create(limits);
         if (generation !== this.generation) {
           if (epoch === this.coreGeneration) this.core.destroy(id);
@@ -375,6 +404,7 @@ class Connection implements LogicConnection {
       throw new Fault('output', 'Recovery snapshot exceeds output limit');
     const valid = snapshotTree(snapshot);
     if (!valid.ok) throw new Error('Invalid recovery tree');
+    const arts = this.prepareArt(valid.tree, true);
     this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.upgrade ? undefined : cp, [], '', '', false, this.revision);
     this.upgrade = false;
     this.mirror = valid.tree;
@@ -388,6 +418,7 @@ class Connection implements LogicConnection {
     this.restarting = false;
     if (retry) this.failures = [];
     this.pending.forEach(work => this.scheduleWork(work));
+    this.publishArt(arts);
     this.emit(snapshot);
     this.queueRefresh();
   }

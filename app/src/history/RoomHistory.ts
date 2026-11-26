@@ -1,10 +1,11 @@
 /** The device owns one append-only timeline per room. Every decision about a write runs under the store's write lock. */
+import type { Art } from '../blocks/types';
 import { applyOverlay } from '../blocks/overlay';
 import { DataError } from '../data/schema';
 import type { DataStore, SqlConnection } from '../data/store';
 import { historyLimits } from '../protocol/persistence';
 import { compare, ids } from './compare';
-import { canonical, formatOne, hashObject, readDocument, saveDocument } from './objects';
+import { canonical, formatOne, hashObject, readDocument, readObject, saveDocument } from './objects';
 import type {
   Actor,
   Attribution,
@@ -171,6 +172,13 @@ export class RoomHistory {
   }
   private document(db: SqlConnection, row: RecordRow) {
     return readDocument(db, row.manifest, this.adapters);
+  }
+  readArt(hash: string): Art {
+    return this.store.read(db => {
+      const art = readObject<Art>(db, hash);
+      if (hashObject(art) !== hash) throw new DataError('history_format', 'Invalid art object ' + hash);
+      return art;
+    });
   }
   existingHead(room: string) {
     return this.store.read((db) => {
