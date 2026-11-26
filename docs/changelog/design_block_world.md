@@ -2,6 +2,15 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.1
+
+- §5.9 window light, from the window-light spike: the sun's path (right is
+  east), a bright sky in empty glass with a glow around the window, beams
+  in the air and soft pools where they land, a halo toward the viewer on
+  top of bloom, and sunlight on the page from behind the reader as a pack
+  option, off in Warm Cabin. New `ShaderPack` fields `windowLight`,
+  `exterior`, `viewerHalo`, `pageWindow`.
+
 ## 0.5.0
 
 - Arrange mode (§5.5) points to the building system's rules: generated

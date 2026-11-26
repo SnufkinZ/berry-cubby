@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.0
+> **Version:** 0.5.1
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -1135,9 +1135,51 @@ version.
 mist has nothing of hers behind it, only the backdrop, it shows the sky of
 the moment instead (the sky keyframes, §5.9.3), and it is an opening. Her
 own far art behind the glass still shows instead. With the shader layer off
-the same cells take the sky colour of the hour as a flat colour. *How
-sunlight looks once it is inside (beams, pools, glow) is being explored in
-a spike and is written here when the author chooses.*
+the same cells take the sky colour of the hour as a flat colour. In
+daylight that sky is brighter than the room: near white toward the sun,
+a little overexposed at the frame, with a soft glow onto the wall around
+the window (`windowLight.spill`). At dusk the window is the brightest,
+warmest thing on the page.
+
+**The sun's path.** The page's right edge is east and its left edge west,
+in every language (never mirrored). The sun rises in the east and sets in
+the west along one continuous arc through the local time: in the morning
+light enters from the right and travels left, low, long and warm; at noon
+it falls steeply and short; at dusk it enters from the left, long and
+orange; after sunset there is no direct sun. The shader pack gives the
+exterior sky colour, the direct sun colour and its strength by hour
+(`exterior`); between entries they ease, with no jump. This is art
+direction, not astronomy: no latitude, season or location is read.
+
+**Light through a window.** Each run of glass in an opening emits from its
+lower edge along the sun's direction:
+- **in the air**, as a beam: in-scattered light, brightest at the glass,
+  fading with distance, with soft edges; mullions and bars cut it into
+  separate beams;
+- **where it lands**, as a soft pool on the surfaces it reaches (a desk, a
+  floor, a wall), the window's shape still readable in it; a solid block on
+  a nearer plane stops it;
+- its reach follows the sun's height: long at low sun, short at noon.
+
+It is light, never paint: blocks keep their colour, and text keeps its own
+(§4.8). In `block` sampling, surfaces take one lit colour per block, but
+the beam in the air stays smooth.
+
+**Light toward the viewer.** Bright things also glow toward the reader: the
+visible part of an emitting block, a bright opening and a sunlit pool feed
+a soft, wide halo drawn in front of the scene (after materials, her figure
+and particles, before text). It reaches a little over the outlines of
+nearby objects, so a plant in front of a lit window is softly eaten by the
+light. Brighter, larger sources spread wider. It does not move by itself.
+It adds to the bloom of pass 8; it does not replace it.
+
+**Sunlight on the page, from behind the reader (off by default).** A pack
+may also shine daylight through an imaginary window behind the reader onto
+the whole page, as soft patches cut by its bars, with an optional layer of
+slowly swaying leaf shadows (frozen under reduced motion). It follows the
+sun's path. Warm Cabin ships it off (`pageWindow.enabled: false`): the
+leaves kept an idle page redrawing, and the look is not settled. A room
+switch for it is deferred (§8).
 
 **Uniforms.**
 - **Lights.** Each art piece with emitting blocks is one light: at the
@@ -1168,13 +1210,15 @@ One fragment pass evaluates, for each physical pixel:
    height map toward the light.
 4. **Specular** by `surface`: glossy catches a narrow highlight; metal
    swings harder and takes the light's colour.
-5. **Glass and mist**: the backing colour shows through by cover. Sunlight
-   through glass openings falls as shafts on the planes in front.
+5. **Glass and mist**: the backing colour shows through by cover, or the
+   sky where nothing of hers is behind. Sunlight through openings travels
+   as beams in the air and lands as soft pools (§5.9.1, "Light through a
+   window").
 6. **Water**: reflecting cells mirror the lit scene above their waterline,
    with moving ripples, fading with depth.
 7. **Emission**: emitting blocks add their own colour.
-8. **Air**: bloom around lights, and haze toward the sky colour by depth
-   plane (far most, near none).
+8. **Air**: bloom around lights, haze toward the sky colour by depth
+   plane (far most, near none), and the halo toward the viewer.
 9. **Grade**: a soft shoulder keeps highlights from clipping.
 
 **Sampling.** The shader pack chooses how light meets the grid:
@@ -1207,7 +1251,12 @@ interface ShaderPack {
   shadow: { strength: number; softness: number }
   specular: Record<'glossy' | 'metal', { strength: number; tightness: number }>
   water: { mix: number; fade: number; ripple: number }
-  shafts: number
+  shafts: number                     // replaced by windowLight; kept until the beams ship
+  windowLight: { strength: number; length: number; softness: number;
+                 scatter: number; pool: number; spill: number }   // Warm Cabin: 0.76, 46 blocks, 1.15, 0.68, 0.42, 0.18
+  exterior: Array<{ hour: number; sky: RGB; sun?: RGB; strength: number }>   // the outside: sky, direct sun, by hour
+  viewerHalo: { strength: number; radius: number; window: number; lamp: number; pool: number }   // Warm Cabin: 0.28, 7 blocks, 1, 1, 0.28
+  pageWindow: { enabled: boolean; strength: number; leaves: boolean; leafShade: number }   // Warm Cabin: off
   bloom: number
   haze: Record<'far' | 'mid' | 'near', number>
   sky: Array<{ hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }>
@@ -1577,7 +1626,9 @@ measured.
 - Logic blocks (plan_block_world §13).
 - **Shader layer, later:** more than 4 lights per page; refraction and
   smooth waves; the device tier below which it turns off, after a physical
-  low-end phone is measured.
+  low-end phone is measured; dust motes in window beams; a room's switch
+  or shape (blinds, curtains) for sunlight on the page from behind the
+  reader, and the look of that light, which ships off.
 - **Quantized light, still deferred:**
   - **Light beams** (`beam`): a mist-like translucent block that maps what
     lies beneath it one step brighter through `LightTable`.
