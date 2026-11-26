@@ -63,6 +63,7 @@ Option C.
 | Data | Owner | Source of truth | Copies |
 |---|---|---|---|
 | Notes the user writes; records entered through rooms; room state | The user | The device | OS backup now; our encrypted backup later |
+| Rooms and their history: versions, saved layouts, pins ([ADR-0006](ADR-0006-room-history-snapshots.md)) | The user | The device | OS backup now; our encrypted backup later |
 | Her character, diary, private notes, layer-4 memory | Her | The server | The device receives only what the user may see, when they may see it |
 | Chat log | Both | Both | The device copy is the user's record (exportable); the server copy feeds her memory. Deleting on either side deletes on both |
 | Her code and blueprint book | Her | The server (written and checked there) | The device keeps installed room packages, which work offline |

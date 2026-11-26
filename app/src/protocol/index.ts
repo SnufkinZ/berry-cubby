@@ -4,6 +4,8 @@
  * this module. Shared snapshot and patch transitions live in tree.ts.
  */
 
+import type { Art } from '../blocks/types';
+
 export type NodeId = string;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -22,6 +24,7 @@ export interface Cell {
   y: number;
   w: number;
   h: number;
+  anchor?: 'start' | 'center' | 'end';
 }
 
 export interface RenderNode {
@@ -32,6 +35,10 @@ export interface RenderNode {
   text?: Segment[];
   /** Event names that have a handler. */
   events?: string[];
+  skin?: string;
+  art?: string;
+  artValue?: number;
+  depth?: 'far' | 'mid' | 'near';
   cell?: Cell;
   /** In order; later siblings draw on top. */
   children?: NodeId[];
@@ -39,9 +46,11 @@ export interface RenderNode {
 
 /** logic → render */
 export type LogicMessage =
+  | { type: 'art'; arts: Record<string, Art> }
   | {
       type: 'snapshot';
       protocol: 0;
+      blocks?: true;
       rev: number;
       /** The root node of each open page instance. */
       roots: Record<PageInstanceId, NodeId>;

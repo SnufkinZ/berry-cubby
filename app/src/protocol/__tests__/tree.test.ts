@@ -1,4 +1,15 @@
+import type { RenderNode } from '../index';
 import { patchTree, snapshotTree } from '../tree';
+
+it('validates block-only wire fields in the mode established by the snapshot', () => {
+  const node: RenderNode = { id: 'root', type: 'stack', props: {}, skin: 'a'.repeat(64), artValue: 0 };
+  const snapshot = { rev: 1, roots: { p: node.id }, nodes: [node] };
+  expect(snapshotTree(snapshot).ok).toBe(false);
+  const start = snapshotTree({ ...snapshot, blocks: true });
+  if (!start.ok) throw Error(start.reason);
+  expect(patchTree(start.tree, { rev: 2, upsert: [{ ...node, skin: 'sign' }], remove: [] }).ok).toBe(false);
+  expect(patchTree(start.tree, { rev: 2, upsert: [{ ...node, artValue: NaN }], remove: [] }).ok).toBe(false);
+});
 
 it('derives independent revisions and keeps the previous tree intact on rejection', () => {
   const root = { id: 'p/root', type: 'stack', props: {}, children: ['p/text'] };

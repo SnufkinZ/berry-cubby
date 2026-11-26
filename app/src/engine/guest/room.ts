@@ -38,6 +38,8 @@ export interface ScriptApi extends DataApi {
 }
 
 export interface CompiledRoom {
+  blocks?: true;
+  arts?: Record<string, string>;
   id: string;
   /** In template order; the first is the root page. */
   pages: CompiledPage[];
@@ -239,6 +241,7 @@ export class GuestRoom {
       const page = room.pages.find((p) => p.name === inst.page);
       if (!page) continue; // reported when the list arrived
       const x = expandTree(page.tree, this.bindings, HELPER_IMPLS, {
+        arts: room.blocks ? room.arts ?? {} : undefined,
         instance: inst.instance,
         locals: { params: Object.freeze({ ...inst.params }) },
       });
@@ -292,6 +295,7 @@ export class GuestRoom {
     this.emit({
       type: 'snapshot',
       protocol: 0,
+      ...(this.room.blocks && { blocks: this.room.blocks }),
       rev: this.rev,
       roots: { ...x.roots },
       nodes: [...x.nodes.values()],

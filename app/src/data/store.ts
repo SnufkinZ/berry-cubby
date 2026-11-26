@@ -83,9 +83,12 @@ export class DataStore {
     if (this.connection) return this.connection;
     const db = this.open();
     const version = () => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
-    if (version() > 2) throw new Error('Unsupported database version');
-    if (version() < 2) transaction(db, () => {
+    const hasOwners = () => !!db.getFirstSync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owners'");
+    const initial = version();
+    if (initial > 3) throw new Error('Unsupported database version');
+    if (initial < 3 || !hasOwners()) transaction(db, () => {
       const from = version();
+      if (from > 3) throw new Error('Unsupported database version');
       if (!from) db.execSync(`
       CREATE TABLE records (id TEXT PRIMARY KEY, type TEXT NOT NULL, owner TEXT NOT NULL,
         createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, fields TEXT NOT NULL, deletedAt TEXT);
@@ -100,10 +103,49 @@ export class DataStore {
       ALTER TABLE room_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
       PRAGMA user_version=2;
       `);
+      if (from < 3) db.execSync(`
+      CREATE TABLE objects(hash TEXT PRIMARY KEY, body TEXT NOT NULL);
+      CREATE TABLE versions(id TEXT PRIMARY KEY, room TEXT NOT NULL, n INTEGER NOT NULL,
+        parent TEXT, manifest TEXT NOT NULL, time TEXT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL,
+        request TEXT UNIQUE, patch TEXT, source, reason TEXT, size TEXT, importance TEXT,
+        changes TEXT NOT NULL, affectsHers INTEGER NOT NULL, UNIQUE(room,n));
+      CREATE TABLE rooms(room TEXT PRIMARY KEY, head INTEGER NOT NULL, blueprint TEXT NOT NULL,
+        pinnable INTEGER NOT NULL, undo TEXT NOT NULL, redo TEXT NOT NULL);
+      CREATE TABLE pins(room TEXT NOT NULL, node TEXT NOT NULL, time TEXT NOT NULL, PRIMARY KEY(room,node));
+      CREATE TABLE layouts(id TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, time TEXT NOT NULL, version INTEGER NOT NULL);
+      CREATE INDEX room_layouts ON layouts(room,time);
+      PRAGMA user_version=3;
+      `);
+      if (!hasOwners()) {
+        // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
+        const events = (changes: string) => `json_each(${changes}) part
+          CROSS JOIN json_each(part.value) event CROSS JOIN json_each(event.value) item
+          WHERE part.key IN ('nodes','arts') AND event.key IN ('added','removed','changed')`;
+        const upsert = `ON CONFLICT(room,part,id) DO UPDATE SET
+          creator=coalesce(owners.creator,excluded.creator), last=excluded.last`;
+        db.execSync(`
+          CREATE TABLE owners(room TEXT NOT NULL, part TEXT NOT NULL, id TEXT NOT NULL,
+            creator TEXT, last TEXT NOT NULL, PRIMARY KEY(room,part,id)) WITHOUT ROWID;
+          INSERT INTO owners(room,part,id,creator,last)
+            SELECT v.room,part.key,item.value,CASE WHEN event.key='added' THEN v.actor END,v.actor
+            FROM versions v CROSS JOIN ${events('v.changes')} ORDER BY v.room,v.n ${upsert};
+          CREATE TRIGGER version_owners AFTER INSERT ON versions BEGIN
+            INSERT INTO owners(room,part,id,creator,last)
+              SELECT NEW.room,part.key,item.value,CASE WHEN event.key='added' THEN NEW.actor END,NEW.actor
+              FROM ${events('NEW.changes')} ${upsert};
+          END;
+        `);
+      }
     });
     db.execSync('PRAGMA journal_mode=WAL');
     this.connection = db;
     return db;
+  }
+  read<T>(action: (db: SqlConnection) => T): T {
+    return available(() => action(this.db()));
+  }
+  write<T>(action: (db: SqlConnection) => T): T {
+    return this.read(db => transaction(db, () => action(db)));
   }
   idBase() {
     this.sessionId ??= available(() => this.db().getFirstSync<{ prefix: string }>('SELECT hex(randomblob(16)) AS prefix')!.prefix);

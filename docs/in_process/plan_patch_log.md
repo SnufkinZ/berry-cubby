@@ -1,7 +1,7 @@
 # Room History: Versions, Undo and Saved Layouts
 
 **Type:** New Feat
-**Status:** Discussion note
+**Status:** In progress
 **Priority:** High
 **Date:** 2026-11-24
 **Owner:** fullstack
@@ -399,3 +399,71 @@ which the author confirmed here:
 Building system §14 is revised when the room history is implemented.
 **Result:** `docs/design_patch_log.md` 0.2.2, In Review.
 **Next:** The author approves the design.
+---
+### Design approved, 0.2.3
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** A GPT re-review recommended approval and two local fixes:
+- drawing order on a canvas counts as a change;
+- `pin` returns `not-allowed`.
+
+The author approved the design. Implementation follows the usual split: GPT
+implements and Claude reviews. Art storage, `ArtRef` and the art table in
+the package are built now; only the visual check of a redrawn art piece
+waits for the block renderer.
+**Result:** `docs/design_patch_log.md` 0.2.3, Approved for implementation.
+**Next:** GPT implements the storage core, opening rooms from history,
+reloading open rooms and a development page; Claude reviews.
+---
+### Implementation reviewed; place among siblings relaxed
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** GPT implemented design 0.2.3 on `codex/room-history` and Claude
+reviewed it. The core follows the design, and all checks pass. Two fixes
+were requested:
+- `affectsHers` scanned the whole history twice per changed id;
+- the release build silently emptied any import from `src/dev/`.
+
+The review raised one design question. Under 0.2.3, a node's place in a
+flow container is the ids of all siblings before it. Adding an item at the
+top of a list therefore marks every later sibling as moved. As a result,
+she cannot add anything above a pinned item, and the transition animation
+would move the whole list. The author decided that adding or removing other
+items does not move a node. A node moves only when its parent changes or
+its order relative to siblings present in both versions changes. The same
+rule applies to drawing order on a canvas.
+**Result:** The decision is recorded here. GPT implements it with the two
+fixes, and design §4.5 and §5.2 are updated at doc sync.
+**Next:** Claude re-reviews, then the branch is committed and the docs are
+synced.
+---
+### Storage built; docs synced, 0.3.0
+**Date:** 2026-11-25
+**Author:** Claude
+**Change:** Two review rounds on `codex/room-history`:
+- Round 1 implemented the relaxed place rule, a single-pass `affectsHers`
+  and the release graph check.
+- Round 2 fixed canvas history, which marked stationary items as moved. It
+  also replaced the history scan with a derived `owners` table. A
+  single-node edit at 3,000 versions in Chrome went from 21–31 ms to
+  1.4–2.3 ms.
+
+Checks run:
+- Jest 294/294, docs tests 40/40;
+- all 12 Chrome scenarios;
+- the Android emulator for scenarios 7 and 9;
+- Web and Android release exports.
+
+The docs were synced in one pass:
+- the room history design;
+- engine §4.1 and the head reload;
+- data layer migration 3;
+- navigation (package source, release exclusion of `/dev`);
+- the renderer's package hash;
+- building system §11, §14 and §15, where "decorating diary" became the
+  room history;
+- ADR-0003.
+**Result:** `docs/design_patch_log.md` 0.3.0, Partially built.
+**Next:** Arrange mode, notices and her action pipeline call the history.
+They arrive with the block world rebuild and the her-pipeline work. The
+transition animation reads `changes`.

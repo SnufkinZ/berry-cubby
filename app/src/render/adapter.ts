@@ -30,6 +30,10 @@ export function connectStore(
   let seq = 0;
 
   const off = conn.subscribe((m) => {
+    if (m.type === 'art') {
+      store.receiveArt(m.arts);
+      return;
+    }
     if (m.type === 'problem') {
       report(m.problem);
       return;
@@ -41,7 +45,13 @@ export function connectStore(
     if (m.type === 'snapshot') {
       const r = store.applySnapshot(m);
       if (r.ok) awaitingSnapshot = false;
-      else report({ code: 'protocol', detail: `snapshot rejected: ${r.reason}` });
+      else {
+        report({ code: 'protocol', detail: `snapshot rejected: ${r.reason}` });
+        if (r.missingArt && !awaitingSnapshot) {
+          awaitingSnapshot = true;
+          conn.send({ type: 'resync' });
+        }
+      }
       return;
     }
     if (awaitingSnapshot) return; // patches sent before the requested snapshot are stale

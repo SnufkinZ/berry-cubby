@@ -183,6 +183,42 @@ export const VOCABULARY: Record<string, ComponentSpec> = {
   },
 };
 
+/** Block-room authoring vocabulary, with grid units and literal-art bindings. */
+const measure: PropSpec = { type: { kind: 'number', min: 0 } };
+const plain: PropSpec = { type: text };
+const choice = (...values: string[]): PropSpec => ({ type: { kind: 'enum', values } });
+const artProps: Record<string, PropSpec> = {
+  art: plain, skin: plain, 'art-value': { type: { kind: 'number' } }, depth: choice('far', 'mid', 'near'),
+};
+function blockSpec(base: ComponentSpec, props: Record<string, PropSpec>): ComponentSpec {
+  return { ...base, props: { ...props, ...artProps } };
+}
+const flowProps = { gap: measure, padding: measure, align: { type: align } };
+const blockLeaf: ComponentSpec = { container: false, hasText: false, control: false, props: {}, events: [] };
+export const BLOCK_VOCABULARY: Record<string, ComponentSpec> = {
+  page: blockSpec(VOCABULARY.page, { ...flowProps, title: plain }),
+  stack: blockSpec(VOCABULARY.stack, flowProps),
+  row: blockSpec(VOCABULARY.row, flowProps),
+  list: blockSpec(VOCABULARY.list, flowProps),
+  scroll: blockSpec(VOCABULARY.scroll, flowProps),
+  canvas: blockSpec(VOCABULARY.canvas, flowProps),
+  'text-frame': blockSpec(VOCABULARY.text, {
+    font: choice('short', 'long'), size: choice('display','title','body','caption'),
+    colour: plain, outline: plain, glow: plain, lit: { type: { kind: 'number', min: 0, max: 1 } },
+    weight: choice('normal','bold'), align: choice('start','center','end'),
+    'max-lines': { type: { kind: 'number', min: 1 } },
+  }),
+  button: blockSpec(VOCABULARY.button, { disabled: { type: bool } }),
+  checkbox: blockSpec(VOCABULARY.checkbox, VOCABULARY.checkbox.props),
+  switch: blockSpec(VOCABULARY.switch, VOCABULARY.switch.props),
+  input: blockSpec(VOCABULARY.input, VOCABULARY.input.props),
+  portal: blockSpec({ ...VOCABULARY.button, container: true }, { room: plain, page: plain, label: plain }),
+  'tap-area': blockSpec({ ...blockLeaf, events: ['tap'], container: true }, {}),
+  image: blockSpec(blockLeaf, { src: plain, label: plain }),
+  me: blockSpec(blockLeaf, { mood: plain }),
+  effect: blockSpec(blockLeaf, { type: plain, play: plain, blocks: plain, direction: { type: { kind: 'number' } }, count: measure }),
+};
+
 export const CANVAS_COLUMNS = 48;
 
 /** A card with a click handler is tappable too. */

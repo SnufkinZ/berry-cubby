@@ -904,10 +904,15 @@ room history on main and the engine host; design 0.4.1 adds the blueprint
 art objects, the persisted block mode, host-published art with resend on
 resync, and `artValue`.
 **Next:**
-0. Merge main (the room history) into `feat/block-world` once the shader
-   layer work in this worktree is committed.
-1. Protocol and room compiler for block rooms (`app/src/protocol/`,
-   `app/src/template/`), with tests.
+0. Branch `feat/block-rooms` from the committed design and merge main there
+   for the room history. Integrate it into `feat/block-world` after the
+   shader work is committed.
+1. On `feat/block-rooms`, wire literal art through the room compiler, protocol,
+   host and history. Preserve canvas anchors in structural moves. Exercise
+   acceptance 18 with the real compiler, installed history and engine: redraw
+   A as B, reopen, recover B on cache loss, and reject a failed turn atomically.
+   Keep `render/blocks/`, shader sources, demo scenes and package dependencies
+   in the shader worktree. Full-page drawing follows integration.
 2. The renderer draws block rooms on the canvas: layout, skins, functional
    blocks, text frames; the Warm Cabin default skins (official art).
 3. Arrange-mode lift, increased-contrast reveal, the §7.1 checker.

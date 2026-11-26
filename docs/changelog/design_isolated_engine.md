@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.5
+
+- Room packages carry an art table and hash canonical JSON. A package source resolves bundled packages to the room's head. Atomic recovery can load a replacement package: a committed head reloads an open room at the next turn boundary, keeping its pages, input acknowledgements and queued edits.
+
 ## 0.1.4
 
 - The host commits durable room state and buffered writes before publishing effects. Query results enter through data turns. Close and restart restore the durable checkpoint with fresh input acknowledgements. Package upgrades preserve state names.

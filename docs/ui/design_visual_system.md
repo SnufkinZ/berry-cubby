@@ -314,7 +314,7 @@ Quotas govern visual emphasis, never function.
 
 | Quota | Service spaces | Her apps | Her room |
 |---|---|---|---|
-| At most 1 `accent-highlight` per page (status colors don't count) | Hard; an official blueprint may declare an exemption | Warning: she may exceed it with a written reason, recorded in the decorating diary | Not checked |
+| At most 1 `accent-highlight` per page (status colors don't count) | Hard; an official blueprint may declare an exemption | Warning: she may exceed it with a written reason, recorded in the room history | Not checked |
 | At most 1 `primary` button per button group | Same | Same | Not checked |
 | At most 1 appearance by her (`me` + `bubble`) per page | Same | Same | Not checked |
 

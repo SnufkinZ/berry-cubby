@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.4
+> **Version:** 0.3.5
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -273,7 +273,8 @@ Tapping the selected dock entry requests a scroll to the top.
 Official rooms (`app/src/rooms/`) and gallery samples (`app/src/dev/rooms/`) are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
-compiled pages, parsed expressions, setup source text and a package hash.
+compiled pages, parsed expressions, setup source text, an empty art table
+and a package hash computed as engine §4.1 defines (canonical JSON).
 The guest compiles the setup function inside the room runtime. Generated modules live in a `generated/` folder beside their sources,
 are committed, and are written by `npm run rooms`; a `--check` mode and a test
 keep them equal to their sources. Scripts cannot import or export.

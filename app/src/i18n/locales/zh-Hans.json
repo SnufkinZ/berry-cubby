@@ -146,6 +146,31 @@
   "companion": {
     "placeholder_name": "桃桃"
   },
+  "history": {
+    "title": "房间历史",
+    "today": "今天",
+    "home": "伙伴的房间",
+    "head": "当前版本 {{head}} · 可撤销 {{undo}} · 可重做 {{redo}}",
+    "user": "用户",
+    "her": "伙伴",
+    "node": "节点 ID",
+    "apply": "应用示例",
+    "undo": "撤销",
+    "redo": "重做",
+    "pin": "固定",
+    "unpin": "取消固定",
+    "provenance": "物件来源",
+    "version": "要恢复的版本",
+    "restore": "恢复版本",
+    "name": "布局名称",
+    "save": "保存布局",
+    "layout": "恢复 {{name}}（v{{n}}）",
+    "entries": "近期历史",
+    "earlier": "查看更早版本",
+    "typing": "在今天页测试输入",
+    "checks": "运行设备验收",
+    "reloaded": "已重载 v{{n}}"
+  },
   "shell": {
     "body_pin": "固定在这里",
     "body_unpin": "取消固定",
