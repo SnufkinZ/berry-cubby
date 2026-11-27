@@ -62,7 +62,9 @@ function iconBackground(pack: StylePack, face: Art, icon: Art, backScale?: numbe
   const colours = new Set<RGB>();
   for (let y = 0; y < glyph.h; y++) {
     for (let x = 0; x < glyph.w; x++) {
-      if (!glyph.cells[y * glyph.w + x]) continue;
+      const row = y * glyph.w;
+      // The back arrow is mirrored in RTL. Check the backing under both directions.
+      if (!glyph.cells[row + x] && !(backScale !== undefined && glyph.cells[row + glyph.w - 1 - x])) continue;
       const left = Math.floor((offsetX + x * iconUnit) / faceUnit);
       const right = Math.ceil((offsetX + (x + 1) * iconUnit) / faceUnit);
       const top = Math.floor((offsetY + y * iconUnit) / faceUnit);

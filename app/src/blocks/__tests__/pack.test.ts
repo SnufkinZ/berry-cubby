@@ -99,3 +99,15 @@ it('rejects a transparent pixel face behind the back arrow', () => {
   const pack = { ...WARM_CABIN, chrome: { ...WARM_CABIN.chrome!, tab } };
   expect(checkPack(pack)).toContainEqual({ kind: 'contrast', detail: 'chrome back icon on pixel button' });
 });
+
+it('checks pixel back button contrast under the mirrored RTL arrow', () => {
+  // At 3×, only the mirrored glyph touches this one darker cell.
+  const face = sheet(13, 13, (x, y) => x === 7 && y === 4 ? 'paint:ink' : 'paint:cream');
+  const tab = art1({ ...face, stretch: { kind: 'nine', top: 6, right: 6, bottom: 6, left: 6 } });
+  const pack = {
+    ...WARM_CABIN,
+    text: { ...WARM_CABIN.text, testActive: '#7d7d7d' },
+    chrome: { ...WARM_CABIN.chrome!, inkActive: 'testActive', tab },
+  };
+  expect(checkPack(pack)).toEqual([{ kind: 'contrast', detail: 'chrome back icon on pixel button' }]);
+});
