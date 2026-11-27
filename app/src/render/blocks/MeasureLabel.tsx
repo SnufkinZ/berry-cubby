@@ -49,6 +49,7 @@ export function MeasureLabel({
   if (label.photo) return <PhotoSize uri={label.photo.uri} width={maxWidth} onLayout={onLayout} />;
   return (
     <Text
+      testID="measure-label"
       aria-hidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"

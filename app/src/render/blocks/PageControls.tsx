@@ -1,4 +1,4 @@
-import { Pressable, TextInput, View } from 'react-native';
+import { Platform, Pressable, TextInput, View } from 'react-native';
 import type { RefObject } from 'react';
 import type { RenderNode, TapValue } from '../../protocol';
 import { useInputView, useNode, useRoom } from '../context';
@@ -42,6 +42,8 @@ function Entry({
       multiline
       scrollEnabled={false}
       submitBehavior="blurAndSubmit"
+      // react-native-web ignores submitBehavior; without this, Enter adds a new line.
+      blurOnSubmit={Platform.OS === 'web' ? true : undefined}
       textAlignVertical="center"
       underlineColorAndroid="transparent"
       style={{

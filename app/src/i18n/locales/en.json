@@ -128,11 +128,8 @@
       "focus_title": "Right now",
       "focus_body_one": "{{count}} thing left today. One at a time.",
       "focus_body_other": "{{count}} things left today. One at a time.",
-      "done": "Done",
       "add": "Add a task",
-      "hint": "Tap a task to see it. I keep the list tidy for you.",
-      "mark_done": "Done",
-      "back_to_list": "Back to the list",
+      "hint": "Check things off as you go. I keep the list tidy for you.",
       "add_title": "New task",
       "add_label": "Task",
       "add_placeholder": "e.g. Buy milk",
@@ -144,7 +141,8 @@
       "seed_call": "Call home"
     },
     "me": {
-      "bubble": "This is my room. It's a bit plain for now!",
+      "bubble": "This is my room. Make yourself at home!",
+      "water": "Water the plant",
       "plant_one": "Watered {{count}} time",
       "plant_other": "Watered {{count}} times"
     }

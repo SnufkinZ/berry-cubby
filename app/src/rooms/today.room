@@ -1,43 +1,249 @@
 <data>{"read":[],"write":["task"]}</data>
-<template>
-  <page name="main" gap="m">
-    <card color="lavender" padding="l">
-      <text role="headline">{{ t('rooms.today.focus_title') }}</text>
-      <text>{{ t('rooms.today.focus_body', { count: left }) }}</text>
-    </card>
-    <list gap="s">
-      <card v-for="task in tasks" :key="task.id" padding="m" @click="open(task.id)">
-        <row gap="s">
-          <text role="label" :color="task.done ? 'muted' : 'ink'">{{ task.title }}</text>
-          <text v-if="task.done" role="caption" color="success">{{ t('rooms.today.done') }}</text>
-        </row>
-      </card>
-    </list>
-    <button v-if="more" tone="soft" @click="nextPage">{{ t('rooms.today.more') }}</button>
-    <button v-if="cursor" tone="ghost" @click="firstPage">{{ t('rooms.today.first') }}</button>
-    <button tone="primary" @click="startAdd">{{ t('rooms.today.add') }}</button>
-    <row gap="s" align="center">
-      <me size="s" />
-      <bubble>
-        <text>{{ t('rooms.today.hint') }}</text>
-      </bubble>
-    </row>
+<template blocks>
+  <art name="window"><sheet legend="o=planks:birch g=glass:clear s=planks:oak c=cloth:rose r=planks:walnut">
+rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+cccccooooooooooooooooooooooooooooooccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccooooooooooooooooooooooooooooooccccc
+cccccooooooooooooooooooooooooooooooccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+occccggggggggggggggooggggggggggggggcccco
+occccggggggggggggggooggggggggggggggcccco
+oocccggggggggggggggooggggggggggggggcccoo
+oocccggggggggggggggooggggggggggggggcccoo
+oogccggggggggggggggooggggggggggggggccgoo
+oogccggggggggggggggooggggggggggggggccgoo
+oooocoooooooooooooooooooooooooooooocoooo
+oooocoooooooooooooooooooooooooooooocoooo
+ssssssssssssssssssssssssssssssssssssssss
+ssssssssssssssssssssssssssssssssssssssss
+  </sheet></art>
+  <art name="sky"><sheet legend="k=cloud:sky c=cloud:cream">
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkckkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkccccccccckkkkkkkkkkkkkkkkkkkkk
+kkkkkccccccccccckkkkkkkkkkkkkkkkkkkk
+kkkkccccccccccccckkkkkkkkkkkkkkkkkkk
+kkkkkccccccccccckkkkkkkkkkkkkkkkkkkk
+kkkkkkccccccccckkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkckkkkkkkkkkkkkkkckkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkccccccccccckkkk
+kkkkkkkkkkkkkkkkkkkkccccccccccccckkk
+kkkkkkkkkkkkkkkkkkkccccccccccccccckk
+kkkkkkkkkkkkkkkkkkkkccccccccccccckkk
+kkkkkkkkkkkkkkkkkkkkkccccccccccckkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkckkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+  </sheet></art>
+  <art name="desk"><sheet legend="w=planks:walnut d=planks:cherry">
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  </sheet></art>
+  <art name="lamp"><sheet legend="m=metal:teal h=glow:butter">
+..mmmmmmmmmm..
+.mmmmmmmmmmmm.
+.mmmmmmmmmmmm.
+.mmmmmmmmmmmm.
+mmmmmmmmmmmmmm
+...hhhhhhhh...
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+...mmmmmmmm...
+...mmmmmmmm...
+...mmmmmmmm...
+  </sheet></art>
+  <art name="mug"><sheet legend="c=tile:porcelain t=wool:cream">
+ccccccc..
+ctttttc..
+ccccccccc
+ccccccc.c
+ccccccc.c
+ccccccccc
+ccccccc..
+ccccccc..
+  </sheet></art>
+  <art name="plant"><sheet legend="l=leaves:fern d=leaves:ivy p=brick:clay">
+......l.....
+...lllllld..
+..llllllddd.
+..llllllddd.
+..ldlllddddd
+.dddddlldddl
+.dddddllddd.
+dddddddlldl.
+.dddddlllll.
+.dddddllll..
+.pppppppppp.
+..pppppppp..
+..pppppppp..
+..pppppppp..
+..pppppppp..
+..pppppppp..
+  </sheet></art>
+  <art name="notebook"><sheet legend="c=rim:cream m=metal:silver b=grid:cream" stretch="nine 1 1 1 3">
+ccccccccccc
+cmbbbbbbbbc
+c.bbbbbbbbc
+cmbbbbbbbbc
+c.bbbbbbbbc
+ccccccccccc
+  </sheet></art>
+  <art name="jar" steps="0, 0.25, 0.5, 0.75, 1"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy y=flower:butter b=flower:blush l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+.gggggggggg.
+  </sheet><step at="0.25"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy y=flower:butter b=flower:blush l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+.gggggggggg.
+  </sheet></step><step at="0.5"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy y=flower:butter b=flower:blush l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+glrylrrlbrlg
+gylrrlbrlybg
+grrlbrlyblrg
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+.gggggggggg.
+  </sheet></step><step at="0.75"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy y=flower:butter b=flower:blush l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+glrylrrlbrlg
+gylrrlbrlybg
+grrlbrlyblrg
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+.gggggggggg.
+  </sheet></step><step at="1"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy y=flower:butter b=flower:blush l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+glryllllbrlg
+gylrrlbrlybg
+grrlbrlyblrg
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+glrylrrlbrlg
+gylrrlbrlybg
+grrlbrlyblrg
+glbrlyblrylg
+grlyblrylrrg
+gyblrylrrlbg
+.gggggggggg.
+  </sheet></step></art>
+  <page name="main" padding="3" gap="2">
+    <canvas>
+      <stack art="sky" depth="far" x="4" y="1" w="36" h="26" />
+      <stack art="window" x="2" y="0" w="40" h="30" />
+      <stack art="plant" x="44" y="18" w="12" h="16" />
+      <stack art="lamp" x="58" y="14" w="14" h="20" />
+      <stack id="progress" art="jar" :art-value="progress" x="74" y="18" w="12" h="16" />
+      <stack art="mug" x="88" y="26" w="9" h="8" />
+      <stack art="desk" x="0" y="34" w="94" h="4" />
+    </canvas>
+    <stack skin="notebook" gap="1">
+      <text-frame size="title" font="short">{{ t('rooms.today.focus_title') }}</text-frame>
+      <text-frame colour="cocoa">{{ t('rooms.today.focus_body', { count: left }) }}</text-frame>
+      <list gap="1">
+        <checkbox v-for="task in tasks" :key="task.id" :label="task.title" :checked="task.done" @change="setDone(task.id, $event)" />
+      </list>
+      <button v-if="more" @click="nextPage">{{ t('rooms.today.more') }}</button>
+      <button v-if="cursor" @click="firstPage">{{ t('rooms.today.first') }}</button>
+    </stack>
+    <button id="add" @click="startAdd">{{ t('rooms.today.add') }}</button>
+    <canvas>
+      <me x="0" y="0" w="21" h="21" anchor="end" />
+      <text-frame x="0" y="4" w="64" h="10">{{ t('rooms.today.hint') }}</text-frame>
+    </canvas>
   </page>
 
-  <page name="detail" gap="m" :title="label(params.id)">
-    <card padding="l">
-      <checkbox id="done" :label="t('rooms.today.mark_done')" :checked="isDone(params.id)" @change="setDone(params.id, $event)" />
-    </card>
-    <button tone="soft" @click="close">{{ t('rooms.today.back_to_list') }}</button>
-  </page>
-
-  <page name="add" gap="m" :title="t('rooms.today.add_title')">
+  <page name="add" padding="3" gap="2" :title="t('rooms.today.add_title')">
     <input id="draft" :label="t('rooms.today.add_label')" :placeholder="t('rooms.today.add_placeholder')" v-model="draft" @submit="save" />
-    <button tone="primary" :disabled="!canSave" @click="save">{{ t('rooms.today.save') }}</button>
+    <button id="save" :disabled="!canSave" @click="save">{{ t('rooms.today.save') }}</button>
   </page>
 </template>
 
 <script setup>
+// The starter Today she brought when she moved in (design_block_world §5.7).
 const draft = useState('draft', '')
 const cursor = useState('cursor', '')
 const page = useQuery(() => ({
@@ -45,32 +251,21 @@ const page = useQuery(() => ({
   orderBy: [['id', 'desc']], limit: 20,
 }))
 const pending = useQuery({ type: 'task', where: { done: false }, limit: 0 })
+const all = useQuery({ type: 'task', limit: 0 })
 const tasks = computed(() => page.value?.items ?? [])
 const more = computed(() => page.value && page.value.total > tasks.value.length)
 const left = computed(() => pending.value?.total ?? 0)
+const progress = computed(() => {
+  const total = all.value?.total ?? 0
+  return total ? (total - left.value) / total : 0
+})
 const canSave = computed(() => draft.value.trim().length > 0)
 
 function nextPage() { if (more.value) cursor.value = tasks.value[tasks.value.length - 1].id }
 function firstPage() { cursor.value = '' }
 
-function label(id) {
-  return useRecord('task', id).value?.title ?? ''
-}
-
-function isDone(id) {
-  return useRecord('task', id).value?.done ?? false
-}
-
 function setDone(id, done) {
   db.update('task', id, { done })
-}
-
-function open(id) {
-  room.push('detail', { id })
-}
-
-function close() {
-  room.back()
 }
 
 function startAdd() {
@@ -81,7 +276,7 @@ function startAdd() {
 function save() {
   const name = draft.value.trim()
   if (!name) return
-  db.insert('task', { title: name })
+  db.insert('task', { title: name, done: false })
   firstPage()
   draft.value = ''
   room.back()

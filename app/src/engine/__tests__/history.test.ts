@@ -17,6 +17,7 @@ function fixture(wrap: (core: EngineCore) => EngineCore = (core) => core) {
     h = new RoomHistory(store);
   const engine = createEngine(wrap(wasm.core), rooms, undefined, store, {
     resolve: (p) => openBlueprint(h, p, p.id !== 'me'),
+    readArt: (hash) => h.readArt(hash),
     subscribe: (room, fn) =>
       h.onChange((id, e) => {
         if (id === room && e.kind !== 'create') fn();
@@ -26,6 +27,8 @@ function fixture(wrap: (core: EngineCore) => EngineCore = (core) => core) {
     log: LogicMessage[] = [],
     view = new NodeStore();
   c.subscribe((m) => {
+    // Today is a block room: its art arrives before the snapshot that uses it.
+    if (m.type === 'art') return view.receiveArt(m.arts);
     log.push(m);
     if (m.type === 'snapshot') view.applySnapshot(m);
     if (m.type === 'patch') view.applyPatch(m);
@@ -43,7 +46,7 @@ function fixture(wrap: (core: EngineCore) => EngineCore = (core) => core) {
       base: h.head('today').version,
       actor: 'her',
       size: 'small',
-      patch: { id: h.requestId(), ops: [{ op: 'set', node: 'draft', props: { skin: 'paper' } }] },
+      patch: { id: h.requestId(), ops: [{ op: 'set', node: 'draft', props: { placeholder: 'Edited' } }] },
     });
   return {
     db,
@@ -73,7 +76,7 @@ it('reloads Today at a turn boundary, keeps the add sheet and pending text, and 
     field = 'sheet/draft';
   try {
     await until(() => f.view.ready);
-    const initial = f.log[0];
+    const initial = f.log.find((m) => m.type === 'snapshot')!;
     if (initial.type !== 'snapshot') throw Error('No initial page snapshot');
     expect(f.store.load('today')?.hash).toBe(rooms.today.hash);
     const save = initial.nodes.find((n) => n.id.startsWith('sheet/') && n.type === 'button')!.id;
@@ -187,7 +190,7 @@ it('keeps queued input and submit when a superseded candidate fails during repla
   }));
   try {
     await until(() => f.view.ready);
-    const initial = f.log[0];
+    const initial = f.log.find((m) => m.type === 'snapshot')!;
     if (initial.type !== 'snapshot') throw Error('Missing snapshot');
     const save = initial.nodes.find((n) => n.id.startsWith('sheet/') && n.type === 'button')!.id;
     intercept = true;

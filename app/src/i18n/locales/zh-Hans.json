@@ -122,11 +122,8 @@
     },
     "today": {
       "focus_title": "现在",
-      "done": "已完成",
       "add": "添加任务",
-      "hint": "点一下任务就能查看。清单我帮你整理好。",
-      "mark_done": "已完成",
-      "back_to_list": "回到清单",
+      "hint": "做完一件就勾一件，清单我帮你整理好。",
       "add_title": "新任务",
       "add_label": "任务",
       "add_placeholder": "例如：买牛奶",
@@ -139,7 +136,8 @@
       "focus_body_other": "今天还剩 {{count}} 件事，一件一件来。"
     },
     "me": {
-      "bubble": "这是我的房间，现在还有点空！",
+      "bubble": "这是我的房间，随便坐！",
+      "water": "给植物浇水",
       "plant_other": "浇过 {{count}} 次水"
     }
   },

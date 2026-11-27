@@ -238,6 +238,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   );
   return (
     <View
+      testID="block-frame"
       style={{ alignItems: 'center' }}
       onLayout={(e) => {
         setWidth(e.nativeEvent.layout.width);

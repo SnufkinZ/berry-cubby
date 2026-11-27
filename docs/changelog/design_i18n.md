@@ -2,6 +2,11 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.6
+
+- Her room's keys are `rooms.me.*` (the doc said `rooms.her.*`). The
+  starter rooms add `rooms.me.water` and drop Today's detail-page keys.
+
 ## 0.2.5
 
 - `shell.arrange_page` and `shell.arrange_done` for the profile menu.

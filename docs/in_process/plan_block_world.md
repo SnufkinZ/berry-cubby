@@ -1043,3 +1043,25 @@ isolated engine 0.1.7. `feat/block-world` is at `a49b414`.
    shared light, glass, mist or `follow`; a row cutting a wrapped text
    frame short; a follower's offset when the pivot lands where a label
    wraps at an unmeasured width.
+
+### Starter Today and her room, first version
+
+**Date:** 2026-11-27
+**Change:** Claude rebuilt the bundled Today and her room as block rooms
+(`feat/starter-rooms`): Today on the chosen desk scene with a progress jar,
+checkbox tasks and an add sheet; her room with a plant that grows when
+watered. The detail page of the old Today is gone. The shell's routed
+tests now open block pages under Jest (Skia and Reanimated stand-ins, a
+screen reader's activation of block controls). On the web a block input's
+Enter now submits. The author judged the art below the Home sketch and
+noted that the shell chrome (a thick header row, the old navigation bar)
+does not suit block rooms; this version proves the platform and will be
+replaced.
+**Result:** Design 0.5.3, i18n 0.2.6. `feat/block-world` merges into
+`main`.
+**Next:**
+1. Shell chrome for block rooms, designed before code.
+2. Official art for Today (from the Home sketch) and her room (2–3 drafts).
+3. The MVP loop end to end, starting with the design of her mind and
+   memory. The product layer ships as a prototype first and is refined
+   later.

@@ -221,7 +221,11 @@ it('opens Today with 501 tasks and reaches the oldest task by paging its live qu
     // Use a separate fixture room to keep Today's first open an ordinary initial load.
     store.commit({...pkg,id:'seed'},cp,undefined,writes,new Date().toISOString(),prefix,true);
   }
-  const view=observe(createEngine(wasm.core,official,undefined,store).open({id:'today'}));
+  // Today is a block room: its art comes from the package, as installed history would serve it.
+  const source = { resolve: (p: RoomPackage) => p, subscribe: () => () => {}, readArt: (hash: string) => pkg.artObjects![hash] };
+  const view=observe(createEngine(wasm.core,official,undefined,store,source).open({id:'today'}));
+  const task = (n: { props?: Record<string, unknown> }, title?: string) =>
+    typeof n.props?.label === 'string' && (title ? n.props.label === title : n.props.label.startsWith('Task '));
   const reader=observe(createEngine(wasm.core,rooms,undefined,store).open({id:'open-tasks'}));
   try {
     await until(()=>view.log.some(m=>m.type==='snapshot'));
@@ -233,12 +237,11 @@ it('opens Today with 501 tasks and reaches the oldest task by paging its live qu
     for(let page=1; page<=25; page++) {
       const before=view.log.length;
       view.click(next.id.slice(2));
-      await until(()=>view.log.slice(before).some(m=>m.type==='patch' && m.upsert.some(n=>n.text?.some(v=>typeof v==='string' && v.startsWith('Task ')))));
+      await until(()=>view.log.slice(before).some(m=>m.type==='patch' && m.upsert.some(n=>task(n))));
     }
-    expect(view.log.some(m=>shows(m,'Task 0-1'))).toBe(true);
-    view.send({type:'pages',open:[{instance:'detail',page:'detail',params:{id:'0-1'}}]});
-    await until(()=>view.log.some(m=>m.type==='patch' && m.upsert.some(n=>n.id==='detail/done')));
-    view.send({type:'event',node:'detail/done',event:'change',value:true});
+    const oldest=view.log.flatMap(m=>m.type==='patch' ? m.upsert : []).find(n=>task(n,'Task 0-1'));
+    expect(oldest?.type).toBe('checkbox');
+    view.send({type:'event',node:oldest!.id,event:'change',value:true});
     await until(()=>reader.log.some(m=>m.type==='patch' && m.upsert.some(n=>
       n.text?.some(v=>typeof v==='object' && v.kind==='t' && JSON.stringify(v.vars?.count)==='{"kind":"number","value":500}'))));
     expect(view.log.filter(m=>m.type==='problem')).toEqual([]);

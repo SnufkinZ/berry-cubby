@@ -27,6 +27,50 @@ jest.mock('expo-localization', () => ({
   getCalendars: () => [{ timeZone: 'UTC', uses24hourClock: false }],
 }));
 jest.mock('../../design/fonts', () => ({ useAppFonts: () => true }));
+jest.mock('expo-battery', () => ({ useLowPowerMode: () => false }));
+// Today and her room are block rooms. Their controls and text are native views; the
+// pixels are drawn by Skia, which does not load under Jest, so it draws nothing here.
+jest.mock('@shopify/react-native-skia', () => {
+  const nothing: unknown = new Proxy(() => nothing, {
+    get: (_t, key) =>
+      key === '__esModule' ? true : key === 'then' ? undefined : key === Symbol.toPrimitive ? () => 0 : nothing,
+    apply: () => nothing,
+    construct: () => nothing as object,
+  });
+  const draw = () => null;
+  const components = ['Canvas', 'Group', 'Picture', 'ColorMatrix', 'Image', 'Paint'];
+  return new Proxy({}, {
+    get: (_t, key) =>
+      key === '__esModule' ? true
+        : key === 'useClock' ? () => ({ value: 0, get: () => 0 })
+        : components.includes(String(key)) ? draw
+        : nothing,
+  });
+});
+// Only block pages use Reanimated. expo-router's testing library mocks it with
+// `react-native-reanimated/mock`, which needs native worklets and comes out empty here,
+// so that module is replaced by a stand-in running UI-thread values on the JS thread.
+jest.mock('react-native-reanimated/mock', () => {
+  const React = jest.requireActual('react');
+  const { Text, View, ScrollView } = jest.requireActual('react-native');
+  const shared = <T,>(value: T) => ({
+    value,
+    get() { return this.value; },
+    set(next: T) { this.value = next; },
+    addListener() {}, removeListener() {}, modify() {},
+  });
+  return {
+    __esModule: true,
+    default: { Text, View, ScrollView, createAnimatedComponent: <C,>(c: C) => c },
+    useSharedValue: <T,>(v: T) => React.useState(() => shared(v))[0],
+    useDerivedValue: <T,>(f: () => T) => shared(f()),
+    useAnimatedReaction: () => {},
+    useAnimatedScrollHandler: () => () => {},
+    useAnimatedStyle: <T,>(f: () => T) => f(),
+    useReducedMotion: () => false,
+    isSharedValue: () => false,
+  };
+});
 jest.mock('../../engine/platform', () => {
   const { wasmCore } = jest.requireActual('../../engine/__tests__/wasmCore');
   const core = wasmCore();
@@ -53,21 +97,34 @@ beforeEach(async () => {
 
 const appDir = './src/app';
 
-/** Rooms lay out once their frame is measured; tests measure every frame on screen. */
+/**
+ * Rooms lay out once their frame is measured; tests measure every frame on screen.
+ * Block pages also measure each label before placing it; every label measures one line.
+ */
 async function measure() {
-  for (const f of [...screen.queryAllByTestId('room-frame'), ...screen.queryAllByTestId(/^canvas:/)]) {
+  const frames = ['room-frame', 'block-frame', /^canvas:/].flatMap((id) => screen.queryAllByTestId(id));
+  for (const f of frames) {
     await fireEvent(f, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 800 } } });
+  }
+  // Measuring labels are hidden and ignore touches, so RNTL neither finds nor fires on them by default.
+  for (const label of screen.queryAllByTestId('measure-label', { includeHiddenElements: true })) {
+    await act(() => label.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 120, height: 20 } } }));
   }
 }
 
 /** Waits for text, measuring frames that appear meanwhile. */
 async function see(text: string) {
+  await settle(() => !!screen.queryByText(text));
+  expect(screen.getByText(text)).toBeOnTheScreen();
+}
+
+/** Waits for a condition, measuring frames and labels that appear meanwhile. */
+async function settle(check: () => boolean) {
   for (let i = 0; i < 60; i++) {
     await measure();
-    if (screen.queryByText(text)) return;
+    if (check()) return;
     await act(() => new Promise((r) => setTimeout(r, 100)));
   }
-  expect(screen.getByText(text)).toBeOnTheScreen();
 }
 
 async function launch(url = '/') {
@@ -81,19 +138,43 @@ async function launch(url = '/') {
 /** The dock's tabs are reachable (it is hidden from accessibility while off screen). */
 const dockShown = () => screen.queryAllByRole('tab').length > 0;
 
+/**
+ * Activates a control as a screen reader does. Block-page controls ignore touches
+ * (fingers reach them through the canvas hit test, which needs real pixels), so
+ * RNTL's press would skip them.
+ */
+async function activate(control: ReturnType<typeof screen.getByRole>) {
+  // An accessibility click: no pointer type, and the control is its own target.
+  const click = { nativeEvent: {}, target: control, currentTarget: control, stopPropagation() {} };
+  await act(() => control.props.onClick(click));
+}
+
+/** Types into a block-page field; like its controls, it ignores touches until focused. */
+async function type(field: ReturnType<typeof screen.getByRole>, text: string) {
+  await act(() => field.props.onFocus());
+  await act(() => field.props.onChangeText(text));
+}
+
 describe('navigation shell (design_navigation §5)', () => {
-  it('opens on Today with the dock; a pushed page hides it and shows the way back; back returns', async () => {
+  it('opens on Today with the dock; checks a task; the add sheet hides the dock and adds a task', async () => {
     const r = await launch();
     expect(r.getPathname()).toBe('/room/today');
     expect(screen.getByRole('tab', { name: 'Today', selected: true })).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Morning walk'));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today/detail'), { timeout: 15000 });
-    await see('Back to the list');
-    expect(screen.getAllByRole('button', { name: 'Back' }).length).toBeGreaterThan(0);
-    expect(dockShown()).toBe(false);
+    await see('1 thing left today. One at a time.');
+    await activate(screen.getByRole('checkbox', { name: 'Morning walk' }));
+    await see('0 things left today. One at a time.');
+    expect(screen.getByRole('checkbox', { name: 'Morning walk' })).toBeChecked();
 
-    await fireEvent.press(screen.getByText('Back to the list'));
+    await activate(screen.getByRole('button', { name: 'Add a task' }));
+    await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
+    await see('Save');
+    expect(dockShown()).toBe(false);
+    await type(screen.getByLabelText('Task'), 'Call home');
+    await settle(() => !screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled);
+    await activate(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
+    await see('Call home');
+    await see('1 thing left today. One at a time.');
     await waitFor(() => expect(dockShown()).toBe(true));
   });
 
@@ -103,7 +184,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/me'), { timeout: 15000 });
     await see('Watered 0 times');
-    await fireEvent.press(screen.getByText('Watered 0 times'));
+    await activate(screen.getByRole('button', { name: 'Water the plant' }));
     await see('Watered 1 time');
     // Only her own `me` in the scene; the peeking figure is not shown in her room.
     expect(screen.getAllByRole('button', { name: 'Talk to Momo' })).toHaveLength(1);
@@ -132,7 +213,7 @@ describe('navigation shell (design_navigation §5)', () => {
 
     const r = await launch();
     const [figure] = screen.getAllByRole('button', { name: 'Talk to Momo' });
-    await fireEvent.press(figure);
+    await activate(figure);
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
 
     expect(await pressBack()).toBe(true);
@@ -142,7 +223,7 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(await pressBack()).toBe(false);
     spy.mockRestore();
 
-    await fireEvent.press(screen.getAllByRole('button', { name: 'Talk to Momo' })[0]);
+    await activate(screen.getAllByRole('button', { name: 'Talk to Momo' })[0]);
     await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
     await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
     expect(dockShown()).toBe(false);
@@ -168,13 +249,16 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
   });
 
-  it('puts Today beneath a cold-start link to a sub-page', async () => {
-    const r = await renderRouter(appDir, { initialUrl: '/room/today/detail?id=2' });
+  it('puts Today beneath a cold-start link to a sheet', async () => {
+    const r = await renderRouter(appDir, { initialUrl: '/room/today/sheet/add' });
     await act(async () => jest.runOnlyPendingTimers()); // the cold-start redirect
     jest.useRealTimers();
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today/detail'), { timeout: 15000 });
-    await see('Back to the list');
-    await fireEvent.press(screen.getByText('Back to the list'));
+    await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
+    await see('Save');
+    await type(screen.getByLabelText('Task'), 'Call home');
+    await settle(() => !screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled);
+    await activate(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
+    await see('Call home');
   });
 });

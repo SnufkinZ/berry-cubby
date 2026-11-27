@@ -2,6 +2,12 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.3
+
+- §5.7: the first starter Today (desk scene, progress jar, checkbox tasks,
+  add sheet) and her room (plant that grows when watered); the art is not
+  final. Implementation status updated.
+
 ## 0.5.2
 
 - §5.10 moving together as built: canvas followers move with the pivot in

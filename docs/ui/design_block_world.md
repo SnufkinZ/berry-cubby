@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.2
+> **Version:** 0.5.3
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -28,8 +28,9 @@ delivery and the persisted block mode. Block rooms are drawn as full pages
 on the block grid (§5.2) with the pack's default skins, arrange mode and
 the increased-contrast reveal (§5.5), window light (§5.9), moving together
 and `$sky` bindings (§5.9, §5.10). Not yet implemented: functional blocks
-beyond the default controls, script art delivery, the page checker (§7.1)
-and the starter layout (§5.7).
+beyond the default controls, script art delivery and the page checker
+(§7.1). The starter layout (§5.7) exists in a first version whose art is
+not final.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -1079,6 +1080,16 @@ bundled code supplies their data and behaviour. They are presented as what
 she brought when she moved in, and they work with her scripts switched off.
 From the first launch they are hers: every change goes through the
 room history and can be undone (design_patch_log).
+
+The first version proves the platform; its art is not final, and the
+shell chrome around block rooms still has to be redesigned (§5.8):
+- **Today:** a desk scene under a window, with a glass jar on the desk
+  whose art steps (0, ¼, ½, ¾, full) with the share of tasks done; a
+  notebook with the count left and the tasks as checkboxes, checked and
+  unchecked in place; an add-task sheet; her figure with a line.
+- **Her room:** a window, a shelf, a rug and a lamp, her figure (tapping
+  her opens the floating dialog), and a potted plant whose art steps with
+  the times it was watered (0, 1, 3, 6, 10).
 
 ### 5.8 Platform bands and the navigation bar
 
