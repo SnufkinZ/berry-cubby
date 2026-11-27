@@ -242,7 +242,7 @@ export class GuestRoom {
   finish(msg?: GuestMessage) {
     if (this.navigationOverflow) throw new Error('navigation limit');
     if (msg?.type === 'resync' || (msg?.type === 'pages' && !this.described)) this.snapshot();
-    else if (msg && this.described) this.patch(this.acks);
+    else if (msg && this.described) this.patch(this.acks, msg.type === 'pages');
     if (msg) this.flushNav();
     else this.pendingNav = [];
     this.currentInstance = '';
@@ -435,9 +435,9 @@ export class GuestRoom {
     }
   }
 
-  private patch(acks: Record<NodeId, number>) {
+  private patch(acks: Record<NodeId, number>, alwaysReply: boolean) {
     const hasAcks = Object.keys(acks).length > 0;
-    if (!this.renderDirty && !hasAcks) return;
+    if (!this.renderDirty && !hasAcks && !alwaysReply) return;
     const prev = this.last;
     const next = this.renderDirty ? this.render() : null;
     const upsert: RenderNode[] = [];
@@ -455,7 +455,7 @@ export class GuestRoom {
       }
       this.last = next;
     }
-    if (!upsert.length && !remove.length && roots === undefined && !hasAcks) return;
+    if (!upsert.length && !remove.length && roots === undefined && !hasAcks && !alwaysReply) return;
     this.rev += 1;
     this.emit({
       type: 'patch',

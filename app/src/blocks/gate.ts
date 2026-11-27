@@ -11,7 +11,7 @@ import { chrome as tokens, resolveTheme, themes } from '../design/tokens.ts';
 import { resolveArt } from './stageA.ts';
 import { packChrome } from './packChrome.ts';
 import { CHROME_ICONS } from './types.ts';
-import type { BlockRef, BlockType, RGB, State, StylePack } from './types.ts';
+import type { Art, BlockRef, BlockType, RGB, State, StylePack } from './types.ts';
 
 
 /** The colours text can sit on inside a cluster of this block. */
@@ -38,6 +38,35 @@ export function passes(pack: StylePack, text: string, ref: BlockRef): boolean {
   if (!fg) return false;
   const bgs = textBackgrounds(pack, ref);
   return bgs.length > 0 && bgs.every(bg => contrast(fg, bg) >= Math.max(MIN_CONTRAST.small, MIN_CONTRAST.large));
+}
+
+function compositedEnds(colour: RGB, opacity: number): RGB[] {
+  const [r, g, b] = parse(colour);
+  return [0, 255].map(value => {
+    const backdrop = value * (1 - opacity);
+    return format([r * opacity + backdrop, g * opacity + backdrop, b * opacity + backdrop]);
+  });
+}
+
+/** Official glyphs are centred on their button faces. Sample each occupied glyph cell. */
+function iconBackground(pack: StylePack, face: Art, icon: Art) {
+  const background = resolveArt(face, pack);
+  const glyph = resolveArt(icon, pack);
+  if (background.unknown.length || glyph.unknown.length) return [];
+  const offsetX = Math.floor((background.w - glyph.w) / 2);
+  const offsetY = Math.floor((background.h - glyph.h) / 2);
+  const colours = new Set<RGB>();
+  for (let y = 0; y < glyph.h; y++) {
+    for (let x = 0; x < glyph.w; x++) {
+      if (!glyph.cells[y * glyph.w + x]) continue;
+      const atX = x + offsetX, atY = y + offsetY;
+      if (atX < 0 || atX >= background.w || atY < 0 || atY >= background.h) return [];
+      const cell = background.cells[atY * background.w + atX];
+      if (!cell || cell.opacity !== 'solid') return [];
+      colours.add(cell.colour);
+    }
+  }
+  return [...colours];
 }
 
 function refsOfKey(key: string): BlockRef[] {
@@ -76,6 +105,7 @@ export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_T
         for (const cell of raster.cells) if (cell) colours.add(cell.colour);
       }
       check(fg, [...colours], 'chrome icon on ' + name);
+      if (name === 'tab') check(chrome.ink, [...colours], 'chrome back icon on pixel button');
     }
     for (const name of CHROME_ICONS) {
       const art = chrome.icons[name]!;
@@ -84,15 +114,14 @@ export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_T
         out.push({ kind: 'bad-chrome', detail: name + ' icon' });
     }
     if (chrome.ring.grain !== 'half') out.push({ kind: 'bad-chrome', detail: 'ring skin' });
+    check(chrome.ink, iconBackground(pack, chrome.ring, chrome.icons.avatar!), 'chrome avatar on pixel ring');
     for (const theme of Object.values(themes)) {
       const colours = resolveTheme(theme).semantic;
       check(chrome.inkActive, [colours['surface-raised']], 'chrome active icon on raised circle');
-      for (const tint of [tokens.dock, tokens.dockSolid]) {
-        const fill = parse(colours[tint.color]);
-        const backgrounds = [0, 255].map(bg => format(fill.map(channel =>
-          channel * tint.opacity + bg * (1 - tint.opacity)) as [number, number, number]));
-        check(chrome.inkMuted, backgrounds, 'chrome muted icon on smooth dock');
-      }
+      const button = tokens.button;
+      check(chrome.ink, compositedEnds(colours[button.color], button.opacity), 'chrome icons on smooth buttons');
+      for (const tint of [tokens.dock, tokens.dockSolid])
+        check(chrome.inkMuted, compositedEnds(colours[tint.color], tint.opacity), 'chrome muted icon on smooth dock');
     }
   }
   const pageText = pack.page?.text;

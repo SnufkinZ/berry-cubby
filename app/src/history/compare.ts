@@ -11,9 +11,15 @@ interface Item {
   parent?: string;
 }
 function overlaps(a: TreeNode, b: TreeNode) {
-  const x = a.cell,
-    y = b.cell;
-  return !!x && !!y && x.x < y.x + y.w && y.x < x.x + x.w && x.y < y.y + y.h && y.y < x.y + x.h;
+  const x = a.cell, y = b.cell;
+  if (!x || !y || x.x >= y.x + y.w || y.x >= x.x + x.w) return false;
+  const xFromChrome = x.from === 'chrome', yFromChrome = y.from === 'chrome';
+  if (xFromChrome === yFromChrome) return x.y < y.y + y.h && y.y < x.y + x.h;
+  // The chrome-relative box moves down by the measured band. Treat a pair
+  // as overlapping if it can overlap for any nonnegative band on any device.
+  const moving = xFromChrome ? x : y;
+  const fixed = xFromChrome ? y : x;
+  return moving.y < fixed.y + fixed.h;
 }
 function sameCell(a: TreeNode, b: TreeNode) {
   const x = a.cell, y = b.cell;

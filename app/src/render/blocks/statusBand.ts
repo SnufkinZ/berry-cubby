@@ -7,12 +7,11 @@ import type { RGB, ShaderPack, StylePack } from '../../blocks/types';
 const still = { at: 0, phase: 0, ripple: 0, frames: {} };
 
 /** Sample the painted cells beneath the status bar using their pack colours and current sky. */
-export function statusSampler(pieces: readonly Piece[], pack: StylePack, width: number) {
-  const builder = makeSceneBuilder(pack, true);
+export function statusSampler(pieces: readonly Piece[], pack: StylePack, width: number, builder = makeSceneBuilder(pack, true)) {
   const ref = resolveRef(pack.page.backdrop);
   const background = ref && pack.materials[ref.type.id]?.colours[ref.colour]?.base;
   const layers = pieces.filter(piece => !piece.pageBackdrop).map(piece => ({
-    piece, raster: () => builder.raster(piece, still),
+    piece, raster: () => builder.raster({ ...piece, clip: undefined }, still),
   }));
   return (row: number, rows: number, hour: number, shader: ShaderPack, lit: boolean): 'light' | 'dark' => {
     const sky = skyAt(shader, hour);

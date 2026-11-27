@@ -107,6 +107,7 @@ export interface BlockCanvasProps {
   shaderPack?: ShaderPack;
   hour?: number;
   lowPower?: boolean;
+  onLightingChange?: (lighting: boolean) => void;
   onBufferBuild?: (m: { firstMs: number; loopMs: number; tiles: number }) => void;
   viewport?: { x: number; y: number; w: number; h: number };
   /** Direct manipulation overrides automatic hop animations for these pieces. */
@@ -141,6 +142,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     shaderPack = WARM_CABIN_SHADER,
     hour,
     lowPower,
+    onLightingChange,
     viewport,
     drag,
     onBufferBuild,
@@ -155,6 +157,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const canvasRef = (__DEV__ && previewCanvas?.canvas) || localCanvas;
   const deviceSaving = useDevicePower();
   const lighting = shader && canLight && !deviceSaving && !lowPower;
+  useEffect(() => onLightingChange?.(lighting), [lighting, onLightingChange]);
   const clock = useClock();
   const builder = useMemo(() => makeSceneBuilder(pack), [pack]);
   const { layers, textMotions, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(

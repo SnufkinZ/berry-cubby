@@ -1,4 +1,4 @@
-import { DENSITIES, blockPt, blockPx, columnBlocks, halfPx, minHitBlocks, narrowestColumn } from '../grid';
+import { DENSITIES, blockPt, blockPx, columnBlocks, halfPt, halfPx, minHitBlocks, narrowestColumn } from '../grid';
 
 describe('grid geometry', () => {
   it('sizes blocks as floor(3r), never wider than 3pt', () => {
@@ -11,6 +11,7 @@ describe('grid geometry', () => {
     expect(halfPx(1)).toBe(1);
     expect(halfPx(2.625)).toBe(3);
     expect(halfPx(3)).toBe(4);
+    expect(16 * halfPt(3) * 3).toBe(64);
   });
 
   it('finds the narrowest column of 106 blocks at 320pt', () => {

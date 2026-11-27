@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { blockPt, columnBlocks } from '../blocks/grid';
+import { blockPt, columnBlocks, halfPt } from '../blocks/grid';
 import { useRoomBlocks } from '../render/session';
 import { Text } from '../design/components';
 import { Icon } from '../design/icons';
@@ -170,7 +170,7 @@ export function Dock() {
                 }
               >
                 {glyph && art
-                  ? <ChromeArt art={glyph} pack={pack} unit={1.5} ink={it.active ? art.inkActive : art.inkMuted} />
+                  ? <ChromeArt art={glyph} pack={pack} unit={halfPt(scale)} ink={it.active ? art.inkActive : art.inkMuted} />
                   : <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />}
               </View>
             </Pressable>

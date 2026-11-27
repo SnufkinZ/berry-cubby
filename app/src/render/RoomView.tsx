@@ -36,6 +36,7 @@ export interface PageViewProps {
   header?: (title: Segment[] | string | undefined, blocks: boolean) => ReactNode;
   blockChrome?: {
     insets: ChromeInsets;
+    clearLegacyTop?: boolean;
     statusRows: number;
     onStatusStyle: (style: 'light' | 'dark') => void;
     overlay: (title: Segment[] | string | undefined, scroll: Animated.Value) => ReactNode;
@@ -78,17 +79,20 @@ export function PageView({
   const blocks = useSyncExternalStore(store.subscribeTree, () => store.blocks);
   const { scale } = useWindowDimensions();
   const block = blockPt(scale);
-  const [chromeScroll] = useState(() => new Animated.Value(initialScrollY ?? 0));
-  const [scrollRow, setScrollRow] = useState(() => Math.floor((initialScrollY ?? 0) / block));
-  const lastScrollY = useRef(initialScrollY ?? 0);
+  const [chromeScroll] = useState(() => new Animated.Value(0));
+  const [scrollY, setScrollY] = useState(0);
+  const lastScrollY = useRef(blockChrome ? 0 : initialScrollY ?? 0);
   const scrollTarget = useRef<SharedValue<number> | null>(null);
   const attachScroll = useCallback((target: SharedValue<number> | null) => {
     scrollTarget.current = target;
     target?.set(lastScrollY.current);
   }, []);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const fullBleed = blocks && !!blockChrome;
-  const frameInsets = fullBleed ? { top: 0, bottom: suspended ? insets?.bottom ?? 0 : 0 }
+  const fullBleed = !!blockChrome;
+  const frameInsets = blockChrome ? {
+    top: suspended ? blockChrome.insets.top * block : 0,
+    bottom: suspended ? insets?.bottom ?? 0 : 0,
+  }
     : blocks && insets && !suspended ? { top: insets.top, bottom: 0 } : insets;
   const title = rootNode?.type === 'page' ? (rootNode.props.title as Segment[] | string | undefined) ?? undefined : undefined;
   return (
@@ -103,12 +107,13 @@ export function PageView({
         onViewportHeight={setViewportHeight}
         scrollThrottle={fullBleed ? 16 : undefined}
         edgeToEdge={fullBleed}
-        onScrollY={blocks ? (y) => {
+        onScrollY={blocks || fullBleed ? (y) => {
           lastScrollY.current = y;
           scrollTarget.current?.set(y);
           if (fullBleed) {
             chromeScroll.setValue(Math.max(0, y));
-            setScrollRow(Math.floor(Math.max(0, y) / block));
+            const next = Math.max(0, y);
+            setScrollY(previous => Math.floor(previous / block) === Math.floor(next / block) ? previous : next);
           }
           onScrollY?.(y);
         } : onScrollY}
@@ -125,16 +130,17 @@ export function PageView({
             openPortal={(room, page) => session.openPortal(instance, room, page)}
             scrollTarget={scroll ? attachScroll : undefined}
             topInset={fullBleed ? 0 : insets?.top}
-            chrome={fullBleed ? blockChrome.insets : undefined}
+            chrome={blockChrome?.insets}
+            clearLegacyTop={blockChrome?.clearLegacyTop}
             statusRows={blockChrome?.statusRows}
-            scrollRow={scrollRow}
+            scrollRow={Math.floor(scrollY / block)}
             onStatusStyle={blockChrome?.onStatusStyle}
             bottomInset={insets?.bottom}
             viewportHeight={scroll ? viewportHeight : undefined}
           />
         ) : root ? <NodeView id={root} parentType="room" /> : null}
       </RoomFrame>
-      {fullBleed ? blockChrome.overlay(title, chromeScroll) : null}
+      {blockChrome?.overlay(title, chromeScroll)}
     </RoomContext.Provider>
   );
 }

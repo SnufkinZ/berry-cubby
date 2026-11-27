@@ -7,6 +7,14 @@ import { ROOMS, ROOM_PACKAGES, WORLD } from './config';
 
 export const roomHistory = new RoomHistory(deviceStore);
 const blockModes = new Map<string, boolean>();
+// The first block Today predates clear="chrome". Its saved copies keep the
+// Add form usable without rewriting their blueprint, edits or history.
+const TODAY_BEFORE_CHROME = '442f9efef3af0ec1cfa374045dc5c5d35af86550d075105c054aeede5e5c730d';
+let legacyToday = false;
+
+export function needsLegacyTopClearance(room: string, page: string | undefined) {
+  return room === 'today' && page === 'add' && legacyToday;
+}
 
 /** The catalog follows the user's stored copy, with the bundled blueprint as its first-install default. */
 export function roomUsesBlocks(id: string) {
@@ -47,6 +55,7 @@ export async function prepareRoomCatalog() {
   for (const id of Object.keys(ROOM_PACKAGES)) {
     try {
       const head = roomHistory.existingHead(id);
+      if (id === 'today') legacyToday = !!head && roomHistory.blueprintHash(id) === TODAY_BEFORE_CHROME;
       if (head) {
         WORLD.rooms[id].pages = head.document.pages.map((p) => p.name);
         blockModes.set(id, head.document.blocks === true);

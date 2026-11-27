@@ -84,3 +84,10 @@ it('checks the active icon against both the tile and the smooth raised circle', 
     kind: 'bad-chrome', detail: 'missing colours, skins or icons',
   });
 });
+
+it('rejects chrome ink that passes against the title outline but disappears on buttons', () => {
+  const pack = { ...WARM_CABIN, chrome: { ...WARM_CABIN.chrome!, ink: 'paper', outline: 'ink' } };
+  expect(checkPack(pack).map(problem => problem.detail)).toEqual(expect.arrayContaining([
+    'chrome avatar on pixel ring', 'chrome back icon on pixel button', 'chrome icons on smooth buttons',
+  ]));
+});

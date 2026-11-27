@@ -3,12 +3,19 @@
  * routes and layout, the official rooms running in the engine (QuickJS as
  * WebAssembly in a worker thread).
  */
+import { render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, renderRouter, screen, testRouter, waitFor } from 'expo-router/testing-library';
-import { BackHandler, StyleSheet } from 'react-native';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
 import type { SqlConnection } from '../../data/store';
+import { openBlueprint } from '../../history/packages';
+import type { LogicMessage } from '../../protocol';
+import { PageView } from '../../render/RoomView';
+import { RoomSession } from '../../render/session';
+import { ROOM_PACKAGES } from '../config';
+import { roomHistory } from '../roomHistory';
 
 // Exercise the same SQL and migrations as the installed app, with an isolated database.
 let mockDb: SqlConnection;
@@ -298,4 +305,72 @@ it('uses the same tab targets and page layout after a session bar override', asy
   expect(frame('dock-smooth')).toMatchObject({ height: bar.height, width: bar.width, bottom: bar.bottom });
   expect(frame('block-bottom-band')).toEqual(band);
   expect(targets()).toEqual(tabs);
+});
+
+it('starts the title at the actual position when the remembered offset cannot be restored', async () => {
+  await launch();
+  await fireEvent.scroll(screen.getByTestId('block-page-scroll'), { nativeEvent: {
+    contentOffset: { x: 0, y: 200 }, contentSize: { width: 390, height: 1500 },
+    layoutMeasurement: { width: 390, height: 800 },
+  } });
+  const opacity = () => StyleSheet.flatten(screen.getByTestId('block-title-motion').props.style).opacity;
+  expect(opacity()).toBe(0);
+  await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+  await see('Watered 0 times');
+  await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
+  await see('Morning walk');
+  expect(opacity()).toBe(1);
+});
+
+it.each([false, true])('keeps back and retry available after suspension (has snapshot: %s)', async hasSnapshot => {
+  const session = new RoomSession();
+  const listeners = new Set<(message: LogicMessage) => void>();
+  const retry = jest.fn();
+  session.open({ open: () => ({
+    send: () => {}, close: () => {}, retry,
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+  }) }, 'room');
+  const receive = (message: LogicMessage) => listeners.forEach(listener => listener(message));
+  if (hasSnapshot) receive({ type: 'snapshot', protocol: 0, blocks: true, rev: 0, roots: {}, nodes: [] });
+  const view = await render(<PageView session={session} instance="p1" kind="service" blockChrome={{
+    insets: { top: 50, bottom: 0 }, statusRows: 16, onStatusStyle: () => {},
+    overlay: () => <Text accessibilityRole="button">Back</Text>,
+  }} />);
+  try {
+    await act(() => receive({ type: 'problem', problem: { code: 'room_suspended', detail: 'test' } }));
+    await measure();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(StyleSheet.flatten(screen.getByTestId('room-frame').props.style).paddingTop).toBeGreaterThan(100);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  } finally {
+    await view.unmount();
+    session.close();
+  }
+});
+
+it('keeps the pre-chrome Today add form clear of the overlay without rewriting the installed room', async () => {
+  // This test owns the mocked SQLite database and seeds a previously installed blueprint.
+  mockDb.execSync("DELETE FROM rooms WHERE room='today'; DELETE FROM versions WHERE room='today'; DELETE FROM owners WHERE room='today'");
+  const original = ROOM_PACKAGES.today;
+  openBlueprint(roomHistory, {
+    ...original,
+    hash: '442f9efef3af0ec1cfa374045dc5c5d35af86550d075105c054aeede5e5c730d',
+    pages: original.pages.map(page => {
+      if (page.name !== 'add') return page;
+      const { clear: _clear, ...props } = page.tree.props!;
+      return { ...page, tree: { ...page.tree, props } };
+    }),
+  }, true);
+  const before = roomHistory.head('today');
+  await launch();
+  await testRouter.push('/room/today/add');
+  await see('Save');
+  const input = screen.getByLabelText('Task');
+  let box = input.parent;
+  while (box && StyleSheet.flatten(box.props.style)?.overflow !== 'hidden') box = box.parent;
+  expect(box).not.toBeNull();
+  const band = StyleSheet.flatten(screen.getByTestId('block-top-band').props.style);
+  expect(StyleSheet.flatten(box!.props.style).top).toBeGreaterThanOrEqual(band.height);
+  expect(roomHistory.head('today')).toEqual(before);
 });

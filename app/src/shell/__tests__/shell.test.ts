@@ -199,5 +199,6 @@ it('chooses light or dark status icons from the sky and the blocks currently und
   const sample = statusSampler([piece], WARM_CABIN, 100);
   expect(sample(0, 16, 12, WARM_CABIN_SHADER, true)).toBe('dark');
   expect(sample(0, 16, 23, WARM_CABIN_SHADER, true)).toBe('light');
+  expect(sample(0, 16, 23, WARM_CABIN_SHADER, false)).toBe('dark');
   expect(sample(30, 16, 12, WARM_CABIN_SHADER, true)).toBe('light');
 });

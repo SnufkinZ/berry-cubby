@@ -76,11 +76,17 @@ export function RoomFrame({
     if (scrollRef.current?.setNativeProps) scrollRef.current.setNativeProps({ scrollEnabled: enabled });
     else setEnabled(enabled);
   }, []);
-  const restored = useRef(!initialScrollY);
+  const [startY] = useState(initialScrollY ?? 0);
+  const restored = useRef(!startY);
   const viewport = useRef(0);
   const content = useRef(0);
+  const lastScrollTopToken = useRef(scrollTopToken);
   useEffect(() => {
-    if (scrollTopToken) scrollRef.current?.scrollTo({ y: 0, animated: true });
+    if (scrollTopToken && scrollTopToken !== lastScrollTopToken.current) {
+      restored.current = true;
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }
+    lastScrollTopToken.current = scrollTopToken;
   }, [scrollTopToken]);
   useEffect(
     () => () => {
@@ -106,7 +112,7 @@ export function RoomFrame({
   );
   if (!scroll) return column;
   const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
-    if (restored.current) onScrollY?.(e.nativeEvent.contentOffset.y);
+    if (restored.current || edgeToEdge) onScrollY?.(e.nativeEvent.contentOffset.y);
     if (!onScrollActivity) return;
     if (!settle.current) onScrollActivity(true);
     else clearTimeout(settle.current);
@@ -117,10 +123,9 @@ export function RoomFrame({
   };
   /** Restores the remembered offset once the page can scroll that far. */
   const tryRestore = () => {
-    if (restored.current || !initialScrollY || !viewport.current) return;
-    if (content.current - viewport.current < initialScrollY) return;
+    if (restored.current || !viewport.current || content.current - viewport.current < startY) return;
     restored.current = true;
-    scrollRef.current?.scrollTo({ y: initialScrollY, animated: false });
+    scrollRef.current?.scrollTo({ y: startY, animated: false });
   };
   const onContentSizeChange = (_w: number, h: number) => {
     content.current = h;
@@ -137,6 +142,7 @@ export function RoomFrame({
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
       onScroll={onScroll}
+      onScrollBeginDrag={edgeToEdge ? () => { restored.current = true; } : undefined}
       onContentSizeChange={onContentSizeChange}
       onLayout={(e) => {
         viewport.current = e.nativeEvent.layout.height;

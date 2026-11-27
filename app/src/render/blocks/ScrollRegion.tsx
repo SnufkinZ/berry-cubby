@@ -7,13 +7,14 @@ import type { Box } from './pageLayout';
 
 /** The native gesture translates the surface and its controls together. JS only
  * installs the next buffered window when its UI-thread offset changes band. */
-export function ScrollRegion({ box, height, B, initial, children, onRest }: {
+export function ScrollRegion({ box, height, B, initial, children, onRest, onVisibleRow }: {
   box: Box;
   height: number;
   B: number;
   initial: number;
   children: (window: Box) => ReactNode;
   onRest: (row: number) => void;
+  onVisibleRow?: (row: number) => void;
 }) {
   const [first] = useState(initial);
   const offset = useSharedValue(first);
@@ -33,6 +34,9 @@ export function ScrollRegion({ box, height, B, initial, children, onRest }: {
   useAnimatedReaction(() => Math.floor(offset.get() / stride), (next, previous) => {
     if (next !== previous) scheduleOnRN(setBand, next);
   }, Platform.OS === 'web' ? [offset, stride] : undefined);
+  useAnimatedReaction(() => onVisibleRow ? Math.floor(offset.get()) : null, (next, previous) => {
+    if (onVisibleRow && next !== null && next !== previous) scheduleOnRN(onVisibleRow, next);
+  }, Platform.OS === 'web' ? [offset, onVisibleRow] : undefined);
   const window = useMemo(() => ({
     x: 0, y: Math.max(0, band - 1) * stride, w: box.w, h: box.h + 3 * stride,
   }), [band, stride, box.w, box.h]);

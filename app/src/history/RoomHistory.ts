@@ -189,6 +189,11 @@ export class RoomHistory {
       return row && { version: row.n, document: this.document(db, row) };
     });
   }
+  blueprintHash(room: string) {
+    return this.store.read(db => db.getFirstSync<{ hash: string }>(
+      "SELECT json_extract(blueprint,'$.hash') AS hash FROM rooms WHERE room=?", room,
+    )?.hash);
+  }
   head(room: string) {
     const head = this.existingHead(room);
     if (!head) throw new DataError('unknown-target', 'Unknown room ' + room);

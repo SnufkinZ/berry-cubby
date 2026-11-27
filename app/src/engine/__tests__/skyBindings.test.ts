@@ -152,3 +152,29 @@ it('updates only chrome bindings for the changed page instance, including art va
     await wasm.close();
   }
 });
+
+it('acknowledges a chrome-only pages update without re-evaluating an unrelated binding', async () => {
+  const room = buildBlueprint(compileRoom(`<template blocks>
+    <text-frame id="label">{{ read() }}</text-frame>
+    </template><script setup>
+    let calls = 0
+    function read() { return String(++calls) }
+    </script>`, 'plain'));
+  const wasm = wasmCore();
+  const conn = createEngine(wasm.core, { plain: room }).open({ id: 'plain' });
+  const messages: LogicMessage[] = [];
+  conn.subscribe(message => messages.push(message));
+  const send = (top: number) => conn.send({
+    type: 'pages', open: [{ page: 'main', instance: 'p1', params: {}, chrome: { top, bottom: 4 } }],
+  });
+  try {
+    send(18);
+    await until(() => messages.some(m => m.type === 'snapshot'));
+    send(33);
+    await until(() => messages.some(m => m.type === 'patch'));
+    expect(messages.find(m => m.type === 'patch')).toEqual({ type: 'patch', rev: 1, upsert: [], remove: [] });
+  } finally {
+    conn.close();
+    await wasm.close();
+  }
+});

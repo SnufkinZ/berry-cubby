@@ -30,6 +30,11 @@ export function blockPt(r: number): number {
   return blockPx(r) / r;
 }
 
+/** A half-grain cell's width in points, snapped to whole physical pixels. */
+export function halfPt(r: number): number {
+  return halfPx(r) / r;
+}
+
 /** Blocks a column holds, and the leftover pixels on each side. */
 export function columnBlocks(widthPt: number, r: number): { blocks: number; inset: number } {
   const px = Math.floor(widthPt * r + 1e-9);

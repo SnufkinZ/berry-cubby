@@ -1,4 +1,4 @@
-import { intersect, type PageBox } from './pageLayout';
+import { applyScroll, intersect, type PageBox } from './pageLayout';
 
 export interface ScrollLayer {
   region: PageBox;
@@ -55,4 +55,18 @@ export function scrollLayers(boxes: PageBox[], paints: (id: string) => boolean) 
     }
   }
   return { outer: boxes.filter(b => !owned.has(b.id)), layers };
+}
+
+/** Combine the page compositor's offsets with the live offsets of its separate canvases. */
+export function projectScrollLayers(
+  boxes: PageBox[], layers: ScrollLayer[], offsets: ReadonlyMap<string, number>, live: ReadonlyMap<string, number>,
+) {
+  const visible = new Map(offsets);
+  function include(layer: ScrollLayer) {
+    const row = live.get(layer.region.id);
+    if (row !== undefined) visible.set(layer.region.id, row);
+    layer.layers.forEach(include);
+  }
+  layers.forEach(include);
+  return applyScroll(boxes, visible);
 }

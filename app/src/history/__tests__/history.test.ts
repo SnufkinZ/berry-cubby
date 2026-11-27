@@ -232,6 +232,21 @@ it.each(['lamp', 'clock'])('protects %s during bring-to-front but records just o
   expect(f.h.changedSince(room, 1).nodes.sort()).toEqual(['clock', 'lamp']);
   f.close();
 });
+it.each(['lamp', 'clock'])('protects %s when two layers with different origins can overlap', pin => {
+  const f = fixture();
+  const doc = structuredClone(document);
+  const [lamp, clock] = doc.pages[0].tree.children![0].children!;
+  lamp.cell = { ...cell, from: 'chrome' };
+  clock.cell = { ...cell, y: 18, from: 'page' };
+  f.h.create({ ...init, blueprint: { ...init.blueprint, document: doc } });
+  f.h.pin({ room, node: pin, pinned: true });
+  const front: StructuralPatch['ops'] = [{ op: 'move', node: 'lamp', at: { cell: lamp.cell } }];
+  expect(f.change('mixed', front, 'her')).toEqual({ ok: false, reason: 'pinned', nodes: [pin] });
+  expect(f.change('mixed', front).ok).toBe(true);
+  expect(f.h.history(room, 1)[0].changes.changed).toHaveLength(1);
+  f.close();
+});
+
 it('ignores drawing order between disjoint canvas items', () => {
   const f = fixture();
   f.create();

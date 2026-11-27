@@ -23,6 +23,7 @@ interface Props {
   focused?: string;
   offsets: ReadonlyMap<string, number>;
   onRest: (id: string, row: number) => void;
+  onVisibleRow?: (id: string, row: number) => void;
   control: (box: PageBox) => ReactNode;
   onTap: BlockCanvasProps['onTap'];
   onPressState: BlockCanvasProps['onPressState'];
@@ -48,11 +49,12 @@ function Content(props: Props & { window: Box }) {
 }
 
 export function ScrollLayerView(props: Props) {
-  const { region } = props.layer;
-  const rememberOffset = props.onRest;
+  const { layer: { region }, onRest: rememberOffset, onVisibleRow: reportVisibleRow } = props;
   const onRest = useCallback((row: number) => rememberOffset(region.id, row), [rememberOffset, region.id]);
+  const onVisibleRow = useCallback((row: number) => reportVisibleRow?.(region.id, row), [reportVisibleRow, region.id]);
   return <ScrollRegion box={region.content} height={region.scrollHeight!} B={props.B}
-    initial={props.offsets.get(region.id) ?? 0} onRest={onRest}>
+    initial={props.offsets.get(region.id) ?? 0} onRest={onRest}
+    onVisibleRow={reportVisibleRow ? onVisibleRow : undefined}>
     {window => <Content {...props} window={window} />}
   </ScrollRegion>;
 }

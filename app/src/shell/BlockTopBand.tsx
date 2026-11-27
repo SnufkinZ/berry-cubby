@@ -1,5 +1,6 @@
 import { useLayoutEffect, type ReactNode } from 'react';
-import { Animated, Pressable, Text as NativeText, View, type TextStyle } from 'react-native';
+import { Animated, Pressable, Text as NativeText, View, useWindowDimensions, type TextStyle } from 'react-native';
+import { halfPt } from '../blocks/grid';
 import { Icon } from '../design/icons';
 import { maxFontSizeMultiplier, useTheme, useTypography } from '../design/theme';
 import { chrome, shadow, space, withAlpha } from '../design/tokens';
@@ -42,6 +43,7 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
   const { script } = useLocale();
   const rtl = useDirection() === 'rtl';
   const typography = useTypography('title');
+  const half = halfPt(useWindowDimensions().scale);
   const { pack, art, variant } = useBlockChromeLook();
   const ink = art?.ink ?? s.ink;
   const outline = art?.outline ?? s['surface-raised'];
@@ -49,7 +51,7 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
   const glyph = (name: 'back' | 'avatar') => {
     const icon = art?.icons[name];
     return icon
-      ? <ChromeArt art={icon} pack={pack} unit={1.5} ink={ink} mirror={name === 'back' && rtl} />
+      ? <ChromeArt art={icon} pack={pack} unit={half} ink={ink} mirror={name === 'back' && rtl} />
       : <Icon name={name === 'avatar' ? 'person' : 'back'} color={ink} mirrored={name === 'back' && rtl} />;
   };
   const titleStyle: TextStyle = {
@@ -58,7 +60,7 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
   };
   const profile = art && pixel ? (
     <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-      <View pointerEvents="none" style={{ position: 'absolute' }}><ChromeArt art={art.ring} pack={pack} unit={1.5} /></View>
+      <View pointerEvents="none" style={{ position: 'absolute' }}><ChromeArt art={art.ring} pack={pack} unit={half} /></View>
       {glyph('avatar')}
     </View>
   ) : <ButtonFace size={36}>{glyph('avatar')}</ButtonFace>;
@@ -79,7 +81,7 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
             {pixel ? OUTLINE.map(([x, y]) => (
               <NativeText key={x + ':' + y} aria-hidden importantForAccessibility="no-hide-descendants"
                 numberOfLines={2} maxFontSizeMultiplier={maxFontSizeMultiplier}
-                style={{ ...titleStyle, position: 'absolute', width: '100%', top: y * block / 2, left: x * block / 2, color: outline }}>
+                style={{ ...titleStyle, position: 'absolute', width: '100%', top: y * half, left: x * half, color: outline }}>
                 {title}
               </NativeText>
             )) : null}

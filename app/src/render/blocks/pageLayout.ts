@@ -68,6 +68,7 @@ export function layoutPage(
   skin: (n: RenderNode) => Art | undefined,
   measure: Measure,
   chromeTop = 0,
+  clearLegacyTop = false,
 ) {
   function layout(id: string, width: number, fill: boolean, minH = 0, scrollParent?: string): PageBox[] {
     const n = nodes.get(id)!;
@@ -75,7 +76,7 @@ export function layoutPage(
     const nine = art?.base.find((s) => s.stretch?.kind === 'nine')?.stretch;
     const pad = whole(n.props.padding);
     const baseBorder = nine?.kind === 'nine' ? nine : { left: pad, right: pad, top: pad, bottom: pad };
-    const border = id === root && n.type === 'page' && n.props.clear === 'chrome'
+    const border = id === root && n.type === 'page' && (n.props.clear === 'chrome' || clearLegacyTop)
       ? { ...baseBorder, top: pad + chromeTop }
       : baseBorder;
     const inner = Math.max(1, width - border.left - border.right);
