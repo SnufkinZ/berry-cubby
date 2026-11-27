@@ -1065,3 +1065,27 @@ replaced.
 3. The MVP loop end to end, starting with the design of her mind and
    memory. The product layer ships as a prototype first and is refined
    later.
+
+### Shell chrome for block rooms, written for review
+
+**Date:** 2026-11-27
+**Author:** Claude
+**Change:** Navigation §5.10 sets the chrome around block pages. The page is
+drawn from the top of the screen; the title, the profile button and the
+back button float in a top band that takes no rows, with their own contrast
+(an outline or glow), and the status bar follows the lit art beneath. The
+covered blocks reach her as `$chrome.top` and `$chrome.bottom`, as
+information; the checker warns about functional blocks under a band. The
+`pixel` and `smooth` bars share §5.4's geometry; a development switch
+compares them. The bands stay unlit.
+**Result:** Navigation 0.4.0 and block world 0.5.4, the section in review.
+**Next:** The author reviews §5.10. Once approved, GPT builds it; concept
+images for the official art are made alongside.
+
+**Review, same day.** A GPT review found four gaps, all accepted: a bound
+`y` cannot compile and fights arrange mode, so `y-from="chrome"` and
+`clear="chrome"` replace it; `$chrome.top` is measured from the title at
+rest, since two title lines exceed 52; both bars share §5.4's 64 frame and
+only the pixel skin aligns to blocks inside it; the pack gate checks the
+active icon over what it is drawn on. The author approved §5.10 the
+same day; GPT builds it.

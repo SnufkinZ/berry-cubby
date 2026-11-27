@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.3
+> **Version:** 0.5.4
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -315,7 +315,11 @@ interface StylePack {
   textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* recommended text colour names */>
   reveal: { plate: RGB }             // backing plate behind revealed text when outline and glow fall short (§4.8)
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
-  chrome: { navBar: 'pixel' | 'smooth' }
+  chrome: {                          // the shell's bands (navigation §5.10, not built yet)
+    navBar: 'pixel' | 'smooth'
+    ink?: string; inkMuted?: string; inkActive?: string; outline?: string   // text colour names
+    bar?: Art; tab?: Art; ring?: Art  // skins of the `pixel` bar, its active tile and the profile ring
+  }
   transitions: { add: string; remove: string; move: string; redraw: string }   // effect type ids (§5.10)
   icons?: Record<string, ArtRef>
   skins: Record<'button' | 'checkbox' | 'switch' | 'input' | 'portal', Art>   // default control skins (§4.6)
@@ -697,7 +701,8 @@ interface StructuralPatch {
 
 type Place = { after: string } | { before: string }          // a sibling's id, in a flow container
            | { first: true } | { last: true }               // in a flow container
-           | { cell: { x: number; y: number; w: number; h: number; anchor?: 'start' | 'center' | 'end' } }   // on a canvas, in blocks
+           | { cell: { x: number; y: number; w: number; h: number; anchor?: 'start' | 'center' | 'end';
+                       from?: 'page' | 'chrome' } }   // on a canvas, in blocks; `from` is `y-from` (navigation §5.10, not built yet)
 
 type PatchOp =
   | { op: 'add'; parent: string; at: Place; node: TreeNode }   // renderer §4.1 node, with its subtree
@@ -831,7 +836,12 @@ props such as `color` and `tone`):
 - `follow="id"` (literal, not bound) links any node to the node with that
   `id` on the same page (§5.10). It is stored in the room document like
   any other attribute.
-- Bindings may read `$sky.hour` and `$sky.daylight` (§5.9).
+- Bindings may read `$sky.hour` and `$sky.daylight` (§5.9), and
+  `$chrome.top` and `$chrome.bottom`, the blocks the shell's bands cover
+  (navigation §5.10, not built yet).
+- `y-from="page" | "chrome"` (literal) on a canvas child counts its `y`
+  from the page top or from `$chrome.top`; `clear="chrome"` on a `<page>`
+  adds `$chrome.top` to its top padding (navigation §5.10, not built yet).
 
 **What the compiler does.**
 - It turns every `<art>` into `Art` (§4.4) and computes its `ArtRef` (the

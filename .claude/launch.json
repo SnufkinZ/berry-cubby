@@ -4,8 +4,20 @@
     {
       "name": "expo-web",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd app && npx expo start --web --port 8081"],
+      "runtimeArgs": [
+        "/c",
+        "cd app && npx expo start --web --port 8081"
+      ],
       "port": 8081
+    },
+    {
+      "name": "expo-web-block-world",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\Project\\private_secretary\\.claude\\worktrees\\block-world\\app && npx expo start --web --port 8082"
+      ],
+      "port": 8082
     }
   ]
 }

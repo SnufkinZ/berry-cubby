@@ -1,13 +1,13 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.3.6
+> **Version:** 0.4.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
 > **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/index.ts`
 
-> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the bar comes in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6).
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the bar comes in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6). §5.10, approved for implementation, is the chrome that replaces §4.6 and §5.5 on block pages.
 
 ## 0. Design Intent
 
@@ -223,7 +223,8 @@ instances). Pages that are not open are not expanded.
 
 ```ts
 /** render → logic: the full list of this room's open page instances, sent whenever it changes */
-| { type: 'pages'; open: { instance: string; page: string; params: Params }[] }
+| { type: 'pages'; open: { instance: string; page: string; params: Params;
+                           chrome?: { top: number; bottom: number } /* block pages, §5.10 */ }[] }
 
 /** logic → render: a script asked to navigate; the shell decides */
 | { type: 'navigate'; from: string /* instance */; action: 'push' | 'sheet' | 'back' | 'go';
@@ -564,6 +565,185 @@ The peeking figure is not shown there. Its content is the chat design's.
   user, and a placeholder name is used until the meeting flow exists. The
   codename is never used as her name.
 
+### 5.10 Chrome around block rooms
+
+> **Status of this section: Approved for implementation** (2026-11-27, not built). Once
+> built it replaces §4.6 and §5.5 for block rooms and takes the bar's look
+> from [design_block_world.md](design_block_world.md) §5.8. Pages that are
+> not block pages (Chat, profile, settings, native sheets) keep §4.6 and
+> §5.5 unchanged.
+
+A block page is a scene, so the chrome stops taking rows from it. The page
+is drawn from the top of the screen to the bottom, and everything the shell
+adds floats above it in the navigation band (block world §5.8).
+
+```
+ ┌────────────────────────────────────┐
+ │ status bar (icons follow the page) │  ┐
+ │ Today                         (you)│  ┘ top band: floats, takes no rows
+ │                                    │
+ │      her page, drawn from y = 0    │
+ │                                 ╭──┤  her body (unchanged, §5.6)
+ │                                 ╰──┤
+ │   ╭───────────────────────────╮    │  ┐
+ │   │  ◯   ▢   ▢          💬    │    │  │ bottom band: the bar (§5.4 geometry)
+ │   ╰───────────────────────────╯    │  ┘
+ └────────────────────────────────────┘
+```
+
+**Space.**
+
+| | Today's shell | Block rooms |
+|---|---|---|
+| Rows taken at the top | safe area + header row (56) | none; the top band floats |
+| Area covered at the top | the same | `$chrome.top`: at least safe area + 52 (a 44 row and `space.s`), more when the title is taller |
+| Area covered at the bottom | safe area + `space.m` + 64 | unchanged |
+| End of a scrolling page | bottom inset reserved | unchanged |
+
+**Where her page starts.** Her page's origin (`x 0`, `y 0` of a root
+canvas, the first row of a flow page) is the top edge of the screen, behind
+the status bar. Her art there is visible; nothing of hers there can be
+tapped where the band covers it (hit priority, block world §5.5).
+
+**The covered area.** Two numbers, in blocks, rounded up:
+
+```ts
+$chrome.top      // safe area top + max(the title's height at rest, 44) + space.s
+$chrome.bottom   // the bar's band on base pages (safe area + space.m + 64), else the safe area
+```
+
+- `top` is measured with the page at rest at its top: the title as laid
+  out there (one or two lines, at the current text size and language), or
+  the 44 button row if that is taller. It stays fixed while the page
+  scrolls and the title fades. It changes only when the safe area, text
+  size, language, the title's text or the block size changes; nodes placed
+  from it then move with the pieces' move transition (block world §5.10).
+- The checker (block world §7.1) uses the same values. It reports a
+  functional block whose box, with the page at rest at its top, meets the
+  top band, or meets the bottom band on a page that does not scroll. A
+  warning on her pages, an error on official rooms.
+- The render side sends the values with each page instance in `pages`,
+  `chrome: { top, bottom }` (§4.4); a change resends `pages`.
+
+**Placing clear of the band.** Two literal attributes, checked by the
+compiler, so no coordinate of hers is bound to a value:
+
+- `y-from="chrome"` on a canvas child: its `y` counts from `$chrome.top`
+  instead of the page top. The default is `y-from="page"`. A canvas still
+  grows to its lowest child, so flow content after it clears the band too.
+- `clear="chrome"` on a `<page>`: the page's top padding becomes its
+  `padding` plus `$chrome.top`; the other sides keep `padding`. The
+  backdrop still fills to the top of the screen.
+- `$chrome.top` and `$chrome.bottom` are also readable in bindings and
+  script art, like `$sky` (block world §4.11, §5.9), as information. Pages
+  that do not read them re-evaluate nothing.
+- **Arrange mode.** A drag keeps the node's `y-from` when the dropped box
+  starts at or below `$chrome.top`, storing `y` from the band; a box
+  dropped higher is stored with `y-from="page"` and its `y` from the page
+  top. The structural patch's `cell` carries `from` (block world §4.10), so
+  undo and restore bring the attribute back with the place.
+
+A page whose scenery runs under the band while the things that matter stay
+clear of it, on any device:
+
+```html
+<page name="main" gap="2">
+  <canvas>
+    <stack art="sky" depth="far" x="0" y="0" w="94" h="60" />
+    <stack art="window" x="2" y="0" w="40" h="30" y-from="chrome" />
+    <stack id="progress" art="jar" :art-value="progress" x="74" y="14" w="12" h="16" y-from="chrome" />
+    <stack art="desk" x="0" y="30" w="94" h="4" y-from="chrome" />
+  </canvas>
+  <stack padding="3" gap="2">
+    <stack skin="notebook" gap="1">…the tasks…</stack>
+    <button id="add" @click="startAdd">{{ t('rooms.today.add') }}</button>
+  </stack>
+</page>
+```
+
+The sky starts at the screen's top edge and fills the band; the window,
+jar and desk start below it; the notebook follows the canvas. A flow page
+with no scenery uses `<page clear="chrome" padding="3">`.
+
+**The top band.**
+- **Title**, at the top start, below the status bar: the room's `title` on
+  root pages, the page's title on sub-pages, after the back button. It is
+  platform text in the pack's short-text font at the `title` role, at most
+  two lines, then truncated with an ellipsis; it grows with text size.
+  It carries its own contrast, so it reads over any art at any hour:
+  - `pixel`: ink `chrome.ink` with a hard outline in `chrome.outline`, one
+    half block wide;
+  - `smooth`: the same ink with a soft glow in `chrome.outline`.
+  On a scrolling page the title moves up with the page and fades out as
+  it passes under the status bar; it returns when the page is scrolled to
+  its top. A page with no title shows none.
+- **Profile button**, at the top end, fixed while the page scrolls: the
+  user's avatar, 36 in a 44 touch target, in a ring (`pixel`: an official
+  half-grain ring; `smooth`: `chrome-button` material). It opens the
+  profile menu of §5.5 on root and sub-pages. While arranging it shows
+  **Done** in the same place.
+- **Back button** on sub-pages, at the top start, fixed (§5.5), drawn in
+  the bar's variant.
+- **Status bar.** Its icons are light or dark by the lightness of what is
+  drawn under the band: her art there, lit by the sky of the moment
+  (`skyAt`), estimated on the render side from block colours. It is
+  recomputed when the page or the sky changes and when the band's
+  content scrolls.
+- The band draws no backdrop of its own: no bar, no blur, no gradient.
+
+**The bar in two variants.** `chrome.navBar` in the pack picks the look
+(block world §5.8). Geometry, entries, roles, labels, the active entry and
+the rules of §5.4 are the same in both, so switching changes no layout and
+no tap target.
+- **One frame.** Both variants use §5.4's frame: height 64, the same
+  width, the same entry centres, 48 touch targets and `$chrome.bottom`.
+  Switching variants moves nothing under the finger and nothing in the
+  page.
+- **`pixel`.** Inside that frame, the pack's official `chrome.bar` skin (a
+  `nine` stretch) is drawn at the largest whole-block size that fits,
+  centred, by the block renderer with elevation shadow; the active entry's
+  `chrome.tab` skin is aligned to the same grid around its entry's centre.
+  The bar is opaque. The active tile slides with the `motion.base` spring
+  and comes to rest on the grid.
+- **`smooth`.** The bar of §5.4: platform blur under the `chrome-dock` tint,
+  a smooth outline and full radius; the active entry rises into a raised
+  circle.
+- **Icons** in both: official half-grain art, 16 × 16 half blocks (24),
+  inactive in `chrome.inkMuted`, active in `chrome.inkActive`. Today, her
+  room, Chat, the back arrow and the default avatar are the first set.
+- **Unlit.** The bands are drawn above the shader layer and never lit by
+  the page's light or sky, so they read the same at every hour. A night
+  look for the bar is deferred.
+
+**Pack additions.** The pack's `chrome` (block world §4.3) gains the text
+colours named above and three skins; the icons are the pack's `icons`
+under the names `today`, `her`, `chat`, `back` and `avatar`:
+
+```ts
+chrome: {
+  navBar: 'pixel' | 'smooth'
+  ink: string; inkMuted: string; inkActive: string; outline: string   // text colour names
+  bar: Art; tab: Art; ring: Art                                       // official skins, used by `pixel`
+}
+```
+
+The pack gate checks, at 3:1 or better (§7):
+- `ink` over `outline`;
+- `inkMuted` over the `bar` skin's worst colour, and over the smooth bar
+  composited on black and on white, blurred and solid;
+- `inkActive` over the `tab` skin's worst colour (`pixel`), and over the
+  raised circle's `surface-raised` (`smooth`): what the active icon is
+  actually drawn on.
+
+**Comparing the variants.** In development builds, settings gain
+**Navigation bar: Pack / Pixel / Smooth**. It overrides the pack for the
+session on every block page, without reopening rooms. Warm Cabin's value is
+chosen by the author after the comparison; until then it is `pixel`.
+
+**Official rooms.** Today and her room place what matters with
+`y-from="chrome"` (or `clear="chrome"`), so nothing functional sits under a
+band, and their scenery (wall, window, sky) runs under both.
+
 ## 6. Invariants
 
 1. From every screen, the way back is visible or a system gesture away, and
@@ -586,6 +766,8 @@ The peeking figure is not shown there. Its content is the chat design's.
     it until the user unpins.
 12. Her body never stays over the dock, the floating back button or the
     profile button.
+13. On block pages the shell takes no rows from her page; the bands float
+    above it, and their size reaches her as `$chrome` (§5.10, not built yet).
 
 ## 7. Failure Modes and Validation
 
@@ -598,6 +780,8 @@ The peeking figure is not shown there. Its content is the chat design's.
 | Her body released or moved over the dock, back button or profile button | Slides to the nearest free place |
 | Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
+| A functional block of hers under a band (§5.10) | The band keeps the tap; the checker warns (an error on official rooms) |
+| A pack without `chrome` colours or skins (§5.10) | The `smooth` bar with the visual system's chrome tokens; the pack gate fails official packs |
 
 **Navigation acceptance cases** (model and routed tests live in
 `app/src/shell/__tests__/`):
@@ -636,7 +820,14 @@ The peeking figure is not shown there. Its content is the chat design's.
 - right-to-left mirrors the dock order, the back button and the figure edge;
 - chrome contrast: dock icons over the dock material composited on pure
   black and pure white, in both the blurred and solid forms, reach 3:1;
-  the profile and back buttons likewise.
+  the profile and back buttons likewise;
+- block pages (§5.10, once built): `$chrome.top` covers a two-line title
+  at text size ×2 and stays fixed while the title fades; `y-from="chrome"`
+  places below the band on a short and a tall safe area; an arrange drag
+  above the band stores `y-from="page"`, and undo restores the attribute;
+  switching the bar variant keeps every entry's centre and the page's
+  layout; the active icon reaches 3:1 over `tab` and over the raised
+  circle.
 
 **Manual browser and phone acceptance cases:** transitions and the edge swipe,
 the dock's material over her room, the dialog's fade, the browser's Back
@@ -661,6 +852,7 @@ and [the building system](../design_building_system.md).
 - Chat's content, groups and friends; her replies.
 - Wide screens: the dock as a side rail, the dialog beside the room.
 - Phone landscape.
+- A night look for the bar and top band (§5.10).
 
 ## 9. Changelog
 

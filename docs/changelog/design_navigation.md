@@ -2,6 +2,19 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.4.0
+
+- §5.10 (in review): chrome around block rooms. The page is drawn from
+  the top of the screen; the title, profile and back buttons float in a top
+  band; `$chrome` tells her the covered blocks; the bar's `pixel` and
+  `smooth` variants share §5.4's geometry; a development switch compares
+  them. Invariant 13, two failure rows, one deferred item.
+- After review: `$chrome.top` is measured from the title at rest (at least
+  safe area + 52) and stays fixed while scrolling; `y-from` and `clear`
+  place clear of the band without bound coordinates, with the arrange-mode
+  rule; both bars share one 64 frame; the pack gate checks the active icon
+  over `tab` and the raised circle.
+
 ## 0.3.6
 
 - §5.5: the profile menu (Profile, Arrange this page) is built for block

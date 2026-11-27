@@ -2,6 +2,13 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.4
+
+- §4.3: the pack's `chrome` gains text colours and the `pixel` bar's
+  skins; §4.11: bindings may read `$chrome`, and `y-from` and `clear`
+  place clear of the shell's bands; §4.10: `cell.from` (navigation §5.10,
+  in review).
+
 ## 0.5.3
 
 - §5.7: the first starter Today (desk scene, progress jar, checkbox tasks,
