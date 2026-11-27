@@ -33,10 +33,10 @@ function previewClock() {
 
 export function BlockPagesDemo() {
   const [hour, setHour] = useState(12);
-  const [lamp, showLamp] = useState(false);
   const [preview] = useState(previewClock);
   const setTime = (next: number) => { setHour(next); preview.change(next); };
   const [outlined, setOutlined] = useState(false);
+  const [sample, setSample] = useState('practice-board');
   const [zoom, setZoom] = useState(1);
   const [problem, setProblem] = useState('');
   function choice(name: string, select: () => void) {
@@ -49,11 +49,16 @@ export function BlockPagesDemo() {
   return (
     <View style={{ flex: 1, alignItems: 'center' }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+        {choice('Board', () => setSample('practice-board'))}
+        {choice('Cork', () => setSample('today-corkboard'))}
+        {choice('Desk', () => setSample('today-desk-sky'))}
+        {choice('Chalk', () => setSample('today-chalk'))}
+        {choice('Home', () => setSample('today-home'))}
+        {choice('Sky lamp', () => setSample('sky-lamp'))}
         {choice('Day', () => setTime(12))}
         {choice('Dusk', () => setTime(18))}
         {choice('Night', () => setTime(0))}
-        {choice(lamp ? 'Practice board' : 'Sky lamp', () => showLamp(!lamp))}
-        {!lamp && choice(outlined ? 'Plain' : 'Outline', () => setOutlined(!outlined))}
+        {sample === 'practice-board' && choice(outlined ? 'Plain' : 'Outline', () => setOutlined(!outlined))}
         {Platform.OS === 'web' && (
           <>
             {choice('85%', () => setZoom(0.85))}
@@ -76,10 +81,10 @@ export function BlockPagesDemo() {
       <View style={{ flex: 1, width: 320, maxWidth: '100%' }}>
         <PageSettings.Provider value={{ pack: WARM_CABIN, hour, zoom }}>
           <RoomView
-            key={lamp ? 'sky-lamp' : String(outlined)}
-            room={{ id: lamp ? 'sky-lamp' : outlined ? 'practice-board-outline' : 'practice-board' }}
+            key={sample + String(outlined)}
+            room={{ id: sample === 'practice-board' && outlined ? 'practice-board-outline' : sample }}
             kind="app"
-            logic={lamp ? preview.logic : logic}
+            logic={sample === 'sky-lamp' ? preview.logic : logic}
             onProblem={(p) => setProblem(p.code + ' ' + p.detail)}
           />
         </PageSettings.Provider>

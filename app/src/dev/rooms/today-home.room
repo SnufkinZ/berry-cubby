@@ -1,0 +1,229 @@
+<template blocks>
+  <art name="sky"><sheet legend="k=cloud:sky c=cloud:cream">
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkckkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkccccccccckkkkkkkkkkkkkkkkkkkkk
+kkkkkccccccccccckkkkkkkkkkkkkkkkkkkk
+kkkkccccccccccccckkkkkkkkkkkkkkkkkkk
+kkkkkccccccccccckkkkkkkkkkkkkkkkkkkk
+kkkkkkccccccccckkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkckkkkkkkkkkkkkkkckkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkccccccccccckkkk
+kkkkkkkkkkkkkkkkkkkkccccccccccccckkk
+kkkkkkkkkkkkkkkkkkkccccccccccccccckk
+kkkkkkkkkkkkkkkkkkkkccccccccccccckkk
+kkkkkkkkkkkkkkkkkkkkkccccccccccckkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkckkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+  </sheet></art>
+  <art name="window"><sheet legend="o=planks:birch g=glass:clear s=planks:oak c=cloth:rose r=planks:walnut">
+rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+cccccooooooooooooooooooooooooooooooccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccooooooooooooooooooooooooooooooccccc
+cccccooooooooooooooooooooooooooooooccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+cccccggggggggggggggooggggggggggggggccccc
+occccggggggggggggggooggggggggggggggcccco
+occccggggggggggggggooggggggggggggggcccco
+oocccggggggggggggggooggggggggggggggcccoo
+oocccggggggggggggggooggggggggggggggcccoo
+oogccggggggggggggggooggggggggggggggccgoo
+oogccggggggggggggggooggggggggggggggccgoo
+oooocoooooooooooooooooooooooooooooocoooo
+oooocoooooooooooooooooooooooooooooocoooo
+ssssssssssssssssssssssssssssssssssssssss
+ssssssssssssssssssssssssssssssssssssssss
+  </sheet></art>
+  <art name="desk"><sheet legend="w=planks:walnut d=planks:cherry">
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  </sheet></art>
+  <art name="lamp"><sheet legend="m=metal:teal h=glow:butter">
+..mmmmmmmmmm..
+.mmmmmmmmmmmm.
+.mmmmmmmmmmmm.
+.mmmmmmmmmmmm.
+mmmmmmmmmmmmmm
+...hhhhhhhh...
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+......mm......
+...mmmmmmmm...
+...mmmmmmmm...
+...mmmmmmmm...
+  </sheet></art>
+  <art name="mug"><sheet legend="c=tile:porcelain t=wool:cream">
+ccccccc..
+ctttttc..
+ccccccccc
+ccccccc.c
+ccccccc.c
+ccccccccc
+ccccccc..
+ccccccc..
+  </sheet></art>
+  <art name="plant"><sheet legend="l=leaves:fern d=leaves:ivy p=brick:clay">
+......l.....
+...lllllld..
+..llllllddd.
+..llllllddd.
+..ldlllddddd
+.dddddlldddl
+.dddddllddd.
+dddddddlldl.
+.dddddlllll.
+.dddddllll..
+.pppppppppp.
+..pppppppp..
+..pppppppp..
+..pppppppp..
+..pppppppp..
+..pppppppp..
+  </sheet></art>
+  <art name="jar"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..........g
+g..l...l...g
+g.rrr.rrr..g
+g.rrr.rrr..g
+g..........g
+.gggggggggg.
+  </sheet></art>
+  <art name="notebook"><sheet legend="c=rim:cream m=metal:silver b=grid:cream" stretch="nine 1 1 1 3">
+ccccccccccc
+cmbbbbbbbbc
+c.bbbbbbbbc
+cmbbbbbbbbc
+c.bbbbbbbbc
+ccccccccccc
+  </sheet></art>
+  <art name="sticky"><sheet legend="t=washi:mint s=kraft:honey" stretch="nine 1 2 1 2">
+tttsssssss
+ssssssssss
+ssssssssss
+ssssssssss
+  </sheet></art>
+  <art name="sun"><sheet legend="y=flower:butter o=flower:peach">
+.....o.....
+.o.......o.
+.....y.....
+...yyyyy...
+...yyyyy...
+o.yyyyyyy.o
+...yyyyy...
+...yyyyy...
+.....y.....
+.o.......o.
+.....o.....
+  </sheet></art>
+  <art name="cloud"><sheet legend="c=cloud:pearl">
+...........
+...........
+.......c...
+.....ccccc.
+....cccccc.
+..ccccccccc
+.ccccccccc.
+..cccccccc.
+..cccccccc.
+...........
+...........
+  </sheet></art>
+  <art name="rain"><sheet legend="g=cloud:mauve b=water:sky">
+...........
+.....g.....
+..ggggggg..
+.ggggggggg.
+.ggggggggg.
+.....g.....
+...........
+..b..b..b..
+...........
+.b..b..b...
+...........
+  </sheet></art>
+  <stack padding="3" gap="3">
+    <canvas>
+      <stack art="sky" depth="far" x="4" y="1" w="36" h="26" />
+      <stack art="window" x="2" y="0" w="40" h="30" />
+      <stack art="plant" x="46" y="18" w="12" h="16" />
+      <stack art="lamp" x="62" y="14" w="14" h="20" />
+      <stack art="mug" x="80" y="26" w="9" h="8" />
+      <stack art="desk" x="0" y="34" w="94" h="4" />
+    </canvas>
+    <stack skin="notebook" gap="1">
+      <text-frame size="caption" colour="cocoa">Now · 2:30 pm</text-frame>
+      <text-frame size="title" font="short">Walk 20 minutes</text-frame>
+      <text-frame colour="cocoa">Next: call the dentist about Thursday</text-frame>
+      <row gap="2">
+        <button>Start</button>
+        <button>Later</button>
+      </row>
+    </stack>
+    <stack skin="sticky" gap="1">
+      <text-frame>Yesterday was packed. Shorter English practice today, 30 minutes?</text-frame>
+      <row gap="2">
+        <button>Sure</button>
+        <button>Keep 50</button>
+      </row>
+    </stack>
+    <text-frame size="caption" colour="cocoa">How's today?</text-frame>
+    <row gap="3">
+      <button art="sun" />
+      <button art="cloud" />
+      <button art="rain" />
+    </row>
+    <canvas>
+      <stack art="jar" x="0" y="2" w="12" h="16" />
+      <text-frame x="14" y="8" w="20" h="5" size="caption" colour="cocoa">2 done</text-frame>
+      <me x="0" y="0" w="21" h="21" anchor="end" />
+      <text-frame x="36" y="4" w="34" h="10" align="end">I'm here if you need me.</text-frame>
+    </canvas>
+  </stack>
+</template>
+<script setup>
+</script>

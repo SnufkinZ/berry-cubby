@@ -8,5 +8,10 @@ import { room as reminders } from './reminders';
 import { room as scene } from './scene';
 import { room as scoreboard } from './scoreboard';
 import { room as sky_lamp } from './sky-lamp';
+import { room as today_chalk } from './today-chalk';
+import { room as today_corkboard } from './today-corkboard';
+import { room as today_desk_sky } from './today-desk-sky';
+import { room as today_desk } from './today-desk';
+import { room as today_home } from './today-home';
 
-export const rooms = { "faults": faults, "flashcards": flashcards, "open-tasks": open_tasks, "practice-board-outline": practice_board_outline, "practice-board": practice_board, "reminders": reminders, "scene": scene, "scoreboard": scoreboard, "sky-lamp": sky_lamp };
+export const rooms = { "faults": faults, "flashcards": flashcards, "open-tasks": open_tasks, "practice-board-outline": practice_board_outline, "practice-board": practice_board, "reminders": reminders, "scene": scene, "scoreboard": scoreboard, "sky-lamp": sky_lamp, "today-chalk": today_chalk, "today-corkboard": today_corkboard, "today-desk-sky": today_desk_sky, "today-desk": today_desk, "today-home": today_home };

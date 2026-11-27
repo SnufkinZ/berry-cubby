@@ -1,0 +1,110 @@
+<template blocks>
+  <art name="window"><sheet legend="o=planks:oak g=glass:clear s=planks:walnut">
+oooooooooooooooooooooooooooooo
+oooooooooooooooooooooooooooooo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+oooooooooooooooooooooooooooooo
+oooooooooooooooooooooooooooooo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+ooggggggggggggooggggggggggggoo
+oooooooooooooooooooooooooooooo
+oooooooooooooooooooooooooooooo
+ssssssssssssssssssssssssssssss
+ssssssssssssssssssssssssssssss
+  </sheet></art>
+  <art name="lamp" support=""><sheet legend="m=metal:brass h=glow:honey">
+......m......
+......m......
+......m......
+......m......
+......m......
+......m......
+...mmmmmmm...
+..mmmmmmmmm..
+..mmmmmmmmm..
+.mmmmmmmmmmm.
+...hhhhhhh...
+...hhhhhhh...
+  </sheet></art>
+  <art name="shelf"><sheet legend="s=planks:walnut b=planks:oak">
+ssssssssssssssssssssssssssssss
+ssssssssssssssssssssssssssssss
+..bb......................bb..
+..bb......................bb..
+..bb......................bb..
+  </sheet></art>
+  <art name="jar"><sheet legend="m=metal:brass g=glass:clear r=flower:poppy l=leaves:lime">
+..mmmmmmmm..
+..mmmmmmmm..
+.gggggggggg.
+g..........g
+g..........g
+g..........g
+g..........g
+g..l.......g
+g.rrr......g
+g.rrrl...l.g
+g...rrr.rrrg
+g..lrrrlrrrg
+g.rrr.rrr..g
+g.rrr.rrr..g
+g..........g
+.gggggggggg.
+  </sheet></art>
+  <art name="cork"><sheet legend="w=planks:walnut o=planks:oak c=cardboard:caramel" stretch="nine 3 3 3 3">
+wwwwwwwww
+wooooooow
+woocccoow
+woocccoow
+woocccoow
+wooooooow
+wwwwwwwww
+  </sheet></art>
+  <art name="note"><sheet legend="t=washi:rose p=torn:ivory" stretch="nine 2 2 1 2">
+ttppppppp
+tpppppppp
+ppppppppp
+ppppppppp
+ppppppppp
+  </sheet></art>
+  <art name="note-done"><sheet legend="t=washi:mint p=torn:tea" stretch="nine 2 2 1 2">
+ttppppppp
+tpppppppp
+ppppppppp
+ppppppppp
+ppppppppp
+  </sheet></art>
+  <stack padding="3" gap="3">
+    <canvas>
+      <stack art="window" x="1" y="2" w="30" h="24" />
+      <stack art="lamp" x="38" y="0" w="13" h="12" />
+      <stack art="jar" x="56" y="10" w="12" h="16" />
+      <stack art="shelf" x="48" y="26" w="30" h="5" />
+      <me x="0" y="10" w="21" h="21" anchor="end" />
+    </canvas>
+    <text-frame size="title" font="short">Today</text-frame>
+    <stack skin="cork" gap="2">
+      <text-frame skin="note">Walk 20 minutes after lunch</text-frame>
+      <text-frame skin="note">Call the dentist about Thursday</text-frame>
+      <text-frame skin="note-done" colour="cocoa">✓ Water the plants</text-frame>
+      <text-frame skin="note">Read one chapter</text-frame>
+    </stack>
+    <button>Add a task</button>
+    <text-frame>Three left. The walk first?</text-frame>
+  </stack>
+</template>
+<script setup>
+</script>
