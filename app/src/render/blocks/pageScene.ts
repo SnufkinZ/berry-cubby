@@ -1,6 +1,8 @@
 import { art1, tile } from '../../blocks/build';
 import type { Art, State, StylePack } from '../../blocks/types';
 import type { RenderNode } from '../../protocol';
+import { follows } from './follow';
+import type { SceneMotion } from './motion';
 import type { CanvasPiece, TextFrame } from './BlockCanvas';
 import { isBlockControl, skinFor, type PageBox } from './pageLayout';
 
@@ -17,6 +19,7 @@ export function sceneFor(
   height = Math.max(1, boxes[0].h),
   width = boxes[0].w,
   readOnly = false,
+  links?: ReadonlyMap<string, string>,
 ) {
   let backdrop = backdrops.get(pack);
   if (!backdrop) {
@@ -36,9 +39,27 @@ export function sceneFor(
     },
   ];
   const texts: TextFrame[] = [];
+  const pressNode = pressed ? nodes.get(pressed) : undefined;
+  const pressedOffset = pressNode && !pressNode.props.disabled
+    ? skinFor(pressNode, pack, getArt)?.states?.pressed?.offset : undefined;
+  const localParents = new Map<string, string>();
+  if (!links) {
+    for (const box of boxes) for (const child of nodes.get(box.id)?.children ?? []) localParents.set(child, box.id);
+  }
+  const motion: SceneMotion = {
+    links: links ?? localParents,
+    boxes: boxes.map(b => ({ id: b.id, art: '', x: b.x, y: b.y, w: b.w, h: b.h, layoutY: b.layoutY })),
+  };
+  const pressedBoxes = new Map<string, PageBox>();
+  const effectOrigins: NonNullable<SceneMotion['effectOrigins']> = {};
   for (const box of boxes) {
     const n = nodes.get(box.id)!;
     const art = skinFor(n, pack, getArt);
+    const inheritsPress = !!pressed && pressedOffset && follows(n.id, pressed, motion.links);
+    const shift = inheritsPress || n.id === pressed ? pressedOffset : undefined;
+    const content = shift ? { ...box.content, x: box.content.x + shift.x, y: box.content.y + shift.y } : box.content;
+    if (n.type === 'effect') effectOrigins[n.id] = { x: box.x + (shift?.x ?? 0), y: box.y + (shift?.y ?? 0) };
+    if (shift) pressedBoxes.set(box.id, { ...box, x: box.x + shift.x, y: box.y + shift.y, content });
     const states = new Set<State>();
     if (pressed === n.id && !n.props.disabled) states.add('pressed');
     if (focused === n.id) states.add('focus');
@@ -53,9 +74,10 @@ export function sceneFor(
       const piece: CanvasPiece = {
         id: n.id,
         skinnedFrame: n.type === 'text-frame' && !!n.skin,
-        x: box.x,
-        y: box.y,
-        layoutY: box.layoutY,
+        x: box.x + (inheritsPress ? pressedOffset.x : 0),
+        y: box.y + (inheritsPress ? pressedOffset.y : 0),
+        layoutX: box.x,
+        layoutY: box.layoutY ?? box.y,
         size: { w: box.w, h: box.h },
         kind,
         art: art ?? empty,
@@ -70,13 +92,17 @@ export function sceneFor(
       pieces.push(piece);
       if (n.type !== 'me' && n.skin && n.art) {
         const overlay = getArt(n.art);
-        if (overlay) pieces.push({ ...piece, id: '/art/' + n.id, node: n.id, art: overlay, hash: n.art });
+        if (overlay) pieces.push({
+          ...piece, id: '/art/' + n.id, node: n.id, art: overlay, hash: n.art,
+          x: piece.x + (states.has('pressed') ? (pressedOffset?.x ?? 0) - (overlay.states?.pressed?.offset?.x ?? 0) : 0),
+          y: piece.y + (states.has('pressed') ? (pressedOffset?.y ?? 0) - (overlay.states?.pressed?.offset?.y ?? 0) : 0),
+        });
       }
     }
     if (t) {
-      const frame = { ...t, ...box.content, clip: box.clip };
+      const frame = { ...t, ...content, clip: box.clip };
       if (readOnly || n.type !== 'input') texts.push(frame);
     }
   }
-  return { pieces, texts };
+  return { pieces, texts, motion: { ...motion, effectOrigins }, pressedBoxes };
 }

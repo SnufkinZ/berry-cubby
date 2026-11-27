@@ -9,8 +9,8 @@ import { openBlueprint } from '../../../history/packages';
 import { expandTree } from '../../../logic/expand';
 import { arrangeRoom } from '../../../shell/arrangeRoom';
 import { buildBlueprint, compileRoom } from '../../../template/compile';
-import { arrangeTree, beginLift, dropMove, liftBoxes, pressTarget } from '../arrange';
-import type { PageBox } from '../pageLayout';
+import { arrangeTree, beginLift, dropMove, dropMoves, liftBoxes, pressTarget } from '../arrange';
+import { layoutPage, type PageBox } from '../pageLayout';
 
 function box(id: string, x: number, y: number, w: number, h: number): PageBox {
   return { id: 'p/' + id, x, y, w, h, content: { x, y, w, h } };
@@ -29,7 +29,7 @@ function fixture(source: string) {
     expect(history.undo({ room, actor: 'user', size: 'small', base: 2, expect: 2, request: history.requestId() }).ok).toBe(true);
     expect(arrangement.read()?.tree).toEqual(head.tree);
   }
-  return { db, history, arrangement, head, tree, failed, undo };
+  return { db, history, arrangement, head, tree, expanded, failed, undo };
 }
 
 it('keeps the original anchor and records one canvas move, while a return to origin records none', () => {
@@ -114,5 +114,53 @@ it('reveals uncovered text on long press and exposes covered cells as soon as th
     expect(preview.at(-1)?.id).toBe('p/a');
     expect(coverCells(frame, [{ ...hit, ...preview.at(-1)! }], 20, 10)).toEqual([]);
     expect(f.arrangement.read()?.version).toBe(1);
+  } finally { f.db.close(); }
+});
+
+it('moves a pivot and its canvas follower in one version while a flow follower stays put', () => {
+  const f = fixture(`<stack id="root">
+    <canvas id="board">
+      <stack id="pivot" x="2" y="2" w="4" h="4" />
+      <stack id="tile" follow="flow-note" x="4" y="8" w="4" h="4" anchor="end" />
+    </canvas>
+    <list id="flow"><text-frame id="flow-note" follow="pivot">Note</text-frame></list>
+  </stack>`);
+  try {
+    const boxes = [box('root', 0, 0, 30, 50), box('board', 0, 0, 30, 30),
+      box('pivot', 2, 2, 4, 4), box('tile', 22, 8, 4, 4), box('flow', 0, 30, 30, 20),
+      box('flow-note', 0, 31, 30, 6)];
+    const lift = beginLift(f.tree, 'p/pivot', { x: 3, y: 3 }, 1)!;
+    const drop = { x: 8, y: 6 };
+    const preview = liftBoxes(boxes, lift, drop);
+    expect(preview.find(b => b.id === 'p/tile')).toMatchObject({ x: 27, y: 10 });
+    expect(preview.find(b => b.id === 'p/flow-note')).toEqual(boxes.at(-1));
+    const ops = dropMoves(lift, drop, boxes, false);
+    expect(ops).toEqual([
+      { op: 'move', node: 'pivot', at: { cell: { x: 7, y: 5, w: 4, h: 4 } } },
+      { op: 'move', node: 'tile', at: { cell: { x: -1, y: 11, w: 4, h: 4, anchor: 'end' } } },
+    ]);
+    f.arrangement.move(1, ops);
+    expect(f.failed).not.toHaveBeenCalled();
+    expect(f.arrangement.read()?.version).toBe(2);
+    expect(f.arrangement.read()?.tree.children?.[1]).toEqual(f.head.tree.children?.[1]);
+    f.undo();
+  } finally { f.db.close(); }
+});
+
+it('projects the settled position when the pivot reorders inside a flow container', () => {
+  const f = fixture(`<stack id="root">
+    <list id="list" gap="2"><text-frame id="pivot">Pivot</text-frame><text-frame id="other">Other</text-frame></list>
+    <canvas id="canvas"><stack id="pin" follow="pivot" x="10" y="12" w="5" h="5" /></canvas>
+  </stack>`);
+  try {
+    const { root, nodes } = f.expanded;
+    const layout = (next: Parameters<typeof layoutPage>[1]) => layoutPage(root, next, 30, 3, false, () => undefined, n =>
+      n.type === 'text-frame' ? { w: 12, h: 6 } : { w: 0, h: 0 });
+    const boxes = layout(nodes);
+    const lift = beginLift(f.tree, 'p/pivot', { x: 1, y: 1 }, 1)!;
+    expect(dropMoves(lift, { x: 1, y: 13 }, boxes, false, { nodes, layout })).toEqual([
+      { op: 'move', node: 'pivot', at: { after: 'other' } },
+      { op: 'move', node: 'pin', at: { cell: { x: 10, y: 20, w: 5, h: 5 } } },
+    ]);
   } finally { f.db.close(); }
 });

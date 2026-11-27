@@ -38,6 +38,7 @@ export interface RenderNode {
   skin?: string;
   art?: string;
   artValue?: number;
+  follow?: NodeId;
   depth?: 'far' | 'mid' | 'near';
   cell?: Cell;
   /** In order; later siblings draw on top. */

@@ -89,14 +89,15 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
         room.start(turn.props);
       } else {
         if (turn.kind !== 'message' || !turn.reconstructing) rebuilding = undefined;
-        room.begin(turn.kind === 'data' ? { type: 'data' } : turn.msg);
+        room.setSky(turn.sky);
+        room.begin(turn.kind === 'message' ? turn.msg : { type: turn.kind });
       }
       return;
     }
     if (failure !== undefined) throw new Error(failure);
     if (phase === 'watch') { room.flushWatchers(); return; }
     if (current.kind === 'load' && rebuilding) room.restore();
-    room.finish(current.kind === 'message' ? current.msg : current.kind === 'data' ? { type: 'data' } : undefined);
+    room.finish(current.kind === 'message' ? current.msg : current.kind === 'load' ? undefined : { type: current.kind });
     const messages = room.out.splice(0);
     const out = messages.filter(m => m.type !== 'navigate');
     const navigate = messages.filter((m): m is NavigateRequest => m.type === 'navigate');

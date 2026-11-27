@@ -20,6 +20,7 @@ import { checkValue, BLOCK_VOCABULARY, CANVAS_COLUMNS, VOCABULARY, type Componen
 import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
 import type { DataManifest } from '../data/schema.ts';
+import { SKY } from './skyBindings.ts';
 import { checkManifest } from '../data/permissions.ts';
 
 export class CompileError extends Error {}
@@ -142,6 +143,7 @@ class TreeBuilder {
   private checkNames(names: Set<string>, scope: Set<string>, where: string, allowEvent: boolean) {
     for (const n of names) {
       if (allowEvent && n === EVENT_VALUE) continue;
+      if (n === SKY && (!this.arts || allowEvent)) this.err(`${where}: $sky is for block page bindings`);
       if (!scope.has(n) && !this.known.has(n)) this.err(`${where}: unknown name "${n}"`);
     }
   }
@@ -212,6 +214,7 @@ class TreeBuilder {
             if (!forDir) this.err(`${where}: :key is only used with v-for`);
             break;
           }
+          if (this.arts && arg === 'follow') this.err(`${where}: follow names a node id literally`);
           if (!arg || !spec.props[arg]) this.err(`${where} has no prop "${arg}"`);
           (node.bind ??= {})[arg === 'art-value' ? 'artValue' : arg] = this.expr(p.exp?.content ?? '', inner, `${where} :${arg}`);
           break;
@@ -234,6 +237,7 @@ class TreeBuilder {
         case 'model': {
           if (el.tag !== 'input') this.err(`${where}: v-model is only for <input>`);
           const e = this.expr(p.exp?.content ?? '', inner, `${where} v-model`);
+          if (namesIn(e).has(SKY)) this.err(`${where}: $sky is read-only`);
           if (e.t !== 'id' && e.t !== 'mem') this.err(`${where}: v-model must name a value`);
           node.model = e;
           break;
@@ -352,8 +356,21 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
   const strayText = (tpl.ast.children as VNode[]).some((c) => (c.type === TEXT && c.content.trim()) || c.type === INTERPOLATION);
   if (strayText) throw new CompileError(`${file}: text must be inside a component`);
   const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]), blocks ? arts : undefined);
-  const scope = new Set([PAGE_PARAMS]);
+  const scope = new Set([PAGE_PARAMS, ...(blocks ? [SKY] : [])]);
   const checkRoot = (tree: TreeNode, what: string) => {
+    if (blocks) {
+      const nodes: TreeNode[] = [tree];
+      const ids = new Set<string>();
+      for (const node of nodes) {
+        ids.add(node.id);
+        if (node.children) nodes.push(...node.children);
+      }
+      for (const node of nodes) {
+        if (typeof node.props?.follow === 'string' && !ids.has(node.props.follow)) {
+          throw new CompileError(`${file}: "${node.id}" follows unknown node "${node.props.follow}" on its page`);
+        }
+      }
+    }
     if (tree.for || tree.if !== undefined) throw new CompileError(`${file}: ${what} cannot use v-if or v-for`);
   };
 

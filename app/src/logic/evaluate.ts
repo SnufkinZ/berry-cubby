@@ -18,6 +18,7 @@ export interface Env {
   /** What the room's `setup` returned; refs are unwrapped when read. */
   bindings: Record<string, unknown>;
   helpers: Record<string, unknown>;
+  system?: Record<string, unknown>;
 }
 
 function has(o: object, k: string): boolean {
@@ -25,6 +26,7 @@ function has(o: object, k: string): boolean {
 }
 
 export function lookup(name: string, env: Env): unknown {
+  if (env.system && has(env.system, name)) return env.system[name];
   if (has(env.locals, name)) return env.locals[name];
   if (has(env.bindings, name)) return unref(env.bindings[name]);
   if (has(env.helpers, name)) return env.helpers[name];

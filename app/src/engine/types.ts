@@ -1,6 +1,7 @@
 import type { Json, LogicMessage, NavigateRequest, RenderMessage } from '../protocol';
 import type { CompiledPage } from '../template/compile';
 import type { Results, StorageRoom, StoredCheckpoint, Subscription, Write } from '../protocol/persistence';
+import type { SkyReading } from '../blocks/skyClock';
 import type { Art } from '../blocks/types';
 export interface RoomPackage extends StorageRoom {
   format: 1;
@@ -14,10 +15,11 @@ export type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> };
 export interface Checkpoint extends StoredCheckpoint {
   acks: Record<string, number>;
 }
-export type Turn = { idBase?: string; data?: Results } & (
+export type Turn = { idBase?: string; data?: Results; sky?: SkyReading } & (
   | { kind: 'load'; guest: string; pkg: RoomPackage; props: Record<string, Json>; checkpoint?: Checkpoint; now: string; seed: number; budgetMs: number }
   | { kind: 'message'; msg: RenderMessage; now: string; budgetMs: number; reconstructing?: boolean }
-  | { kind: 'data'; now: string; budgetMs: number; data: Results });
+  | { kind: 'data'; now: string; budgetMs: number; data: Results }
+  | { kind: 'sky'; now: string; budgetMs: number });
 export type Failure = 'timeout' | 'memory' | 'stack' | 'error' | 'output' | 'data_limit';
 export type Result =
   | { ok: true; out: LogicMessage[]; navigate: NavigateRequest[]; checkpoint: Checkpoint; subscriptions?: Subscription[]; writes?: Write[] }

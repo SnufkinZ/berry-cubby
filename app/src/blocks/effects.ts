@@ -44,6 +44,7 @@ export interface Particle {
   gravity: number;
   drag: number;
   shrink: boolean;
+  anchor?: { id: string; x: number; y: number };
 }
 
 export interface Play {
@@ -52,6 +53,7 @@ export interface Play {
   at: { x: number; y: number } | { x: number; y: number; rgb: number }[];
   now: number;
   seed: number;
+  anchor?: string;
   blocks?: BlockRef[];
   count?: number;
   direction?: number;
@@ -98,6 +100,7 @@ export function spawn(pack: StylePack, play: Play): Particle[] {
       gravity: t.motion.gravity,
       drag: t.motion.drag,
       shrink: !!t.shrink,
+      ...(play.anchor && { anchor: { id: play.anchor, x: origin.x, y: origin.y } }),
     });
   }
   return out;

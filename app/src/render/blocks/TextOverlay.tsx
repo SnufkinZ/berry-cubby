@@ -11,6 +11,8 @@ import type { ShaderScene, skyAt } from '../../blocks/shaderBuffers';
 import type { ShaderPack, StylePack } from '../../blocks/types';
 import type { CanvasPiece, TextFrame } from './BlockCanvas';
 import { CoverCanvas, type TileImages } from './CanvasTiles';
+import { FrameMotion } from './FrameMotion';
+import type { Motion } from './motion';
 import { FrameClip, frameClips, LitGlyphs } from './FrameClip';
 
 /** Pack font names to the families the app loads (design/fonts.ts), for the reveal overlay. */
@@ -35,6 +37,9 @@ export function useTextBoxes(pieces: readonly CanvasPiece[], texts: readonly Tex
 
 interface TextOverlayProps {
   texts: readonly TextFrame[];
+  motion?: ReadonlyMap<string, Motion>;
+  clock?: SharedValue<number>;
+  reduced?: boolean;
   pieces: readonly CanvasPiece[];
   pack: StylePack;
   boxes: TextBox[];
@@ -61,6 +66,9 @@ interface TextOverlayProps {
 
 export function TextOverlay({
   texts,
+  motion,
+  clock,
+  reduced = false,
   pieces,
   pack,
   boxes,
@@ -155,6 +163,26 @@ export function TextOverlay({
     [lighting, boxes, groups, w],
   );
 
+  const actorClips = useMemo(() => {
+    const result = new Map<number, ReturnType<typeof frameClips>>();
+    if (!motion?.size) return result;
+    for (const [i, box] of boxes.entries()) {
+      const actor = motion.get(box.node);
+      if (actor?.change !== 'move') continue;
+      const companions = pieces.slice(box.order + 1).filter(piece => {
+        const other = motion.get(piece.node ?? piece.id);
+        return other?.change === 'move' && other.fromX === actor.fromX && other.fromY === actor.fromY &&
+          other.dx === actor.dx && other.dy === actor.dy && other.returning === actor.returning;
+      });
+      if (!companions.length) continue;
+      const masks = pb.steps.map(step => coverCells({ ...box, order: -1 }, companions.map(piece => ({
+        ...piece, kind: piece.kind ?? 'art', raster: builder.raster(piece, step),
+      })), w, h));
+      result.set(i, frameClips(box, masks, w));
+    }
+    return result;
+  }, [motion, boxes, pieces, pb.steps, builder, w, h]);
+
   const increased = useIncreasedContrast();
   const start = window?.start ?? 0;
   const end = window?.end ?? h;
@@ -192,10 +220,10 @@ export function TextOverlay({
               textAlign: t.align ?? 'center',
             };
             const fillStyle = t.glow ? { ...style, textShadowColor: t.glow, textShadowRadius: 4 } : style;
-            const variants = clips[i];
+            const variants = actorClips.get(i) ?? clips[i];
             const region = variants?.[0]?.rects[0];
             const clipped =
-              lighting &&
+              !!variants &&
               !(
                 variants.length === 1 &&
                 variants[0].rects.length === 1 &&
@@ -271,8 +299,7 @@ export function TextOverlay({
                 <View style={{ position: 'absolute', left: -(clipped ? clipX : t.x + clipX) * B, top: -(clipped ? clipY : t.y + clipY) * B }}>{glyphView}</View>
               </View>
             ) : glyphView;
-            if (!clipped) return content;
-            return (
+            const visible = !clipped ? content : (
               <View
                 key={key}
                 pointerEvents="none"
@@ -285,14 +312,18 @@ export function TextOverlay({
                   importantForAccessibility="no-hide-descendants"
                   style={StyleSheet.absoluteFill}
                 >
-                  {clips[i].map((v, j) => (
-                    <FrameClip key={j} B={B} box={t} {...v} tick={tick} animated={clips[i].length > 1}>
+                  {variants.map((v, j) => (
+                    <FrameClip key={j} B={B} box={t} {...v} tick={tick} animated={variants.length > 1}>
                       {content}
                     </FrameClip>
                   ))}
                 </View>
               </View>
             );
+            const animate = motion?.get(t.node);
+            return animate && clock
+              ? <FrameMotion key={key} motion={animate} clock={clock} frame={t} B={B} reduced={reduced}>{visible}</FrameMotion>
+              : visible;
           })}
           {!lighting && needsCover && n < groups.length - 1 && (
             <CoverCanvas window={window} tiles={tiles} tick={tick} masks={group.masks} w={w} h={h} B={B} />

@@ -1,7 +1,7 @@
 /** Synchronous room state machine. Only the engine invokes its lifecycle methods. */
 import { limits } from '../limits';
 import type { GuestData } from './data';
-import { computed as vueComputed, effectScope, ReactiveEffect, isRef, reactive, ref, shallowRef, unref, type EffectScope, type Ref } from '@vue/reactivity';
+import { computed as vueComputed, effectScope, ReactiveEffect, isRef, reactive, ref, shallowRef, unref, type ComputedRef, type EffectScope, type Ref } from '@vue/reactivity';
 
 import type {
   Json,
@@ -17,7 +17,10 @@ import type {
 import type { CompiledPage } from '../../template/compile.ts';
 import { EVENT_VALUE } from '../../template/ast.ts';
 import { evaluate, EvalError, HELPER_IMPLS, readProperty } from '../../logic/evaluate.ts';
-import { expandTree, type NodeHandlers, type RoomExpansion } from '../../logic/expand.ts';
+import type { SkyReading } from '../../blocks/skyClock.ts';
+import { pageUsesSky } from '../../template/skyBindings.ts';
+import { skyPage } from './skyPage.ts';
+import { expandTree, type Expansion, type NodeHandlers, type RoomExpansion } from '../../logic/expand.ts';
 
 /** The navigation part of the `room` API (design_navigation §4.3). Every call is a request. */
 export interface RoomNavigation {
@@ -50,6 +53,7 @@ export interface CompiledRoom {
 const WATCH_DEPTH_LIMIT = limits.watcherRounds;
 
 type Runner<T> = () => T;
+type GuestMessage = RenderMessage | { type: 'data' | 'sky' };
 
 /** A tracked function that marks itself dirty instead of re-running. */
 function lazyEffect<T>(fn: () => T, onDirty: () => void): Runner<T> {
@@ -122,12 +126,16 @@ export class GuestRoom {
   private renderDirty = true;
   private bindings: Record<string, unknown> = {};
   private last: RoomExpansion | null = null;
+  private readonly sky = shallowRef<SkyReading>({ hour: 0, daylight: 0 });
+  private readonly skyTrees: Set<CompiledPage['tree']>;
+  private readonly pageViews = new WeakMap<PageInstance, ComputedRef<Expansion>>();
   /** The latest input sequence handled per field; snapshots carry it. */
   private handledInputs: Record<NodeId, number> = {};
 
   private restored: Record<string, unknown>;
   private targets = new WeakMap<object, object>();
   constructor(private room: CompiledRoom, private saved: Record<string, unknown>, acks: Record<string, number>, private data: GuestData) {
+    this.skyTrees = new Set(room.blocks ? room.pages.filter(p => pageUsesSky(p.tree)).map(p => p.tree) : []);
     this.restored = copyState(saved, this.targets) as Record<string, unknown>;
     this.handledInputs = { ...acks };
   }
@@ -213,15 +221,20 @@ export class GuestRoom {
 
   private acks: Record<string, number> = {};
   private watcherRounds = 0;
-  begin(msg: RenderMessage | { type: 'data' }) {
+  setSky(sky?: SkyReading) {
+    if (!sky || (sky.hour === this.sky.value.hour && sky.daylight === this.sky.value.daylight)) return;
+    this.sky.value = Object.freeze(sky);
+  }
+
+  begin(msg: GuestMessage) {
     this.watcherRounds = 0;
     this.currentInstance = '';
     this.acks = {};
     if (msg.type === 'pages') this.setPages(msg.open);
-    else if (msg.type !== 'resync' && msg.type !== 'data' && this.described) this.handle(msg, this.acks);
+    else if ((msg.type === 'event' || msg.type === 'input') && this.described) this.handle(msg, this.acks);
   }
 
-  finish(msg?: RenderMessage | { type: 'data' }) {
+  finish(msg?: GuestMessage) {
     if (this.navigationOverflow) throw new Error('navigation limit');
     if (msg?.type === 'resync' || (msg?.type === 'pages' && !this.described)) this.snapshot();
     else if (msg && this.described) this.patch(this.acks);
@@ -240,16 +253,33 @@ export class GuestRoom {
     for (const inst of this.openPages.value) {
       const page = room.pages.find((p) => p.name === inst.page);
       if (!page) continue; // reported when the list arrived
-      const x = expandTree(page.tree, this.bindings, HELPER_IMPLS, {
-        arts: room.blocks ? room.arts ?? {} : undefined,
-        instance: inst.instance,
-        locals: { params: Object.freeze({ ...inst.params }) },
-      });
+      const x = this.expandPage(page, inst);
       for (const [id, n] of x.nodes) nodes.set(id, n);
       for (const [id, h] of x.handlers) handlers.set(id, h);
       roots[inst.instance] = x.root;
     }
     return { roots, nodes, handlers };
+  }
+
+  private expandPage(page: CompiledPage, inst: PageInstance) {
+    const options = {
+      arts: this.room.blocks ? this.room.arts ?? {} : undefined,
+      instance: inst.instance,
+      locals: { params: Object.freeze({ ...inst.params }) },
+    };
+    if (!this.skyTrees.size) return expandTree(page.tree, this.bindings, HELPER_IMPLS, options);
+    let view = this.pageViews.get(inst);
+    if (!view) {
+      const cached = this.skyTrees.has(page.tree) ? skyPage(this.sky) : undefined;
+      view = vueComputed(() => {
+        cached?.start();
+        const pageView = expandTree(page.tree, this.bindings, HELPER_IMPLS, { ...options, evaluateBinding: cached?.evaluate });
+        cached?.finish();
+        return pageView;
+      });
+      this.pageViews.set(inst, view);
+    }
+    return view.value;
   }
 
   private setPages(open: PageInstance[]) {

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PatchOp } from '../../blocks/overlay';
 import type { RenderNode } from '../../protocol';
 import type { TreeNode } from '../../template/ast';
-import { arrangeTree, beginLift, dropMove, targetBox, type Lift, type Point } from './arrange';
+import { arrangeTree, beginLift, dropMoves, targetBox, type Lift, type Point, type Project } from './arrange';
 import type { PageBox } from './pageLayout';
 
 export interface ArrangePage {
   instance: string;
   stale(): void;
   read(): { version: number; tree: TreeNode } | undefined;
-  move(version: number, op: PatchOp): void;
+  move(version: number, op: PatchOp | PatchOp[]): void;
 }
 
 export interface ArrangeGesture {
@@ -20,7 +20,7 @@ export interface ArrangeGesture {
 }
 
 export function useArrange(page: ArrangePage | undefined, root: string,
-  nodes: ReadonlyMap<string, RenderNode> | undefined, boxes: PageBox[] | undefined, rtl: boolean) {
+  nodes: ReadonlyMap<string, RenderNode> | undefined, boxes: PageBox[] | undefined, rtl: boolean, layout?: Project) {
   const held = useRef<Lift | undefined>(undefined);
   const [preview, setPreview] = useState<{ page: ArrangePage; lift: Lift; point: Point }>();
   const cancel = useCallback(() => {
@@ -53,8 +53,9 @@ export function useArrange(page: ArrangePage | undefined, root: string,
         page.stale();
         return;
       }
-      const op = lift && dropMove(lift, point, boxes, rtl);
-      if (lift && op) page.move(lift.version, op);
+      if (!lift) return;
+      const ops = dropMoves(lift, point, boxes, rtl, layout && { nodes, layout });
+      if (ops.length) page.move(lift.version, ops);
     },
     cancel,
   };

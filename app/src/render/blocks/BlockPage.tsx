@@ -16,6 +16,7 @@ import { liftBoxes } from './arrange';
 import { useArrange, type ArrangePage } from './useArrange';
 import { ScrollLayerView } from './ScrollLayerView';
 import { scrollLayers } from './scrollLayers';
+import { motionLinks } from './follow';
 import { sceneFor } from './pageScene';
 import { PageSettings } from './pageSettings';
 import { formatProp, pageLabel, type Label } from './pageText';
@@ -36,7 +37,7 @@ interface Probe {
 }
 
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, openPortal }: BlockPageProps) {
-  const { store, channel, meTap } = useRoom();
+  const { store, channel, meTap, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
   const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
@@ -64,9 +65,10 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
     const probes = new Map<string, Probe>();
     const keys = new Set<string>();
     const getArt = (hash: string) => store.getArt(hash);
-    const boxes = layoutPage(
+    const measured = new Map<string, Size>();
+    const layoutFor = (nodes: Parameters<typeof layoutPage>[1], collect: boolean) => layoutPage(
       root,
-      tree.nodes,
+      nodes,
       column,
       minHitBlocks(scale),
       rtl,
@@ -74,7 +76,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       (n, w) => {
         const label = pageLabel(n, pack, format, locale.script, rtl, zoom);
         if (!label) return { w: 0, h: 0 };
-        labels.set(n.id, label);
+        if (collect) labels.set(n.id, label);
         if (label.photo && n.cell?.h) return { w: 0, h: 0 };
         const key = JSON.stringify([
           label.photo?.uri,
@@ -89,19 +91,28 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
           scale,
           fontScale,
         ]);
-        keys.add(key);
         const size = metrics.get(key);
-        if (size) return size;
+        if (!collect) return size ?? measured.get(n.id) ?? { w: 0, h: 0 };
+        keys.add(key);
+        if (size) {
+          measured.set(n.id, size);
+          return size;
+        }
         probes.set(key, { key, label, width: w * B });
         return { w: 0, h: 0 };
       },
     );
-    return { boxes, probes, keys, labels, nodes: tree.nodes, pack, B };
+    const boxes = layoutFor(tree.nodes, true);
+    return { boxes, layoutFor, probes, keys, labels, nodes: tree.nodes, pack, B };
   }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store]);
   const ready = layout && layout.probes.size === 0 ? layout : undefined;
   const [settled, setSettled] = useState<typeof ready>();
   if (ready && ready !== settled) setSettled(ready);
   const page = ready ?? settled;
+  const links = useMemo(() => page && motionLinks(root, page.nodes), [root, page]);
+  useEffect(() => {
+    links?.ignored.forEach(({ node, pivot }) => report({ code: 'follow_cycle', node, detail: `${node} follows ${pivot}` }));
+  }, [links, report]);
   const split = useMemo(() => {
     if (!page) return;
     const full = { outer: page.boxes, layers: [] };
@@ -112,13 +123,14 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       const node = page.nodes.get(box.id)!;
       const art = skinFor(node, page.pack, artForLayer);
       const overlay = node.skin && node.art ? artForLayer(node.art) : undefined;
-      if (node.type === 'effect' || (art && requiresSharedScene(art)) || (overlay && requiresSharedScene(overlay))) return full;
+      if (node.follow || node.type === 'effect' || (art && requiresSharedScene(art)) || (overlay && requiresSharedScene(overlay))) return full;
       if (art || page.labels.has(box.id) || node.type === 'tap-area') painted.add(box.id);
     }
     return scrollLayers(page.boxes, id => painted.has(id));
   }, [page, artForLayer, arrange, shader, shaderPack]);
   const boxes = useMemo(() => split && applyScroll(split.outer, offsets), [split, offsets]);
-  const { preview, gesture } = useArrange(arrange, root, page?.nodes, boxes, rtl);
+  const { preview, gesture } = useArrange(arrange, root, page?.nodes, boxes, rtl,
+    page && (nodes => applyScroll(page.layoutFor(nodes, false), offsets)));
   const drawn = useMemo(() => boxes && preview ? liftBoxes(boxes, preview.lift, preview.point) : boxes, [boxes, preview]);
   const visibleHeight = viewportHeight || height;
   const visibleRows = Math.ceil(visibleHeight / B);
@@ -137,8 +149,9 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         canvasRows,
         page.boxes[0].w,
         !!arrange,
+        links?.links,
       ),
-    [page, drawn, store, pressed, focused, canvasRows, arrange],
+    [page, drawn, store, pressed, focused, canvasRows, arrange, links],
   );
   // ScrollView translates the surface natively. Refresh the buffered drawing window only
   // when the first visible row crosses a half-viewport boundary.
@@ -166,7 +179,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
     [scrollTarget, band, stride, column, visibleRows],
   );
   useEffect(() => {
-    if (!page || !boxes) return;
+    if (!page || !boxes || !scene) return;
     const next = new Map<string, unknown>();
     for (const box of boxes) {
       const n = page.nodes.get(box.id)!;
@@ -179,8 +192,9 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       ) {
         canvas.current?.play(
           String(n.props.type),
-          { x: box.x, y: box.y },
+          scene.motion.effectOrigins[n.id],
           {
+            anchor: n.id,
             blocks:
               typeof n.props.blocks === 'string' ? n.props.blocks.split(',').map((s) => s.trim()) : undefined,
             count: n.props.count === undefined ? undefined : Number(n.props.count),
@@ -190,7 +204,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       }
     }
     previousPlay.current = next;
-  }, [page, boxes]);
+  }, [page, boxes, scene]);
   const activate = (id: string, at: TapValue) => {
     const node = store.getNode(id);
     if (!node || node.props.disabled) return;
@@ -275,7 +289,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
               };
             }}
           />
-          {boxes.filter(box => !arrange || page.nodes.get(box.id)?.type === 'me').map(control)}
+          {boxes.filter(box => !arrange || page.nodes.get(box.id)?.type === 'me').map(box => control(scene.pressedBoxes.get(box.id) ?? box))}
           {split?.layers.map(layer => (
             <ScrollLayerView key={layer.region.id} layer={layer} pack={page.pack} hour={hour} B={B}
               shader={shader} shaderPack={shaderPack}

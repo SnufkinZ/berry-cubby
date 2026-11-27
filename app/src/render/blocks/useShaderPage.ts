@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { PixelRatio, Platform } from 'react-native';
+import { skyClock } from '../../blocks/skyClock';
 import { LOOP_MS, rates, schedule, type Piece, type Tick } from '../../blocks/playback';
 import { makeShaderBuilder, skyAt, type ShaderTile } from '../../blocks/shaderBuffers';
 import type { ShaderPack, StylePack } from '../../blocks/types';
@@ -17,10 +18,7 @@ function buildLoop<T extends { rebuilt: number }>(steps: Tick[], build: (t: Tick
   return { data, firstMs, loopMs: performance.now() - start, tiles: data[0]?.rebuilt ?? 0 };
 }
 
-const hourNow = () => {
-  const d = new Date();
-  return d.getHours() + d.getMinutes() / 60;
-};
+const noSkySubscription = () => () => {};
 export const rest: Tick = { at: 0, phase: 0, ripple: 0, frames: {} };
 export function useShaderPage(
   enabled: boolean,
@@ -34,12 +32,9 @@ export function useShaderPage(
   hourOverride?: number,
   viewport?: { x: number; y: number; w: number; h: number },
 ) {
-  const [local, setLocal] = useState(hourNow);
-  useEffect(() => {
-    if (hourOverride !== undefined) return;
-    const timer = setInterval(() => setLocal(hourNow()), 60000);
-    return () => clearInterval(timer);
-  }, [hourOverride]);
+  // The fallback's flat sky follows the hour too, so the clock runs whenever no hour is forced.
+  const local = useSyncExternalStore(hourOverride === undefined ? skyClock.subscribe : noSkySubscription,
+    skyClock.read, skyClock.read);
   const hour = hourOverride ?? local;
   const builder = useMemo(() => makeShaderBuilder(style), [style]);
   const textures = useMemo(() => makePageTextures(), []);

@@ -20,15 +20,14 @@ import { materialPack, type ShaderScene, type skyAt } from '../../blocks/shaderB
 import { composite } from '../../blocks/stageB';
 import {
   diffPieces,
-  hop,
   popScale,
   squash,
   TIMING,
-  type Change,
   type PieceBox,
 } from '../../blocks/transitions';
 import type { ShaderPack, StylePack } from '../../blocks/types';
 import type { BlockCanvasProps, CanvasPiece } from './BlockCanvas';
+import { addFollowerMoves, offsetAt, type Motion, type SceneMotion } from './motion';
 import { makeImage } from './CanvasTiles';
 
 const NEAREST = { filter: FilterMode.Nearest, mipmap: MipmapMode.None } as const;
@@ -38,24 +37,21 @@ const boxOf = (p: CanvasPiece, r: { w: number; h: number }): PieceBox => ({
   art: p.hash,
   x: p.x,
   y: p.y,
+  layoutX: p.layoutX,
   layoutY: p.layoutY,
   w: r.w,
   h: r.h,
 });
 
 /** A piece in motion, drawn as its own layer above the scene until it lands. */
-interface Layer {
+interface Layer extends Motion {
   id: string;
-  change: Change['kind'];
   image: SkImage;
   /** Where it rests (add, redraw) or starts (remove, move), in blocks. */
   x: number;
   y: number;
   w: number;
   h: number;
-  dx: number;
-  dy: number;
-  start: number;
 }
 
 export function useCanvasEffects(
@@ -67,6 +63,7 @@ export function useCanvasEffects(
   lighting: boolean,
   drag: BlockCanvasProps['drag'],
   lifting: boolean,
+  motion?: SceneMotion,
 ) {
   const actorBuilder = useMemo(
     () => (lighting ? makeSceneBuilder(materialPack(pack), true) : builder),
@@ -74,7 +71,8 @@ export function useCanvasEffects(
   );
 
   const [layers, setLayers] = useState<Layer[]>([]);
-  const prev = useRef<readonly CanvasPiece[] | null>(null);
+  const [textMotions, setTextMotions] = useState<ReadonlyMap<string, Motion>>(() => new Map());
+  const prev = useRef<{ pieces: readonly CanvasPiece[]; motion?: SceneMotion } | null>(null);
   const particles = useSharedValue<Particle[]>([]);
   const seed = useRef(1);
   const [effectActive, setEffectActive] = useState(false);
@@ -129,9 +127,10 @@ export function useCanvasEffects(
 
   useEffect(() => {
     if (lifting) return;
-    const before = prev.current;
-    prev.current = pieces;
-    if (!before) return;
+    const previous = prev.current;
+    prev.current = { pieces, motion };
+    if (!previous) return;
+    const before = previous.pieces;
     const boxes = (list: readonly CanvasPiece[]) => list.map((p) => boxOf(p, restRaster(p)));
     const changes = diffPieces(boxes(before), boxes(pieces));
     if (drag) {
@@ -142,11 +141,42 @@ export function useCanvasEffects(
         )
           changes.splice(i, 1);
     }
-    if (!changes.length) {
-      setLayers((old) => (old.length ? [] : old));
-      return;
+    const groupChanges = previous.motion && motion
+      ? diffPieces(previous.motion.boxes, motion.boxes) : [...changes];
+    const returning = previous.motion && motion
+      ? addFollowerMoves(groupChanges, previous.motion.boxes, motion.boxes, motion.links) : new Set<string>();
+    if (drag) {
+      for (let index = groupChanges.length - 1; index >= 0; index--) {
+        if (groupChanges[index].id === drag.id || drag.companions?.includes(groupChanges[index].id))
+          groupChanges.splice(index, 1);
+      }
     }
     const now = clock.value;
+    const poses = new Map<string, Motion>();
+    for (const change of groupChanges) {
+      if (change.kind === 'redraw') continue;
+      const from = 'from' in change ? change.from : change.to;
+      const to = 'to' in change ? change.to : change.from;
+      const returns = returning.has(change.id);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      poses.set(change.id, { change: change.kind, start: now, dx, dy,
+        fromX: returns ? 0 : -dx, fromY: returns ? 0 : -dy, returning: returns });
+    }
+    const moved = new Set(changes.filter(c => c.kind === 'move').map(c => c.id));
+    const beforeById = new Map(before.map(p => [p.id, p]));
+    for (const piece of pieces) {
+      const pose = poses.get(piece.node ?? piece.id);
+      if (!pose?.returning || !beforeById.has(piece.id) || moved.has(piece.id)) continue;
+      const box = boxOf(piece, restRaster(piece));
+      changes.push({ kind: 'move', id: piece.id, from: box,
+        to: { ...box, x: box.x + pose.dx, y: box.y + pose.dy } });
+    }
+    if (!changes.length && !poses.size) {
+      setLayers((old) => (old.length ? [] : old));
+      setTextMotions(old => old.size ? new Map() : old);
+      return;
+    }
     const byId = new Map([...before, ...pieces].map((p) => [p.id, p]));
     const next: Layer[] = [];
     const t = pack.transitions;
@@ -172,6 +202,9 @@ export function useCanvasEffects(
           dx: to.x - from.x,
           dy: to.y - from.y,
           start: now,
+          fromX: 0,
+          fromY: 0,
+          returning: returning.has(piece.node ?? piece.id),
         });
       const s = seed.current++;
       if (c.kind === 'remove') {
@@ -218,9 +251,10 @@ export function useCanvasEffects(
     }
     // A change that arrives during a transition finishes the earlier one at once.
     setLayers(next);
-    const done = setTimeout(() => setLayers([]), MAX_TRANSITION_MS);
+    setTextMotions(poses);
+    const done = setTimeout(() => { setLayers([]); setTextMotions(new Map()); }, MAX_TRANSITION_MS);
     return () => clearTimeout(done);
-  }, [pieces, pack, clock, emit, pieceImage, restRaster, drag, lifting]);
+  }, [pieces, pack, clock, emit, pieceImage, restRaster, drag, lifting, motion]);
 
   // Pieces in motion stay out of the scene until they land on the grid. Under
   // reduced motion a moved piece is already at its new cell while its old
@@ -235,12 +269,14 @@ export function useCanvasEffects(
     [pieces, moving],
   );
 
-  return { layers, moving, resting, emit, seed, particles, effectActive };
+  return { layers, textMotions, moving, resting, emit, seed, particles, effectActive };
 }
 
 /** Only mounted while an effect is alive. An idle page has no particle mapper. */
 export function Particles({
   particles,
+  origins,
+  motions,
   clock,
   tick,
   B,
@@ -250,6 +286,8 @@ export function Particles({
   shaderPack,
 }: {
   particles: SharedValue<Particle[]>;
+  origins?: SceneMotion['effectOrigins'];
+  motions: Record<string, Motion>;
   clock: SharedValue<number>;
   tick: SharedValue<number>;
   B: number;
@@ -270,15 +308,21 @@ export function Particles({
         if (!at) continue;
         const size = Math.max(1, Math.round(B * r * at.size)) / r;
         // aligned to physical pixels, so a block in motion stays crisp
-        const x = Math.round((at.x * B - size / 2) * r) / r;
-        const y = Math.round((at.y * B - size / 2) * r) / r;
+        const anchor = p.anchor;
+        const origin = anchor && origins?.[anchor.id];
+        const motion = anchor && motions[anchor.id];
+        const offset = motion?.change === 'move' ? offsetAt(motion, now) : { x: 0, y: 0 };
+        const bx = at.x + (origin && anchor ? origin.x - anchor.x + offset.x : 0);
+        const by = at.y + (origin && anchor ? origin.y - anchor.y + offset.y : 0);
+        const x = Math.round((bx * B - size / 2) * r) / r;
+        const y = Math.round((by * B - size / 2) * r) / r;
         let colour = p.rgb;
         if (particleScene) {
           const source = '#' + colour.toString(16).padStart(6, '0');
           colour = parseInt(
             tinted(
               source,
-              centreLighting(particleScene, shaderPack, sky, at.x, at.y),
+              centreLighting(particleScene, shaderPack, sky, bx, by),
               1,
               shaderPack.grade.shoulder,
             ).slice(1),
@@ -324,7 +368,7 @@ export function MovingLayer({
   const tintTick = scenes && scenes.length > 1 ? tick : undefined;
   const matrix = useDerivedValue(() => {
     const scene = scenes?.[tintTick?.value ?? 0];
-    const offset = tintClock ? hop((tintClock.value - l.start) / TIMING.hop, l.dx, l.dy) : { x: 0, y: 0 };
+    const offset = tintClock ? offsetAt(l, tintClock.value) : { x: 0, y: 0 };
     const c =
       scene && sky && shaderPack
         ? centreLighting(scene, shaderPack, sky, l.x + l.w / 2 + offset.x, l.y + l.h / 2 + offset.y)
@@ -356,7 +400,7 @@ export function MovingLayer({
         { translateY: -bottom },
       ];
     }
-    const o = hop(age / TIMING.hop, l.dx, l.dy);
+    const o = offsetAt(l, clock.value);
     return [{ translateX: px(o.x * B) }, { translateY: px(o.y * B) }];
   });
   const opacity = useDerivedValue(() => {

@@ -41,7 +41,7 @@ function Content(props: Props & { window: Box }) {
       <BlockCanvas key={window.y} embedded pack={pack} hour={props.hour} w={window.w} h={height}
         shader={props.shader} shaderPack={props.shaderPack}
         {...scene} onTap={props.onTap} onPressState={props.onPressState} />
-      {boxes.map(props.control)}
+      {boxes.map(box => props.control(scene.pressedBoxes.get(box.id) ?? box))}
     </View>
     {layer.layers.map(child => <ScrollLayerView key={child.region.id} {...props} layer={child} />)}
   </>;

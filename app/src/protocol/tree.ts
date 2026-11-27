@@ -15,12 +15,13 @@ export type PatchData = Omit<Extract<LogicMessage, { type: 'patch' }>, 'type'>;
 
 function invalidBlockFields(n: RenderNode, blocks?: true): boolean {
   if (!blocks) return n.art !== undefined || n.skin !== undefined || n.artValue !== undefined ||
-    n.depth !== undefined || n.cell?.anchor !== undefined;
+    n.depth !== undefined || n.follow !== undefined || n.cell?.anchor !== undefined;
   for (const hash of [n.art, n.skin]) {
     if (hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) return true;
   }
   if (n.artValue !== undefined && !Number.isFinite(n.artValue)) return true;
   if (n.depth !== undefined && !['far', 'mid', 'near'].includes(n.depth)) return true;
+  if (n.follow !== undefined && (typeof n.follow !== 'string' || !n.follow)) return true;
   const c = n.cell;
   if (!c) return false;
   return ![c.x, c.y, c.w, c.h].every(Number.isSafeInteger) || c.w < 1 || c.h < 1 ||

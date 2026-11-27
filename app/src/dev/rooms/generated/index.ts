@@ -7,5 +7,6 @@ import { room as practice_board } from './practice-board';
 import { room as reminders } from './reminders';
 import { room as scene } from './scene';
 import { room as scoreboard } from './scoreboard';
+import { room as sky_lamp } from './sky-lamp';
 
-export const rooms = { "faults": faults, "flashcards": flashcards, "open-tasks": open_tasks, "practice-board-outline": practice_board_outline, "practice-board": practice_board, "reminders": reminders, "scene": scene, "scoreboard": scoreboard };
+export const rooms = { "faults": faults, "flashcards": flashcards, "open-tasks": open_tasks, "practice-board-outline": practice_board_outline, "practice-board": practice_board, "reminders": reminders, "scene": scene, "scoreboard": scoreboard, "sky-lamp": sky_lamp };

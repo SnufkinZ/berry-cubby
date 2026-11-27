@@ -37,6 +37,7 @@ export interface ExpandOptions {
   instance?: string;
   /** Names in scope for the whole tree, such as the page's `params`. */
   locals?: Record<string, unknown>;
+  evaluateBinding?: (expr: Expr, env: Env, scope: string) => unknown;
 }
 
 function propValue(v: unknown): PropValue | undefined {
@@ -52,11 +53,13 @@ export function expandTree(
   tree: TreeNode,
   bindings: Record<string, unknown>,
   helpers: Record<string, unknown>,
-  { instance = '', locals: rootLocals = {}, arts }: ExpandOptions = {},
+  { instance = '', locals: rootLocals = {}, arts, evaluateBinding = evaluate }: ExpandOptions = {},
 ): Expansion {
   const prefix = instance ? `${instance}/` : '';
   const nodes = new Map<NodeId, RenderNode>();
   const handlers = new Map<NodeId, NodeHandlers>();
+  const followers: { node: RenderNode; target: string; suffix: string }[] = [];
+  const enclosing = new Map<string, string>();
   const env = (locals: Record<string, unknown>): Env => ({ locals, bindings, helpers });
 
   function build(n: TreeNode, locals: Record<string, unknown>, suffix: string): NodeId {
@@ -68,7 +71,7 @@ export function expandTree(
     for (const [k, x] of Object.entries(n.bind ?? {})) {
       let v: PropValue | undefined;
       try {
-        v = propValue(evaluate(x, e));
+        v = propValue(evaluateBinding(x, e, suffix));
       } catch (err) {
         throw new EvalError(`${id} :${k}: ${(err as Error).message}`);
       }
@@ -95,9 +98,11 @@ export function expandTree(
         node.depth = depth;
       }
       delete props.depth;
+      if (typeof props.follow === 'string' && props.follow) followers.push({ node, target: props.follow, suffix });
+      delete props.follow;
     }
     if (n.model) {
-      const v = unref(evaluate(n.model, e));
+      const v = unref(evaluateBinding(n.model, e, suffix));
       props.value = v === null || v === undefined ? '' : String(v);
     }
     if (n.text) {
@@ -106,7 +111,7 @@ export function expandTree(
         if (typeof part === 'string') segs.push(part);
         else {
           try {
-            segs.push(...toSegments(evaluate(part.e, e)));
+            segs.push(...toSegments(evaluateBinding(part.e, e, suffix)));
           } catch (err) {
             throw new EvalError(`${id} text: ${(err as Error).message}`);
           }
@@ -137,10 +142,10 @@ export function expandTree(
       }
       let show = true;
       if (c.if !== undefined) {
-        show = !!evaluate(c.if, env(locals));
+        show = !!evaluateBinding(c.if, env(locals), suffix);
         chainTaken = show;
       } else if (c.elseIf !== undefined) {
-        show = !chainTaken && !!evaluate(c.elseIf, env(locals));
+        show = !chainTaken && !!evaluateBinding(c.elseIf, env(locals), suffix);
         chainTaken = chainTaken || show;
       } else if (c.else) {
         show = !chainTaken;
@@ -155,7 +160,7 @@ export function expandTree(
 
   function repeat(c: TreeNode, locals: Record<string, unknown>, suffix: string): NodeId[] {
     const f = c.for!;
-    const src = unref(evaluate(f.in, env(locals)));
+    const src = unref(evaluateBinding(f.in, env(locals), suffix));
     const items: unknown[] =
       typeof src === 'number' ? Array.from({ length: Math.max(0, Math.floor(src)) }, (_, i) => i + 1) : Array.isArray(src) ? src : [];
     if (!Array.isArray(src) && typeof src !== 'number' && src !== null && src !== undefined) {
@@ -165,15 +170,26 @@ export function expandTree(
     const seen = new Set<string>();
     items.forEach((item, index) => {
       const inner = { ...locals, [f.each]: item, ...(f.index ? { [f.index]: index } : {}) };
-      const key = String(unref(evaluate(f.key, env(inner))));
+      const key = String(unref(evaluateBinding(f.key, env(inner), JSON.stringify([suffix, index]))));
       if (seen.has(key)) throw new EvalError(`${c.id}: duplicate v-for key "${key}"`);
       seen.add(key);
-      if (c.if !== undefined && !evaluate(c.if, env(inner))) return;
-      out.push(build(c, inner, `${suffix}#${key}`));
+      if (c.if !== undefined && !evaluateBinding(c.if, env(inner), `${suffix}#${key}`)) return;
+      const childSuffix = `${suffix}#${key}`;
+      enclosing.set(childSuffix, suffix);
+      out.push(build(c, inner, childSuffix));
     });
     return out;
   }
 
   const root = build(tree, rootLocals, '');
+  for (const { node, target, suffix } of followers) {
+    for (let scope: string | undefined = suffix; scope !== undefined; scope = enclosing.get(scope)) {
+      const id = prefix + target + scope;
+      if (nodes.has(id)) {
+        node.follow = id;
+        break;
+      }
+    }
+  }
   return { root, nodes, handlers };
 }

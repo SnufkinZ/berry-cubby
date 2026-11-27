@@ -188,7 +188,7 @@ const measure: PropSpec = { type: { kind: 'number', min: 0 } };
 const plain: PropSpec = { type: text };
 const choice = (...values: string[]): PropSpec => ({ type: { kind: 'enum', values } });
 const artProps: Record<string, PropSpec> = {
-  art: plain, skin: plain, 'art-value': { type: { kind: 'number' } }, depth: choice('far', 'mid', 'near'),
+  art: plain, skin: plain, follow: plain, 'art-value': { type: { kind: 'number' } }, depth: choice('far', 'mid', 'near'),
 };
 function blockSpec(base: ComponentSpec, props: Record<string, PropSpec>): ComponentSpec {
   return { ...base, props: { ...props, ...artProps } };

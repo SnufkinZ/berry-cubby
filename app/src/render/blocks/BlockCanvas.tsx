@@ -45,7 +45,10 @@ import { useShaderPage } from './useShaderPage';
 import { PageDaylight } from './PageDaylight';
 import { ViewerHalo } from './ViewerHalo';
 
+import type { SceneMotion } from './motion';
+
 export interface CanvasPiece extends Piece {
+  layoutX?: number;
   skinnedFrame?: boolean;
   kind?: PieceKind;
   /** Extra paint layers share their node's text and hit target. */
@@ -80,7 +83,7 @@ export interface TextFrame {
 
 export interface BlockCanvasHandle {
   /** Plays an official effect at a page cell (the `effect` node, §5.10). */
-  play(type: string, at: { x: number; y: number }, opts?: Pick<Play, 'blocks' | 'count' | 'direction'>): void;
+  play(type: string, at: { x: number; y: number }, opts?: Pick<Play, 'blocks' | 'count' | 'direction' | 'anchor'>): void;
 }
 
 export interface ScrollRegionGesture {
@@ -95,6 +98,7 @@ export interface BlockCanvasProps {
   w: number;
   h: number;
   pieces: readonly CanvasPiece[];
+  motion?: SceneMotion;
   texts?: readonly TextFrame[];
   arrange?: ArrangeGesture;
   lifting?: boolean;
@@ -126,6 +130,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     h,
     pieces,
     texts = NO_TEXT,
+    motion,
     onTap,
     onPressState,
     scrollGesture,
@@ -152,7 +157,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const lighting = shader && canLight && !deviceSaving && !lowPower;
   const clock = useClock();
   const builder = useMemo(() => makeSceneBuilder(pack), [pack]);
-  const { layers, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(
+  const { layers, textMotions, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(
     pieces,
     pack,
     builder,
@@ -161,6 +166,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     lighting,
     drag,
     lifting,
+    motion,
   );
   const still = reduced;
   // The first frame at once; the full loop right after, so a page shows before it animates.
@@ -320,6 +326,8 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
         {effectActive && (
           <Particles
             particles={particles}
+            origins={motion?.effectOrigins}
+            motions={Object.fromEntries(textMotions)}
             clock={clock}
             tick={tick}
             B={B}
@@ -350,6 +358,9 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
         </Canvas>
         <TextOverlay
           texts={texts}
+          motion={textMotions}
+          clock={clock}
+          reduced={reduced}
           pieces={pieces}
           pack={pack}
           boxes={boxes}

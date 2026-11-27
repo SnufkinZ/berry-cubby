@@ -8,11 +8,15 @@ import { limits } from '../limits';
 import type { Checkpoint, EngineCore, Result, RoomPackage, Turn } from '../types';
 import { DataError, type TypeName } from '../../data/schema';
 import { StaleRoomState, type DataStore } from '../../data/store';
+import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
+import { skyAt } from '../../blocks/shaderBuffers';
+import { skyClock, type SkyClock } from '../../blocks/skyClock';
+import { pageUsesSky } from '../../template/skyBindings';
 import { Subscriptions } from './subscriptions';
 
 type Snapshot = Extract<LogicMessage, { type: 'snapshot' }>;
 type Schedule = (job: () => Promise<void>) => void;
-type Work = { msg: RenderMessage | { type: 'data' }; scheduled: boolean };
+type Work = { msg: RenderMessage | { type: 'data' } | { type: 'sky' }; scheduled: boolean };
 type State = 'opening' | 'recovering' | 'active' | 'suspended' | 'closed';
 export interface RoomPackageSource {
   readArt?(hash: string): Art;
@@ -50,12 +54,16 @@ class Connection implements LogicConnection {
   private limitReported = false;
   private replacementPending = false;
   private reloading = false;
+  private skyPages = new Set<string>();
+  private unsubscribeSky?: () => void;
+  private skyQueued = false;
+  private skyHour?: number;
   private readonly blueprint?: RoomPackage;
   private readonly unsubscribeHead?: () => void;
 
   constructor(private pkg: RoomPackage | undefined, private props: Record<string, Json>,
-    private core: EngineCore, private schedule: Schedule, private forget: () => void, private store?: DataStore,
-    private source?: RoomPackageSource) {
+    private core: EngineCore, private schedule: Schedule, private forget: () => void, private store: DataStore | undefined,
+    private source: RoomPackageSource | undefined, private clock: SkyClock) {
     this.blueprint = pkg;
     if (source && pkg) this.unsubscribeHead = source.subscribe(pkg.id, () => this.headChanged());
     if (store && pkg) store.listeners.add(this.refresh);
@@ -132,7 +140,11 @@ class Connection implements LogicConnection {
     this.subscriptions = undefined;
     this.resetQueryTurns();
     this.refreshQueued = false;
-    for (const w of this.pending) if (w.msg.type === 'data') this.pending.delete(w);
+    this.unsubscribeSky?.();
+    this.unsubscribeSky = undefined;
+    this.skyHour = undefined;
+    this.skyQueued = false;
+    for (const w of this.pending) if (w.msg.type === 'data' || w.msg.type === 'sky') this.pending.delete(w);
   }
   private suspend(detail: string) {
     this.invalidate();
@@ -213,7 +225,7 @@ class Connection implements LogicConnection {
         if (user) this.resetQueryTurns();
         if (msg.type === 'pages' && msg.open === this.described) return;
         const now = new Date().toISOString();
-        const idBase = this.store?.idBase();
+        const idBase = msg.type === 'sky' ? undefined : this.store?.idBase();
         let input: Turn;
         if (msg.type === 'data') {
           this.refreshQueued = false;
@@ -222,7 +234,15 @@ class Connection implements LogicConnection {
           if (!Object.keys(data).length) return;
           if (!fromWrite) this.queryTurns++;
           input = { kind: 'data', data, now, idBase, budgetMs: limits.messageMs };
-        } else input = { kind: 'message', msg, now, idBase, budgetMs: limits.messageMs };
+        } else if (msg.type === 'sky') {
+          this.skyQueued = false;
+          const sky = this.readSky(this.described);
+          if (!sky || sky.hour === this.skyHour) return;
+          input = { kind: 'sky', sky, now, budgetMs: limits.messageMs };
+        } else {
+          const sky = msg.type === 'pages' ? this.readSky(msg.open) : undefined;
+          input = { kind: 'message', msg, now, idBase, budgetMs: limits.messageMs, ...(sky && { sky }) };
+        }
         const result = await this.turn(this.runtime!, input);
         if (generation !== this.generation) return;
         if (result.out.length > 1) throw new Error('Expected at most one render message');
@@ -236,11 +256,15 @@ class Connection implements LogicConnection {
         }
         const arts = render && mirror ? this.prepareArt(mirror, render.type === 'snapshot') : undefined;
         this.subscriptions?.validate(result.subscriptions);
-        this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase!, user, this.revision);
+        this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase ?? '', user, this.revision);
         this.subscriptions?.adopt(result.subscriptions);
         this.mirror = mirror;
         this.checkpoint = result.checkpoint;
-        if (msg.type === 'pages') this.described = msg.open;
+        if (input.sky) this.skyHour = input.sky.hour;
+        if (msg.type === 'pages') {
+          this.described = msg.open;
+          this.listenToSky();
+        }
         this.publishArt(arts);
         for (const m of [...result.out, ...result.navigate]) {
           if (generation !== this.generation) break;
@@ -269,6 +293,34 @@ class Connection implements LogicConnection {
         }
       } finally { this.pending.delete(work); }
     });
+  }
+
+  private wantsSky(pages?: PageInstance[]) {
+    return this.skyPages.size > 0 && !!pages?.some(p => this.skyPages.has(p.page));
+  }
+
+  private readSky(pages?: PageInstance[]) {
+    if (!this.wantsSky(pages)) return;
+    const hour = this.clock.read();
+    return { hour, daylight: skyAt(WARM_CABIN_SHADER, hour).daylight };
+  }
+
+  private queueSky = () => {
+    if (this.state !== 'active' || this.skyQueued || this.clock.read() === this.skyHour) return;
+    this.skyQueued = true;
+    const work: Work = { msg: { type: 'sky' }, scheduled: false };
+    this.pending.add(work);
+    this.scheduleWork(work);
+  };
+
+  private listenToSky() {
+    if (!this.wantsSky(this.described)) {
+      this.unsubscribeSky?.();
+      this.unsubscribeSky = undefined;
+      return;
+    }
+    this.unsubscribeSky ??= this.clock.subscribe(this.queueSky);
+    this.queueSky();
   }
 
   private resetQueryTurns() {
@@ -357,6 +409,7 @@ class Connection implements LogicConnection {
           }
           this.subscriptions = new Subscriptions(this.store, this.pkg!);
         }
+        this.skyPages = new Set(this.pkg!.blocks ? this.pkg!.pages.filter(p => pageUsesSky(p.tree)).map(p => p.name) : []);
         this.packageRefs = new Set(Object.values(this.pkg!.arts ?? {}));
         const id = await this.core.create(limits);
         if (generation !== this.generation) {
@@ -381,7 +434,8 @@ class Connection implements LogicConnection {
       const pages = this.pages!;
       const resync = expanded === pages;
       const msg: RenderMessage = resync ? { type: 'resync' } : { type: 'pages', open: pages };
-      const result = await this.turn(this.runtime!, { kind: 'message', msg, reconstructing: true,
+      const sky = this.readSky(pages);
+      const result = await this.turn(this.runtime!, { kind: 'message', msg, reconstructing: true, ...(sky && { sky }),
         data: this.subscriptions?.read(), idBase: this.store?.idBase(), now: new Date().toISOString(), budgetMs: limits.messageMs });
       if (generation !== this.generation || this.replacementPending) return;
       if (result.navigate.length || result.writes?.length) throw new Error('Unexpected effects during page replay');
@@ -391,7 +445,10 @@ class Connection implements LogicConnection {
         if (result.out.length !== 1 || result.out[0].type !== 'snapshot') throw new Error('Missing candidate snapshot');
       }
       if (pages !== this.pages || (!first && !resync)) this.replayPages(generation, retry, false, pages);
-      else this.publish(result, pages, retry);
+      else {
+        this.skyHour = sky?.hour;
+        this.publish(result, pages, retry);
+      }
     });
   }
 
@@ -425,6 +482,7 @@ class Connection implements LogicConnection {
     this.checkpoint = result.checkpoint;
     this.openingScheduled = false;
     this.state = 'active';
+    this.listenToSky();
     this.reloading = false;
     this.restarting = false;
     if (retry) this.failures = [];
@@ -436,7 +494,8 @@ class Connection implements LogicConnection {
 }
 
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
-  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource): LogicLayer {
+  external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource,
+  clock: SkyClock = skyClock): LogicLayer {
   const open = new Set<Connection>();
   let tail = Promise.resolve();
   const schedule: Schedule = job => { tail = tail.then(job, job); };
@@ -448,7 +507,7 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
       const c = new Connection(pkg, props, core, schedule, () => {
         open.delete(c);
         if (!open.size) { unsubscribe?.(); unsubscribe = undefined; }
-      }, store, source);
+      }, store, source, clock);
       open.add(c);
       return c;
     },
