@@ -1,12 +1,8 @@
-import { art1, rect as artRect, tile } from '../../../blocks/build';
+import { art1, tile } from '../../../blocks/build';
 import { requiresSharedScene } from '../../../blocks/playback';
-import type { RenderNode } from '../../../protocol';
-import { WARM_CABIN } from '../../../blocks/packs/warmCabin';
-import { WARM_CABIN_SHADER } from '../../../blocks/packs/warmCabinShader';
 import type { PageBox } from '../pageLayout';
-import { sceneFor } from '../pageScene';
-import { statusSampler } from '../statusBand';
-import { projectScrollLayers, scrollLayers } from '../scrollLayers';
+import { createStatusBand } from '../statusBand';
+import { scrollLayers } from '../scrollLayers';
 
 const rect = (id: string, x: number, y: number, w: number, h: number, scrollParent?: string): PageBox =>
   ({ id, x, y, w, h, content: { x, y, w, h }, scrollParent });
@@ -42,23 +38,28 @@ it('finds cross-surface materials in variants as well as in the base art', () =>
   expect(requiresSharedScene(art1(water))).toBe(true);
 });
 
-it('samples the visible content of an independently painted scroll layer', () => {
-  const region = { ...rect('scroll', 0, 20, 100, 16), scrollHeight: 40 };
-  const ink = rect('ink', 0, 36, 100, 16, 'scroll');
-  const nodes = new Map<string, RenderNode>([
-    ['scroll', { id: 'scroll', type: 'scroll', props: {}, children: ['ink'] }],
-    ['ink', { id: 'ink', type: 'stack', props: {}, art: 'ink' }],
-  ]);
-  const boxes = [region, ink];
-  const { layers, outer } = scrollLayers(boxes, id => id === 'ink');
-  expect(layers).toHaveLength(1);
-  expect(outer).toEqual([region]);
-  function iconsAt(offset: number) {
-    const projected = projectScrollLayers(boxes, layers, new Map(), new Map([['scroll', offset]]));
-    const scene = sceneFor(projected, nodes, WARM_CABIN, () => art1(artRect(100, 16, 'paint:ink')),
-      () => undefined, undefined, undefined, 60, 100);
-    return statusSampler(scene.pieces, WARM_CABIN, 100)(20, 16, 12, WARM_CABIN_SHADER, false);
-  }
-  expect(iconsAt(0)).toBe('dark');
-  expect(iconsAt(16)).toBe('light');
+it('samples a nested visible canvas in bounded time and skips offscreen scroll updates', () => {
+  const region = { ...rect('scroll', 0, 20, 100, 16), scrollHeight: 1_000 };
+  const inner = { ...rect('inner', 0, 16, 100, 16), scrollHeight: 1_000 };
+  const child = { region: inner, children: [], layers: [] };
+  const layer = { region, children: [], layers: [child] };
+  const report = jest.fn();
+  const outerRead = jest.fn(() => 0.75);
+  const childRead = jest.fn(() => 0.05);
+  const band = createStatusBand();
+  band.setSurface(undefined, outerRead);
+  band.setSurface('inner', childRead);
+  band.setView({ report, width: 100, row: 20, rows: 16, layers: [layer], offsets: new Map() });
+  expect(report).toHaveBeenLastCalledWith('dark');
+
+  report.mockClear();
+  band.setOffset('inner', 2);
+  expect(report).not.toHaveBeenCalled();
+  band.setOffset('scroll', 16);
+  expect(report).toHaveBeenLastCalledWith('light');
+
+  childRead.mockClear();
+  band.setOffset('inner', 4);
+  expect(childRead).toHaveBeenCalledTimes(48);
+  expect(childRead).toHaveBeenCalledWith(expect.any(Number), 6);
 });

@@ -247,6 +247,20 @@ it.each(['lamp', 'clock'])('protects %s when two layers with different origins c
   f.close();
 });
 
+it('protects a pin when a sibling moves into its overlap range without changing order', () => {
+  const f = fixture();
+  const doc = structuredClone(document);
+  const [lamp, clock] = doc.pages[0].tree.children![0].children!;
+  lamp.cell = { ...cell, h: 10, from: 'chrome' };
+  clock.cell = { ...cell, h: 10, y: 60, from: 'page' };
+  f.h.create({ ...init, blueprint: { ...init.blueprint, document: doc } });
+  f.h.pin({ room, node: 'lamp', pinned: true });
+  const move: StructuralPatch['ops'] = [{ op: 'move', node: 'clock', at: { cell: { ...clock.cell, y: 18 } } }];
+  expect(f.change('cover', move, 'her')).toEqual({ ok: false, reason: 'pinned', nodes: ['lamp'] });
+  expect(f.h.head(room).version).toBe(1);
+  f.close();
+});
+
 it('ignores drawing order between disjoint canvas items', () => {
   const f = fixture();
   f.create();

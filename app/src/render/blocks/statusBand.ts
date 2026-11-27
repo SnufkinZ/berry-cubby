@@ -1,46 +1,100 @@
-import { format, luminance, parse } from '../../blocks/colour';
-import { resolveRef } from '../../blocks/catalog';
-import { makeSceneBuilder, type Piece } from '../../blocks/playback';
-import { skyAt } from '../../blocks/shaderBuffers';
-import type { RGB, ShaderPack, StylePack } from '../../blocks/types';
+import { format, luminance } from '../../blocks/colour';
+import { TILE, type Playback } from '../../blocks/playback';
+import { texel, type ShaderScene, type skyAt } from '../../blocks/shaderBuffers';
+import type { ShaderPack } from '../../blocks/types';
+import type { ScrollLayer } from './scrollLayers';
 
-const still = { at: 0, phase: 0, ripple: 0, frames: {} };
+export type ReadLightness = (x: number, y: number) => number | undefined;
 
-/** Sample the painted cells beneath the status bar using their pack colours and current sky. */
-export function statusSampler(pieces: readonly Piece[], pack: StylePack, width: number, builder = makeSceneBuilder(pack, true)) {
-  const ref = resolveRef(pack.page.backdrop);
-  const background = ref && pack.materials[ref.type.id]?.colours[ref.colour]?.base;
-  const layers = pieces.filter(piece => !piece.pageBackdrop).map(piece => ({
-    piece, raster: () => builder.raster({ ...piece, clip: undefined }, still),
-  }));
-  return (row: number, rows: number, hour: number, shader: ShaderPack, lit: boolean): 'light' | 'dark' => {
-    const sky = skyAt(shader, hour);
-    const tint = sky.sky.map((ambient, channel) => lit
-      ? Math.min(1.35, ambient * shader.ambient + sky.sunlight[channel] * sky.daylight * 0.45)
-      : 1);
-    function cellColour(x: number, y: number): RGB {
-      for (let i = layers.length - 1; i >= 0; i--) {
-        const { piece, raster } = layers[i];
-        if (piece.clip && (y < piece.clip.y || y >= piece.clip.y + piece.clip.h ||
-          x < piece.clip.x || x >= piece.clip.x + piece.clip.w)) continue;
-        const art = raster();
-        const dx = x - piece.x - art.offset.x, dy = y - piece.y - art.offset.y;
-        if (dx < 0 || dx >= art.w || dy < 0 || dy >= art.h) continue;
-        const cell = art.cells[dy * art.w + dx];
-        if (cell) return cell.colour;
+/** Read the first already-composited frame, including transparent materials and exterior sky. */
+export function flatLightness(picture: Playback): ReadLightness {
+  const columns = Math.ceil(picture.w / TILE);
+  return (x, y) => {
+    if (x < 0 || x >= picture.w || y < 0 || y >= picture.h) return;
+    const tile = picture.tiles[Math.floor(y / TILE) * columns + Math.floor(x / TILE)];
+    const bytes = picture.data.get(tile.keys[0])!.bytes;
+    const i = 4 * ((y - tile.ty) * tile.w + x - tile.tx);
+    if (bytes[i + 3]) return luminance(format([bytes[i], bytes[i + 1], bytes[i + 2]]));
+  };
+}
+
+/** The shader's material buffers already account for stacking and clipping. Estimate their lit lightness. */
+export function shaderLightness(scene: ShaderScene, sky: ReturnType<typeof skyAt>, pack: ShaderPack): ReadLightness {
+  const tint = sky.sky.map((ambient, channel) =>
+    Math.min(1.35, ambient * pack.ambient + sky.sunlight[channel] * sky.daylight * 0.45));
+  return (x, y) => {
+    if (x < 0 || x >= scene.w || y < 0 || y >= scene.h) return;
+    const { bytes: [albedo], i } = texel(scene, x, y);
+    if (albedo[i + 3]) return luminance(format([albedo[i] * tint[0], albedo[i + 1] * tint[1], albedo[i + 2] * tint[2]]));
+  };
+}
+
+interface BandView {
+  row: number;
+  rows: number;
+  width: number;
+  layers: readonly ScrollLayer[];
+  offsets: ReadonlyMap<string, number>;
+  report: (style: 'light' | 'dark') => void;
+}
+
+/** Observe the canvases already drawn under the band, without rebuilding the room on a scroll. */
+export function createStatusBand() {
+  const surfaces = new Map<string | undefined, { read: ReadLightness; startRow: number }>();
+  const liveOffsets = new Map<string, number>();
+  let view: BandView | undefined;
+  const visibleLayers = new Set<string>();
+
+  function refresh() {
+    if (!view || view.width <= 0) return;
+    const outer = surfaces.get(undefined);
+    if (!outer) return;
+    visibleLayers.clear();
+    const { row, rows, width, layers, offsets, report } = view;
+    function innerLightness(x: number, y: number, children: readonly ScrollLayer[]): number | undefined {
+      for (const layer of children) {
+        const { id, content: box, scrollHeight } = layer.region;
+        if (x < box.x || x >= box.x + box.w || y < box.y || y >= box.y + box.h) continue;
+        visibleLayers.add(id);
+        const offset = Math.min(Math.max(0, (scrollHeight ?? box.h) - box.h), liveOffsets.get(id) ?? offsets.get(id) ?? 0);
+        const localX = x - box.x, localY = y - box.y + offset;
+        const inner = surfaces.get(id);
+        return innerLightness(localX, localY, layer.layers) ?? inner?.read(localX, localY - inner.startRow);
       }
-      return background || '#FFFFFF';
     }
-    let total = 0;
+
+    let total = 0, count = 0;
     const across = 16, down = 3;
-    for (let y = 0; y < down; y++) {
-      for (let x = 0; x < across; x++) {
-        const colour = cellColour(Math.floor((x + 0.5) * width / across), row + Math.floor((y + 0.5) * rows / down));
-        const [r, g, b] = parse(colour);
-        total += luminance(format([r * tint[0], g * tint[1], b * tint[2]]));
+    for (let i = 0; i < down; i++) {
+      const y = row + Math.floor((i + 0.5) * rows / down);
+      for (let j = 0; j < across; j++) {
+        const x = Math.floor((j + 0.5) * width / across);
+        const light = innerLightness(x, y, layers) ?? outer.read(x, y);
+        if (light === undefined) continue;
+        total += light;
+        count++;
       }
     }
     // At this luminance, black and white have equal WCAG contrast.
-    return total / (across * down) >= 0.179 ? 'dark' : 'light';
+    if (count) report(total / count >= 0.179 ? 'dark' : 'light');
+  }
+
+  return {
+    setView(next?: BandView) {
+      view = next;
+      refresh();
+    },
+    setSurface(id: string | undefined, read?: ReadLightness, startRow = 0) {
+      if (read) surfaces.set(id, { read, startRow });
+      else surfaces.delete(id);
+      if (id === undefined || visibleLayers.has(id)) refresh();
+    },
+    setOffset(id: string, row: number) {
+      if (liveOffsets.get(id) === row) return;
+      liveOffsets.set(id, row);
+      if (visibleLayers.has(id)) refresh();
+    },
   };
 }
+
+export type StatusBand = ReturnType<typeof createStatusBand>;

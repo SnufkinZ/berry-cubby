@@ -5,7 +5,7 @@
  * content, so it scrolls under the chrome but never ends under it
  * (docs/ui/design_navigation.md §4.6).
  */
-import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import { useTheme } from '../../design/theme';
@@ -61,7 +61,7 @@ export function RoomFrame({
   scrollTopToken?: number;
   /** Where to start scrolled to (restored once the content is tall enough). */
   initialScrollY?: number;
-  onScrollY?: (y: number) => void;
+  onScrollY?: (y: number, awaitingRestore: boolean) => void;
   onViewportHeight?: (height: number) => void;
   scrollThrottle?: number;
   edgeToEdge?: boolean;
@@ -76,14 +76,32 @@ export function RoomFrame({
     if (scrollRef.current?.setNativeProps) scrollRef.current.setNativeProps({ scrollEnabled: enabled });
     else setEnabled(enabled);
   }, []);
-  const [startY] = useState(initialScrollY ?? 0);
-  const restored = useRef(!startY);
+  const pendingRestore = useRef(initialScrollY || undefined);
+  const wasBase = useRef(initialScrollY !== undefined);
   const viewport = useRef(0);
   const content = useRef(0);
+  const tryRestore = useCallback(() => {
+    const y = pendingRestore.current;
+    if (y === undefined || !viewport.current || content.current - viewport.current < y) return;
+    pendingRestore.current = undefined;
+    scrollRef.current?.scrollTo({ y, animated: false });
+  }, []);
+  useLayoutEffect(() => {
+    if (!edgeToEdge) return;
+    const base = initialScrollY !== undefined;
+    if (!base) pendingRestore.current = undefined;
+    else if (!wasBase.current) {
+      // A covered base can lose its native scroll offset even while it remains mounted.
+      pendingRestore.current = initialScrollY || undefined;
+      tryRestore();
+    }
+    wasBase.current = base;
+  }, [edgeToEdge, initialScrollY, tryRestore]);
   const lastScrollTopToken = useRef(scrollTopToken);
   useEffect(() => {
+    if (scrollTopToken === undefined) return;
     if (scrollTopToken && scrollTopToken !== lastScrollTopToken.current) {
-      restored.current = true;
+      pendingRestore.current = undefined;
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     }
     lastScrollTopToken.current = scrollTopToken;
@@ -112,7 +130,11 @@ export function RoomFrame({
   );
   if (!scroll) return column;
   const onScroll = (e: { nativeEvent: { contentOffset: { y: number } } }) => {
-    if (restored.current || edgeToEdge) onScrollY?.(e.nativeEvent.contentOffset.y);
+    const y = e.nativeEvent.contentOffset.y;
+    // A wheel, keyboard or assistive scroll can move the page without beginning a drag.
+    if (edgeToEdge && y > 0) pendingRestore.current = undefined;
+    const awaitingRestore = pendingRestore.current !== undefined;
+    if (!awaitingRestore || edgeToEdge) onScrollY?.(y, awaitingRestore);
     if (!onScrollActivity) return;
     if (!settle.current) onScrollActivity(true);
     else clearTimeout(settle.current);
@@ -120,12 +142,6 @@ export function RoomFrame({
       settle.current = null;
       onScrollActivity(false);
     }, SCROLL_SETTLE_MS);
-  };
-  /** Restores the remembered offset once the page can scroll that far. */
-  const tryRestore = () => {
-    if (restored.current || !viewport.current || content.current - viewport.current < startY) return;
-    restored.current = true;
-    scrollRef.current?.scrollTo({ y: startY, animated: false });
   };
   const onContentSizeChange = (_w: number, h: number) => {
     content.current = h;
@@ -142,7 +158,7 @@ export function RoomFrame({
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
       onScroll={onScroll}
-      onScrollBeginDrag={edgeToEdge ? () => { restored.current = true; } : undefined}
+      onScrollBeginDrag={edgeToEdge ? () => { pendingRestore.current = undefined; } : undefined}
       onContentSizeChange={onContentSizeChange}
       onLayout={(e) => {
         viewport.current = e.nativeEvent.layout.height;

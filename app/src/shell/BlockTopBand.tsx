@@ -1,6 +1,7 @@
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Animated, Pressable, Text as NativeText, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { halfPt } from '../blocks/grid';
+import { BACK_FACE_PT } from '../blocks/packChrome';
 import { Icon } from '../design/icons';
 import { maxFontSizeMultiplier, useTheme, useTypography } from '../design/theme';
 import { chrome, shadow, space, withAlpha } from '../design/tokens';
@@ -98,13 +99,13 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
           alignItems: 'center', justifyContent: 'center',
         }}>
           {pixel && art ? (
-            <View style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: BACK_FACE_PT, height: BACK_FACE_PT, alignItems: 'center', justifyContent: 'center' }}>
               <View pointerEvents="none" style={{ position: 'absolute' }}>
-                <ChromeArt art={art.tab} pack={pack} unit={block} w={Math.floor(40 / block)} h={Math.floor(40 / block)} />
+                <ChromeArt art={art.tab} pack={pack} unit={block} w={Math.floor(BACK_FACE_PT / block)} h={Math.floor(BACK_FACE_PT / block)} />
               </View>
               {glyph('back')}
             </View>
-          ) : <ButtonFace size={40}>{glyph('back')}</ButtonFace>}
+          ) : <ButtonFace size={BACK_FACE_PT}>{glyph('back')}</ButtonFace>}
         </Pressable> : null}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: safeTop, end: space.m, width: CHROME_BUTTON, height: CHROME_BUTTON }}>
           {arranging ? (

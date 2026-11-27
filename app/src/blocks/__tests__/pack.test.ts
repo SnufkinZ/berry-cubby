@@ -1,3 +1,4 @@
+import { art1, sheet } from '../build';
 import { BLOCK_TYPES } from '../catalog';
 import { contrast, mix } from '../colour';
 import { allowedText, checkPack, passes, textBackgrounds } from '../gate';
@@ -90,4 +91,11 @@ it('rejects chrome ink that passes against the title outline but disappears on b
   expect(checkPack(pack).map(problem => problem.detail)).toEqual(expect.arrayContaining([
     'chrome avatar on pixel ring', 'chrome back icon on pixel button', 'chrome icons on smooth buttons',
   ]));
+});
+
+it('rejects a transparent pixel face behind the back arrow', () => {
+  const border = sheet(3, 3, (x, y) => x === 1 && y === 1 ? null : 'paint:apricot');
+  const tab = art1({ ...border, stretch: { kind: 'nine', top: 1, right: 1, bottom: 1, left: 1 } });
+  const pack = { ...WARM_CABIN, chrome: { ...WARM_CABIN.chrome!, tab } };
+  expect(checkPack(pack)).toContainEqual({ kind: 'contrast', detail: 'chrome back icon on pixel button' });
 });

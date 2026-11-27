@@ -1,8 +1,11 @@
 import { contrastRatio } from '../../design/contrast';
-import { art1, rect } from '../../blocks/build';
+import { art1, rect, tile } from '../../blocks/build';
 import { WARM_CABIN } from '../../blocks/packs/warmCabin';
 import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
-import { statusSampler } from '../../render/blocks/statusBand';
+import { playback } from '../../blocks/playback';
+import { makeShaderBuilder, skyAt } from '../../blocks/shaderBuffers';
+import { flatWindowSky } from '../../blocks/windowLightSky';
+import { createStatusBand, flatLightness, shaderLightness, type ReadLightness } from '../../render/blocks/statusBand';
 import { chrome, resolveTheme, themes } from '../../design/tokens';
 import type { LogicConnection, LogicLayer, LogicMessage, RenderMessage } from '../../protocol';
 import type { Entry, World } from '../navigation';
@@ -194,11 +197,33 @@ describe('chrome contrast (§6 invariant 8, §7)', () => {
   });
 });
 
-it('chooses light or dark status icons from the sky and the blocks currently under the band', () => {
-  const piece = { id: 'ink', hash: 'ink', art: art1(rect(100, 20, 'paint:ink')), x: 0, y: 30 };
-  const sample = statusSampler([piece], WARM_CABIN, 100);
-  expect(sample(0, 16, 12, WARM_CABIN_SHADER, true)).toBe('dark');
-  expect(sample(0, 16, 23, WARM_CABIN_SHADER, true)).toBe('light');
-  expect(sample(0, 16, 23, WARM_CABIN_SHADER, false)).toBe('dark');
-  expect(sample(30, 16, 12, WARM_CABIN_SHADER, true)).toBe('light');
+const bandBackdrop = {
+  id: '/backdrop', hash: WARM_CABIN.page.backdrop, art: art1(tile(1, 1, WARM_CABIN.page.backdrop)),
+  x: 0, y: 0, size: { w: 100, h: 50 }, pageBackdrop: true as const,
+};
+function iconsFor(read: ReadLightness, row = 0) {
+  const band = createStatusBand();
+  const report = jest.fn();
+  band.setSurface(undefined, read);
+  band.setView({ report, width: 100, row, rows: 16, layers: [], offsets: new Map() });
+  return report.mock.lastCall?.[0];
+}
+
+it('chooses status icons from the lit scene under the band', () => {
+  const ink = { id: 'ink', hash: 'ink', art: art1(rect(100, 20, 'paint:ink')), x: 0, y: 30 };
+  const scene = makeShaderBuilder(WARM_CABIN).build([bandBackdrop, ink], 100, 50,
+    { at: 0, phase: 0, ripple: 0, frames: {} });
+  const read = (hour: number) => shaderLightness(scene, skyAt(WARM_CABIN_SHADER, hour), WARM_CABIN_SHADER);
+  expect(iconsFor(read(12))).toBe('dark');
+  expect(iconsFor(read(23))).toBe('light');
+  expect(iconsFor(read(12), 30)).toBe('light');
+});
+
+it('reads composited glass over the exterior sky when shaders are off', () => {
+  const glass = { id: 'glass', hash: 'glass', art: art1(rect(100, 20, 'glass:clear')), x: 0, y: 0 };
+  const read = (hour: number) => flatLightness(playback([bandBackdrop, glass], WARM_CABIN, 100, 50,
+    true, undefined, flatWindowSky(WARM_CABIN_SHADER, hour)));
+  expect(iconsFor(flatLightness(playback([bandBackdrop], WARM_CABIN, 100, 50)))).toBe('dark');
+  expect(iconsFor(read(12))).toBe('dark');
+  expect(iconsFor(read(0))).toBe('light');
 });

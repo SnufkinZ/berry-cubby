@@ -10,16 +10,18 @@ interface Item {
   page?: string;
   parent?: string;
 }
-function overlaps(a: TreeNode, b: TreeNode) {
+/** The inclusive range of whole-block band heights for which the pieces overlap. */
+function overlapRange(a: TreeNode, b: TreeNode) {
   const x = a.cell, y = b.cell;
-  if (!x || !y || x.x >= y.x + y.w || y.x >= x.x + x.w) return false;
+  if (!x || !y || x.x >= y.x + y.w || y.x >= x.x + x.w) return;
   const xFromChrome = x.from === 'chrome', yFromChrome = y.from === 'chrome';
-  if (xFromChrome === yFromChrome) return x.y < y.y + y.h && y.y < x.y + x.h;
-  // The chrome-relative box moves down by the measured band. Treat a pair
-  // as overlapping if it can overlap for any nonnegative band on any device.
+  if (xFromChrome === yFromChrome)
+    return x.y < y.y + y.h && y.y < x.y + x.h ? { min: 0, max: Infinity } : undefined;
   const moving = xFromChrome ? x : y;
   const fixed = xFromChrome ? y : x;
-  return moving.y < fixed.y + fixed.h;
+  const min = Math.max(0, fixed.y - moving.y - moving.h + 1);
+  const max = fixed.y + fixed.h - moving.y - 1;
+  if (min <= max) return { min, max };
 }
 function sameCell(a: TreeNode, b: TreeNode) {
   const x = a.cell, y = b.cell;
@@ -106,8 +108,8 @@ function placement(before: Map<string, Item>, after: Map<string, Item>) {
         const a = common[i];
         for (let j = i + 1; j < common.length; j++) {
           const b = common[j];
-          const was = overlaps(a.old, b.old), now = overlaps(a.next, b.next);
-          if (was !== now || (now && a.rank > b.rank)) {
+          const was = overlapRange(a.old, b.old), now = overlapRange(a.next, b.next);
+          if (was?.min !== now?.min || was?.max !== now?.max || (now && a.rank > b.rank)) {
             touched.add(a.next.id);
             touched.add(b.next.id);
             if (was && now && sameCell(a.old, a.next) && sameCell(b.old, b.next)) {

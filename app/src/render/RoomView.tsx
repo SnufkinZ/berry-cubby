@@ -107,7 +107,7 @@ export function PageView({
         onViewportHeight={setViewportHeight}
         scrollThrottle={fullBleed ? 16 : undefined}
         edgeToEdge={fullBleed}
-        onScrollY={blocks || fullBleed ? (y) => {
+        onScrollY={blocks || fullBleed ? (y, awaitingRestore) => {
           lastScrollY.current = y;
           scrollTarget.current?.set(y);
           if (fullBleed) {
@@ -115,7 +115,7 @@ export function PageView({
             const next = Math.max(0, y);
             setScrollY(previous => Math.floor(previous / block) === Math.floor(next / block) ? previous : next);
           }
-          onScrollY?.(y);
+          if (!awaitingRestore) onScrollY?.(y);
         } : onScrollY}
       >
         {fullBleed ? null : header?.(title, blocks)}

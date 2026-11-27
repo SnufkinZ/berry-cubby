@@ -6,12 +6,13 @@
 import { render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, renderRouter, screen, testRouter, waitFor } from 'expo-router/testing-library';
-import { BackHandler, StyleSheet, Text } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
 import type { SqlConnection } from '../../data/store';
 import { openBlueprint } from '../../history/packages';
 import type { LogicMessage } from '../../protocol';
+import { RoomFrame } from '../../render/layout/RoomFrame';
 import { PageView } from '../../render/RoomView';
 import { RoomSession } from '../../render/session';
 import { ROOM_PACKAGES } from '../config';
@@ -373,4 +374,57 @@ it('keeps the pre-chrome Today add form clear of the overlay without rewriting t
   const band = StyleSheet.flatten(screen.getByTestId('block-top-band').props.style);
   expect(StyleSheet.flatten(box!.props.style).top).toBeGreaterThanOrEqual(band.height);
   expect(roomHistory.head('today')).toEqual(before);
+});
+
+it('does not restore an old position after the user scrolls a shorter page', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  try {
+    await render(<RoomFrame kind="service" scroll edgeToEdge initialScrollY={200}><Text>Page</Text></RoomFrame>);
+    const scroll = screen.getByTestId('block-page-scroll');
+    await fireEvent(scroll, 'layout', { nativeEvent: { layout: { width: 390, height: 500 } } });
+    await fireEvent(scroll, 'contentSizeChange', 390, 600);
+    await fireEvent.scroll(scroll, { nativeEvent: {
+      contentOffset: { x: 0, y: 60 }, contentSize: { width: 390, height: 600 },
+      layoutMeasurement: { width: 390, height: 500 },
+    } });
+    await fireEvent(scroll, 'contentSizeChange', 390, 900);
+    expect(scrollTo).not.toHaveBeenCalled();
+  } finally {
+    scrollTo.mockRestore();
+  }
+});
+
+it('does not replay a scroll-to-top token when the same root regains focus', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  const frame = (token?: number) => <RoomFrame kind="service" scroll edgeToEdge scrollTopToken={token}><Text>Page</Text></RoomFrame>;
+  try {
+    const view = await render(frame(0));
+    await view.rerender(frame(1));
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
+    scrollTo.mockClear();
+    await view.rerender(frame());
+    await view.rerender(frame(1));
+    expect(scrollTo).not.toHaveBeenCalled();
+    await view.rerender(frame(2));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  } finally {
+    scrollTo.mockRestore();
+  }
+});
+
+it('restores the base offset when the hidden browser view loses it', async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  const frame = (initialScrollY?: number) =>
+    <RoomFrame kind="service" scroll edgeToEdge initialScrollY={initialScrollY}><Text>Page</Text></RoomFrame>;
+  try {
+    const view = await render(frame(0));
+    const scroll = screen.getByTestId('block-page-scroll');
+    await fireEvent(scroll, 'layout', { nativeEvent: { layout: { width: 390, height: 500 } } });
+    await fireEvent(scroll, 'contentSizeChange', 390, 900);
+    await view.rerender(frame());
+    await view.rerender(frame(200));
+    expect(scrollTo).toHaveBeenCalledWith({ y: 200, animated: false });
+  } finally {
+    scrollTo.mockRestore();
+  }
 });

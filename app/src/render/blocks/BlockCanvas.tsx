@@ -12,7 +12,7 @@
  * - taps in block coordinates by the hit priority of §5.5.
  */
 import { Canvas, Group, Picture, type CanvasRef, useClock } from '@shopify/react-native-skia';
-import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PixelRatio, View, type TextStyle } from 'react-native';
 import { useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
@@ -44,6 +44,7 @@ import { LampGestureSurface, useLampGesture } from './useLampGesture';
 import { useShaderPage } from './useShaderPage';
 import { PageDaylight } from './PageDaylight';
 import { ViewerHalo } from './ViewerHalo';
+import { flatLightness, shaderLightness, type ReadLightness } from './statusBand';
 
 import type { SceneMotion } from './motion';
 
@@ -107,7 +108,7 @@ export interface BlockCanvasProps {
   shaderPack?: ShaderPack;
   hour?: number;
   lowPower?: boolean;
-  onLightingChange?: (lighting: boolean) => void;
+  onStatusSurface?: (read?: ReadLightness) => void;
   onBufferBuild?: (m: { firstMs: number; loopMs: number; tiles: number }) => void;
   viewport?: { x: number; y: number; w: number; h: number };
   /** Direct manipulation overrides automatic hop animations for these pieces. */
@@ -142,7 +143,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     shaderPack = WARM_CABIN_SHADER,
     hour,
     lowPower,
-    onLightingChange,
+    onStatusSurface,
     viewport,
     drag,
     onBufferBuild,
@@ -157,7 +158,6 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const canvasRef = (__DEV__ && previewCanvas?.canvas) || localCanvas;
   const deviceSaving = useDevicePower();
   const lighting = shader && canLight && !deviceSaving && !lowPower;
-  useEffect(() => onLightingChange?.(lighting), [lighting, onLightingChange]);
   const clock = useClock();
   const builder = useMemo(() => makeSceneBuilder(pack), [pack]);
   const { layers, textMotions, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(
@@ -198,6 +198,15 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
         : playback(resting, pack, w, h, true, builder, light.flatSky),
     [resting, pack, w, h, builder, lighting, light.steps, light.ticks, light.loop, light.flatSky],
   );
+  const readLightness = useMemo(() => {
+    if (!onStatusSurface) return;
+    if (!lighting) return flatLightness(first);
+    if (light.scene) return shaderLightness(light.scene, light.sky, shaderPack);
+  }, [onStatusSurface, lighting, first, light.scene, light.sky, shaderPack]);
+  useLayoutEffect(() => {
+    onStatusSurface?.(readLightness);
+    return () => onStatusSurface?.();
+  }, [onStatusSurface, readLightness]);
   // Keep the drawing surface near the viewport. Scene and hit coordinates stay in page blocks.
   const start = viewport ? Math.max(0, Math.min(h - 1, (Math.floor(viewport.y / TILE) - 1) * TILE)) : 0;
   const end = viewport ? Math.min(h, (Math.ceil((viewport.y + viewport.h) / TILE) + 1) * TILE) : h;

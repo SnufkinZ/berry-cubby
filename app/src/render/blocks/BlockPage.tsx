@@ -1,10 +1,8 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useAnimatedReaction, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
-import { skyClock } from '../../blocks/skyClock';
-import { makeSceneBuilder, requiresSharedScene } from '../../blocks/playback';
+import { requiresSharedScene } from '../../blocks/playback';
 import { blockPt, columnBlocks, minHitBlocks } from '../../blocks/grid';
 import { useLocale, useDirection } from '../../i18n';
 import type { ChromeInsets, TapValue } from '../../protocol';
@@ -17,11 +15,11 @@ import { applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type PageBox,
 import { liftBoxes } from './arrange';
 import { useArrange, type ArrangePage } from './useArrange';
 import { ScrollLayerView } from './ScrollLayerView';
-import { projectScrollLayers, scrollLayers } from './scrollLayers';
+import { scrollLayers } from './scrollLayers';
 import { motionLinks } from './follow';
 import { sceneFor } from './pageScene';
 import { PageSettings } from './pageSettings';
-import { statusSampler } from './statusBand';
+import { createStatusBand, type ReadLightness } from './statusBand';
 import { formatProp, pageLabel, type Label } from './pageText';
 
 export interface BlockPageProps {
@@ -38,8 +36,6 @@ export interface BlockPageProps {
   bottomInset?: number;
   openPortal: (room?: string, page?: string) => void;
 }
-const ignoreClock = () => () => {};
-
 interface Probe {
   key: string;
   label: Label;
@@ -61,11 +57,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const rememberOffset = useCallback((id: string, row: number) => {
     setOffsets(old => (old.get(id) ?? 0) === row ? old : new Map(old).set(id, row));
   }, []);
-  const [visibleOffsets, setVisibleOffsets] = useState(() => new Map<string, number>());
-  const rememberVisibleOffset = useCallback((id: string, row: number) => {
-    setVisibleOffsets(old => old.get(id) === row ? old : new Map(old).set(id, row));
-  }, []);
-  const [lighting, setLighting] = useState(false);
+  const [statusBand] = useState(createStatusBand);
+  const setMainSurface = useCallback((read?: ReadLightness) => statusBand.setSurface(undefined, read), [statusBand]);
   const [pressed, setPressed] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const inputs = useRef(new Map<string, { focus(): void }>());
@@ -172,21 +165,13 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
     [page, store, pressed, focused, canvasRows, arrange, links],
   );
   const scene = useMemo(() => drawScene(drawn), [drawScene, drawn]);
-  const currentHour = useSyncExternalStore(onStatusStyle && hour === undefined ? skyClock.subscribe : ignoreClock, skyClock.read);
-  const statusBuilder = useMemo(() => page && onStatusStyle ? makeSceneBuilder(page.pack, true) : undefined,
-    [page, onStatusStyle]);
-  const sample = useMemo(() => {
-    if (!onStatusStyle || !page || !scene) return;
-    // Scroll layers have their own canvases, but share the band that samples them.
-    const statusScene = split?.layers.length
-      ? drawScene(projectScrollLayers(page.boxes, split.layers, offsets, visibleOffsets))
-      : scene;
-    return statusScene && statusSampler(statusScene.pieces, page.pack, page.boxes[0].w, statusBuilder);
-  }, [scene, page, onStatusStyle, split, drawScene, offsets, visibleOffsets, statusBuilder]);
-  const statusStyle = sample && sample(scrollRow, statusRows, hour ?? currentHour, shaderPack ?? WARM_CABIN_SHADER, lighting);
-  useEffect(() => {
-    if (statusStyle) onStatusStyle?.(statusStyle);
-  }, [statusStyle, onStatusStyle]);
+  const drawnWidth = page?.boxes[0].w ?? 0;
+  useLayoutEffect(() => {
+    statusBand.setView(onStatusStyle && split ? {
+      width: drawnWidth, row: scrollRow, rows: statusRows, layers: split.layers, offsets, report: onStatusStyle,
+    } : undefined);
+    return () => statusBand.setView();
+  }, [statusBand, drawnWidth, scrollRow, statusRows, split, offsets, onStatusStyle]);
   // ScrollView translates the surface natively. Refresh the buffered drawing window only
   // when the first visible row crosses a half-viewport boundary.
   const offset = useSharedValue(0);
@@ -302,7 +287,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
             ref={canvas}
             pack={page.pack}
             shader={shader}
-            onLightingChange={onStatusStyle ? setLighting : undefined}
+            onStatusSurface={onStatusStyle ? setMainSurface : undefined}
             shaderPack={shaderPack}
             hour={hour}
             w={page.boxes[0].w}
@@ -330,7 +315,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
             <ScrollLayerView key={layer.region.id} layer={layer} pack={page.pack} hour={hour} B={B}
               shader={shader} shaderPack={shaderPack}
               nodes={page.nodes} labels={page.labels} getArt={artForLayer} pressed={pressed} focused={focused}
-              offsets={offsets} onRest={rememberOffset} onVisibleRow={onStatusStyle ? rememberVisibleOffset : undefined} control={control} onPressState={setPressed} onTap={activate} />
+              offsets={offsets} onRest={rememberOffset} statusBand={onStatusStyle ? statusBand : undefined} control={control} onPressState={setPressed} onTap={activate} />
           ))}
         </View>
       )}

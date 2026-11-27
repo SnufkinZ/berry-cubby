@@ -1,5 +1,7 @@
 import { CHROME_ICONS, type StylePack } from './types.ts';
 
+export const BACK_FACE_PT = 40;
+
 /** A partial pack uses the platform's smooth materials and glyphs. */
 export function packChrome(pack: StylePack) {
   const { chrome, icons } = pack;

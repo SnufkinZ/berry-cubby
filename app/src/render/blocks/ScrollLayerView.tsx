@@ -8,6 +8,7 @@ import type { Box, PageBox } from './pageLayout';
 import { sceneFor } from './pageScene';
 import type { Label } from './pageText';
 import type { ScrollLayer } from './scrollLayers';
+import type { ReadLightness, StatusBand } from './statusBand';
 
 interface Props {
   layer: ScrollLayer;
@@ -23,14 +24,16 @@ interface Props {
   focused?: string;
   offsets: ReadonlyMap<string, number>;
   onRest: (id: string, row: number) => void;
-  onVisibleRow?: (id: string, row: number) => void;
+  statusBand?: StatusBand;
   control: (box: PageBox) => ReactNode;
   onTap: BlockCanvasProps['onTap'];
   onPressState: BlockCanvasProps['onPressState'];
 }
 
 function Content(props: Props & { window: Box }) {
-  const { window, layer, B, nodes, labels, pack, pressed, focused, getArt } = props;
+  const { window, layer, B, nodes, labels, pack, pressed, focused, getArt, statusBand } = props;
+  const id = layer.region.id;
+  const setSurface = useCallback((read?: ReadLightness) => statusBand?.setSurface(id, read, window.y), [statusBand, id, window.y]);
   const height = Math.max(1, Math.min(window.h, layer.region.scrollHeight! - window.y));
   const boxes = useMemo(() => layer.children.filter(b => b.y < window.y + height && b.y + b.h > window.y)
     .map(b => ({ ...b, layoutY: b.y, y: b.y - window.y,
@@ -41,6 +44,7 @@ function Content(props: Props & { window: Box }) {
     <View style={{ position: 'absolute', top: window.y * B, width: window.w * B, height: height * B }}>
       <BlockCanvas key={window.y} embedded pack={pack} hour={props.hour} w={window.w} h={height}
         shader={props.shader} shaderPack={props.shaderPack}
+        onStatusSurface={statusBand ? setSurface : undefined}
         {...scene} onTap={props.onTap} onPressState={props.onPressState} />
       {boxes.map(box => props.control(scene.pressedBoxes.get(box.id) ?? box))}
     </View>
@@ -49,12 +53,12 @@ function Content(props: Props & { window: Box }) {
 }
 
 export function ScrollLayerView(props: Props) {
-  const { layer: { region }, onRest: rememberOffset, onVisibleRow: reportVisibleRow } = props;
+  const { layer: { region }, onRest: rememberOffset, statusBand } = props;
   const onRest = useCallback((row: number) => rememberOffset(region.id, row), [rememberOffset, region.id]);
-  const onVisibleRow = useCallback((row: number) => reportVisibleRow?.(region.id, row), [reportVisibleRow, region.id]);
+  const onVisibleRow = useCallback((row: number) => statusBand?.setOffset(region.id, row), [statusBand, region.id]);
   return <ScrollRegion box={region.content} height={region.scrollHeight!} B={props.B}
     initial={props.offsets.get(region.id) ?? 0} onRest={onRest}
-    onVisibleRow={reportVisibleRow ? onVisibleRow : undefined}>
+    onVisibleRow={statusBand ? onVisibleRow : undefined}>
     {window => <Content {...props} window={window} />}
   </ScrollRegion>;
 }
