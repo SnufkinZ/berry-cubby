@@ -29,17 +29,27 @@ float3 grade(float3 c) {
   return peak>shoulder ? c*(shoulder+range*(1.-exp(-(peak-shoulder)/range)))/peak : c;
 }
 `;
-export const lightingSource =
-  `
+const windowRadiance = `
+float3 windowPool(float3 field,float3 material) {
+  return sunlight * field.g * (0.18 + 0.82 * material);
+}
+float3 windowAir(float3 field,float3 material) {
+  return sunlight * (field.r + field.b * (0.65 + 0.35 * material));
+}
+`;
+
+export const lightingSource = `
 uniform shader albedo, geometry, backing;
-` +
-  air +
-  `
+${air}
 uniform float2 page;
 uniform float3 sun, sunlight, water;
 uniform float4 spec;
 uniform float2 shadow;
-uniform float blockSize, clock, smoothNormal, levels, ambient, occlusion, shafts, deferredAir;
+uniform float blockSize, clock, smoothNormal, levels, ambient, occlusion, cellLighting, deferredAir;
+uniform shader windowField;
+uniform float activeWindow;
+uniform float3 windowSky;
+${windowRadiance}
 float heightAt(float2 p){return geometry.eval(cell(p)).r*255.;}
 float2 gradient(float2 p) {
   if(smoothNormal<0.5)return float2(heightAt(p-float2(1,0))-heightAt(p+float2(1,0)),
@@ -66,23 +76,7 @@ float visibility(float2 p,float h,float3 delta){
   }
   return mix(1.-shadow.x,1.,v);
 }
-float shaftAt(float2 p,float h){
-  if(daylight<0.01||shafts<=0.||mod(code(p),3.)<0.5)return 0.;
-  float2 ray=sun.xy/max(length(sun.xy),0.001);
-  // Project the window mask onto the receiver. Integrating along the
-  // aperture would blur away a one-cell mullion.
-  float travel=14.2/max(0.15,sun.z);
-  float2 source=p+ray*travel;
-  if(any(lessThan(source,float2(0)))||any(greaterThanEqual(source,page)))return 0.;
-  float4 o=optics.eval(cell(source));
-  if(mod(floor(floor(o.r*255.+0.5)/54.),2.)<0.5)return 0.;
-  for(int j=1;j<=48;++j){
-    float d=float(j)*travel/49.;
-    float2 q=p+ray*d;
-    if(mod(code(q),3.)>1.5 && solid(q)>h+0.35+d*0.018)return 0.;
-  }
-  return (1.-o.g)*shafts*daylight;
-}
+
 void addLight(float3 n,float3 l,float s,float3 incident,inout float3 diff,inout float3 shine){
   diff+=incident*(0.20+0.80*max(0.,dot(n,l)));
   if(s>0.5){
@@ -112,15 +106,36 @@ float3 lit(float2 p){
     float falloff=1.-smoothstep(0.,l.w,d);
     addLight(n,normalize(delta),s,colours[i]*1.2*falloff*falloff*visibility(p,h,delta),diff,shine);
   }
-  float3 beam=sunlight*shaftAt(p,h)*ao,base=materialAt(p);
+  float3 base=materialAt(p);
   float gain=1.;
   if(levels>=3.){
-    float v=max(0.0001,dot(diff+shine+beam,float3(0.2126,0.7152,0.0722)));
+    float v=max(0.0001,dot(diff+shine,float3(0.2126,0.7152,0.0722)));
     float band=floor(clamp((log2(v)+2.)/3.,0.,1.)*(levels-1.)+0.5)/(levels-1.);
     gain=exp2(-2.+3.*band)/v;
   }
-  float3 result=(base*diff+(s>1.5?base*0.75+0.25:float3(1))*shine+beam)*gain+(c>=108.?base*0.68:float3(0));
+  float3 result=(base*diff+(s>1.5?base*0.75+0.25:float3(1))*shine)*gain+(c>=108.?base*0.68:float3(0));
   if(mod(floor(c/27.),4.)==3.)result=mix(result,sky*(0.65+0.4*daylight),haze.x*(1.-optics.eval(cell(p)).g));
+  if (mod(floor(c / 27.), 4.) == 2.) {
+    float cover = optics.eval(cell(p)).g;
+    float3 outdoors = windowSky * (1. + 0.12 * smoothstep(0., 0.65, p.y / page.y));
+    result = albedo.eval(cell(p)).rgb * diff * gain * cover + shine * gain + outdoors * (1. - cover);
+  }
+  // Warm, transmissive emission, strongest at the sun-facing edge. The blue
+  // field is the already blurred window glow, so even a one-cell mullion has
+  // a soft grazing highlight and the shape need not be known to the shader.
+  if (daylight > 0. && mod(floor(c / 27.), 4.) >= 2.) {
+    float cover = optics.eval(cell(p)).g;
+    float2 towardSun = 4.0 * normalize(float2(sun.x, -0.45));
+    float edge = clamp(0.5 + 2.4 * (windowField.eval(p-towardSun).b-windowField.eval(p+towardSun).b), 0., 1.);
+    float3 view = mod(floor(c / 27.), 4.) == 2. ? windowSky : backing.eval(cell(p)).rgb;
+    float3 sunWhite = mix(sunlight, float3(1.), 0.54);
+    float3 transmitted = sunWhite * ((1.20 + 0.12*edge)*view + 0.14 + 0.48*edge);
+    // At the bright rim the sensor saturates to cream. A neutral core within
+    // warm halation keeps dusk orange without turning the entire view orange.
+    float core = smoothstep(0.50, 0.93, edge);
+    transmitted += 11.0 * core * core * mix(float3(1.), sunlight, 0.008);
+    result = mix(result, transmitted, min(1., 1.28 * min(1.,1.85*daylight) * (1.-cover)));
+  }
   return result;
 }
 half4 main(float2 pixel){
@@ -141,23 +156,31 @@ half4 main(float2 pixel){
     if(smoothNormal<0.5)mirror=cell(mirror);
     if(mirror.y>=0. && albedo.eval(cell(mirror)).a>0.5)c=mix(c,atmosphere(lit(mirror),mirror,false),water.x*exp(-water.y*depth));
   }
+  if(activeWindow>0.5) {
+    float3 field=windowField.eval(p).rgb, material=materialAt(p);
+    c+=windowPool(field,material);
+    if(cellLighting<0.5)c+=windowAir(field,material);
+  }
   if(deferredAir>0.5)return half4(c/(1.+c),1);
   float3 colour=grade(atmosphere(c,p,false));
   return half4(colour,1.);
 }`;
-export const displaySource =
-  `
+
+export const displaySource = `
 uniform shader cells, albedo, geometry, backing;
-` +
-  air +
-  `
+${air}
 uniform float blockSize, softAir;
+uniform shader windowField;
+uniform float activeWindow;
+uniform float3 sunlight;
+${windowRadiance}
 half4 main(float2 pixel){
   float2 p=pixel/blockSize, q=cell(p);
   half4 sampleColor=cells.eval(q);
-  if(softAir<0.5||sampleColor.a<0.5)return sampleColor;
+  if(sampleColor.a<0.5)return sampleColor;
+  float3 scattered=activeWindow>0.5 ? windowAir(windowField.eval(p).rgb,albedo.eval(q).rgb) : float3(0.);
+  if(softAir<0.5)return half4(sampleColor.rgb + (1.-sampleColor.rgb)*(1.-exp(-scattered)),1.);
+
   float3 c=sampleColor.rgb/max(float3(1./255.),1.-sampleColor.rgb);
-  return half4(grade(atmosphere(c,p,true)),1.);
+  return half4(grade(atmosphere(c,p,true) + scattered),1.);
 }`;
-
-

@@ -48,28 +48,16 @@ describe('production shader material buffers', () => {
     expect([flag(s, 15, 15), flag(s, 22, 15), flag(s, 28, 15)]).toEqual([1, 0, 1]);
     for (let y = 9; y < 20; y++) for (let x = 66; x < 76; x++) expect(flag(s, x, y)).toBe(0);
   });
-  it('projects across the dusk floor, leaving a split behind the mullion and a shadow behind the desk', () => {
-    const pieces = demoScene(START);
-    const b = makeShaderBuilder(WARM_CABIN);
-    const room = (hidden: string[]) =>
-      b.build(
-        pieces.filter((p) => !hidden.includes(p.id)),
-        106,
-        96,
-        tick,
-      );
-    const pack = WARM_CABIN_SHADER,
-      sky = skyAt(pack, 18);
-    function sunbeam(scene: ReturnType<typeof room>, x: number, y: number) {
-      const light = (shafts: number) => centreLighting(scene, { ...pack, shafts }, sky, x + 0.5, y + 0.5)[0];
-      return light(pack.shafts) - light(0);
+  it('samples the prepared smooth beam and landing field at a glyph or actor centre', () => {
+    const page = build([piece('label', 'paint:inkblue')]);
+    const field = new Uint8Array(4 * page.w * page.h);
+    const sky = skyAt(WARM_CABIN_SHADER, 18);
+    field.set([64, 32, 16, 255], 4 * (page.w + 1));
+    for (const [x, amount] of [[1.5, 112 / 255], [2, 56 / 255], [2.5, 0]]) {
+      const base = centreLighting(page, WARM_CABIN_SHADER, sky, x, 1.5);
+      const lit = centreLighting({ ...page, windowField: field }, WARM_CABIN_SHADER, sky, x, 1.5);
+      lit.forEach((v, i) => expect(v - base[i]).toBeCloseTo(amount * sky.sunlight[i]));
     }
-    const full = room([]);
-    expect(sunbeam(full, 57, 46)).toBeGreaterThan(0.05);
-    expect(sunbeam(full, 68, 46)).toBeCloseTo(0);
-    expect(sunbeam(room(['mullion']), 68, 46)).toBeGreaterThan(0.05);
-    expect(sunbeam(full, 57, 53)).toBeCloseTo(0);
-    expect(sunbeam(room(['desk', 'leg-a', 'leg-b']), 57, 53)).toBeGreaterThan(0.05);
   });
   it('rebuilds only touched tiles and propagates joined waterlines across tile rows', () => {
     const b = makeShaderBuilder(WARM_CABIN),
@@ -180,6 +168,6 @@ describe('production shader material buffers', () => {
     expect(s.lights[0].x).toBe(41.5);
     expect(s.lights[0].radius).toBeGreaterThan(0);
     expect(skyAt(WARM_CABIN_SHADER, 24)).toEqual(skyAt(WARM_CABIN_SHADER, 0));
-    expect(skyAt(WARM_CABIN_SHADER, 23).daylight).toBeCloseTo(0.0475);
+    expect(skyAt(WARM_CABIN_SHADER, 23).daylight).toBe(0);
   });
 });

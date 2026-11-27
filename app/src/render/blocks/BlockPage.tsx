@@ -39,7 +39,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const { store, channel, meTap } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
-  const { pack, hour, zoom } = useContext(PageSettings);
+  const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
   const { scale, fontScale, height } = useWindowDimensions();
   const locale = useLocale();
   const rtl = useDirection() === 'rtl';
@@ -105,7 +105,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const split = useMemo(() => {
     if (!page) return;
     const full = { outer: page.boxes, layers: [] };
-    if (arrange || !page.boxes.some(box => box.scrollHeight !== undefined)) return full;
+    if (arrange || (shader !== false && shaderPack?.pageWindow.enabled) ||
+        !page.boxes.some(box => box.scrollHeight !== undefined)) return full;
     const painted = new Set<string>();
     for (const box of page.boxes) {
       const node = page.nodes.get(box.id)!;
@@ -115,7 +116,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       if (art || page.labels.has(box.id) || node.type === 'tap-area') painted.add(box.id);
     }
     return scrollLayers(page.boxes, id => painted.has(id));
-  }, [page, artForLayer, arrange]);
+  }, [page, artForLayer, arrange, shader, shaderPack]);
   const boxes = useMemo(() => split && applyScroll(split.outer, offsets), [split, offsets]);
   const { preview, gesture } = useArrange(arrange, root, page?.nodes, boxes, rtl);
   const drawn = useMemo(() => boxes && preview ? liftBoxes(boxes, preview.lift, preview.point) : boxes, [boxes, preview]);
@@ -251,6 +252,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
           <BlockCanvas
             ref={canvas}
             pack={page.pack}
+            shader={shader}
+            shaderPack={shaderPack}
             hour={hour}
             w={page.boxes[0].w}
             h={canvasRows}
@@ -275,6 +278,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
           {boxes.filter(box => !arrange || page.nodes.get(box.id)?.type === 'me').map(control)}
           {split?.layers.map(layer => (
             <ScrollLayerView key={layer.region.id} layer={layer} pack={page.pack} hour={hour} B={B}
+              shader={shader} shaderPack={shaderPack}
               nodes={page.nodes} labels={page.labels} getArt={artForLayer} pressed={pressed} focused={focused}
               offsets={offsets} onRest={rememberOffset} control={control} onPressState={setPressed} onTap={activate} />
           ))}

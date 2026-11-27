@@ -2,14 +2,15 @@ import { WARM_CABIN } from '../../../blocks/packs/warmCabin';
 import { plateLook, revealLook, type TextBox } from '../../../blocks/hit';
 import { backgroundsOf } from '../backgroundsOf';
 import { sampleLook } from '../persistentLooks';
-import { animatedLighting, type LightingFrame } from '../shaderPicture';
+import { snapshotFrame } from '../lightingSnapshot';
+import type { LightingFrame } from '../shaderPicture';
 
 jest.mock('../backgroundsOf', () => ({ backgroundsOf: jest.fn() }));
-jest.mock('../shaderPicture', () => ({ animatedLighting: jest.fn() }));
+jest.mock('../lightingSnapshot', () => ({ snapshotFrame: jest.fn() }));
 
 it('samples the clipped text in bounded raster tiles and releases its temporary picture on cancellation', () => {
   const picture = { dispose: jest.fn() };
-  jest.mocked(animatedLighting).mockReturnValue(picture as unknown as ReturnType<typeof animatedLighting>);
+  jest.mocked(snapshotFrame).mockReturnValue(picture as unknown as ReturnType<typeof snapshotFrame>);
   const reader = jest.mocked(backgroundsOf).mockReturnValue(new Set(['#FFFFFF']));
   const box: TextBox = { node: 'note', x: 0, y: 0, w: 100, h: 100, clip: { x: 2, y: 3, w: 30, h: 40 },
     order: 0, colour: '#000000' };

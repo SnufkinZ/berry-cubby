@@ -3,7 +3,8 @@ import { PixelRatio, Platform } from 'react-native';
 import { LOOP_MS, rates, schedule, type Piece, type Tick } from '../../blocks/playback';
 import { makeShaderBuilder, skyAt, type ShaderTile } from '../../blocks/shaderBuffers';
 import type { ShaderPack, StylePack } from '../../blocks/types';
-import { makePageTextures, prepareLighting, type LightingFrame } from './shaderPicture';
+import { flatWindowSky } from '../../blocks/windowLightSky';
+import { makePageTextures, makeWindowInputs, prepareLighting, type LightingFrame } from './shaderPicture';
 
 function buildLoop<T extends { rebuilt: number }>(steps: Tick[], build: (t: Tick) => T) {
   const start = performance.now();
@@ -35,10 +36,10 @@ export function useShaderPage(
 ) {
   const [local, setLocal] = useState(hourNow);
   useEffect(() => {
-    if (!enabled || hourOverride !== undefined) return;
+    if (hourOverride !== undefined) return;
     const timer = setInterval(() => setLocal(hourNow()), 60000);
     return () => clearInterval(timer);
-  }, [enabled, hourOverride]);
+  }, [hourOverride]);
   const hour = hourOverride ?? local;
   const builder = useMemo(() => makeShaderBuilder(style), [style]);
   const textures = useMemo(() => makePageTextures(), []);
@@ -67,6 +68,8 @@ export function useShaderPage(
   // to the cell-resolution shader. Both modes use direct draws on Android.
   const frames = useMemo(() => {
     const prepared: LightingFrame[] = [];
+    if (!data.length) return prepared;
+    const windowInputs = makeWindowInputs(pack, hour);
     const physicalBlock = Math.round(B * PixelRatio.get());
     for (const [i, scene] of data.entries()) {
       const base = prepared[0]?.base;
@@ -78,8 +81,9 @@ export function useShaderPage(
           hour,
           B,
           physicalBlock,
-          base ? { scene: data[0], shader: base } : undefined,
+          base ? { scene: prepared[0].sampleScene, shader: base } : undefined,
           Platform.OS !== 'android',
+          windowInputs(scene),
         ),
       );
     }
@@ -87,7 +91,10 @@ export function useShaderPage(
   }, [data, pages, pack, hour, B]);
   useWebResources(frames, disposeFrames);
   const sky = useMemo(() => skyAt(pack, hour), [pack, hour]);
+  const flatSky = useMemo(() => enabled ? undefined : flatWindowSky(pack, hour), [enabled, pack, hour]);
+  const scenes = useMemo(() => frames.map(frame => frame.sampleScene), [frames]);
   return {
+    flatSky,
     contrastKey,
     measurement: built,
     builder,
@@ -96,8 +103,8 @@ export function useShaderPage(
     loop: LOOP_MS,
     frames,
     sky,
-    scene: data[0],
-    scenes: data,
+    scene: scenes[0],
+    scenes,
   };
 }
 
@@ -106,6 +113,8 @@ function disposePages(pages: ReturnType<ReturnType<typeof makePageTextures>['pag
 }
 
 function disposeFrames(frames: LightingFrame[]) {
+  const masks = new Set(frames.flatMap(frame => [frame.windowMask, frame.pageDaylight?.shader]));
+  for (const shader of masks) shader?.dispose();
   const bases = new Set(frames.map((frame) => frame.base));
   for (const shader of bases) shader?.dispose();
   for (const frame of frames) frame.resting?.dispose();

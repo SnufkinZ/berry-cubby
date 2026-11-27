@@ -2,9 +2,15 @@ import { resolveRef } from './catalog.ts';
 import { makeSceneBuilder, TILE, type Piece, type Tick } from './playback.ts';
 import type { Raster } from './stageA';
 import type { DepthPlane, RGB, ShaderPack, StylePack } from './types';
+import { blendRgb, hourInterval, windowSkyAt } from './windowLightSky.ts';
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type ShaderTile = Rect & { buffers: Uint8Array[]; bottom: number[] };
+export type ShaderTile = Rect & {
+  buffers: Uint8Array[];
+  bottom: number[];
+  /** Tile-local cell index to its visible emitting piece. */
+  emitterOwners?: Record<number, string>;
+};
 export type DraggedPiece = { id: string; x: number; y: number };
 type LightAnchor = { id: string; localX: number; localY: number };
 export type Light = LightAnchor & { x: number; y: number; z: number; radius: number; colour: number[] };
@@ -18,7 +24,11 @@ export function resolveDraggedLight(anchors: readonly LightAnchor[], target: Dra
   const anchor = anchors[index];
   return { index, x: target.x + anchor.localX, y: target.y + anchor.localY };
 }
-export type ShaderScene = { w: number; h: number; tiles: ShaderTile[]; lights: Light[]; rebuilt: number };
+export type ShaderScene = {
+  w: number; h: number; tiles: ShaderTile[]; lights: Light[]; rebuilt: number;
+  /** Prepared air, landing and spill channels for small actors and lit glyphs. */
+  windowField?: Uint8Array;
+};
 const plane = (depth?: DepthPlane) => (depth === 'far' ? 0 : depth === 'near' ? 2 : 1);
 const overlaps = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -109,6 +119,7 @@ export function makeShaderBuilder(pack: StylePack) {
     const buffers = Array.from({ length: 4 }, () => new Uint8Array(n * 4));
     const [albedo, geometry, optics, backing] = buffers;
     const solidPlane = new Int8Array(n).fill(-1);
+    let emitterOwners: Record<number, string> | undefined;
     for (let i = 3; i < n * 4; i += 4) geometry[i] = optics[i] = backing[i] = 255;
     for (const e of entries) {
       const depth = plane(e.piece.depth);
@@ -121,8 +132,10 @@ export function makeShaderBuilder(pack: StylePack) {
           const height = geometry[i],
             colour = parseInt(c.colour.slice(1), 16);
           const solid = c.opacity === 'solid';
+          if (c.light) (emitterOwners ??= {})[j] = e.piece.id;
+          else if (emitterOwners) delete emitterOwners[j];
           if (solid || c.beneath) {
-            solidPlane[j] = depth;
+            solidPlane[j] = e.piece.pageBackdrop ? -1 : depth;
             put(backing, i, solid ? colour : parseInt(c.beneath!.colour.slice(1), 16));
             geometry[i + 1] = height + (solid ? c.height : c.beneath!.height);
           }
@@ -148,7 +161,7 @@ export function makeShaderBuilder(pack: StylePack) {
           optics[i + 2] = Math.min(255, y + row - bottom[col]);
         } else bottom[col] = -1;
       }
-    return { ...rect, buffers, bottom };
+    return { ...rect, buffers, bottom, emitterOwners };
   }
   const cache = new Map<string, Map<string, ShaderTile>>();
   return {
@@ -173,7 +186,7 @@ export function makeShaderBuilder(pack: StylePack) {
           y,
           w: raster.w,
           h: raster.h,
-          key: JSON.stringify([piece.id, x, y, piece.depth, identities.get(raster)]),
+          key: JSON.stringify([piece.id, x, y, piece.depth, piece.pageBackdrop, identities.get(raster)]),
         };
       });
       const scene: ShaderScene = { w, h, tiles: [], lights: [], rebuilt: 0 };
@@ -232,19 +245,10 @@ export function makeShaderBuilder(pack: StylePack) {
 }
 
 export function skyAt(pack: ShaderPack, hour: number) {
-  const keys = pack.sky,
-    h = ((hour % 24) + 24) % 24;
-  const next = keys.findIndex((k) => k.hour > h);
-  const a = keys[(next <= 0 ? keys.length : next) - 1],
-    b = keys[Math.max(next, 0)];
-  const span = (b.hour - a.hour + 24) % 24 || 24;
-  const f = ((h - a.hour + 24) % 24) / span;
-  const mix = (u: number[], v: number[]) => u.map((n, i) => n + (v[i] - n) * f);
+  const { a, b, t } = hourInterval(pack.sky, hour);
   const floor = rgb(pack.skyFloor);
   return {
-    sky: mix(rgb(a.sky), rgb(b.sky)).map((channel, i) => Math.max(floor[i], channel)),
-    sunlight: mix(rgb(a.sunlight), rgb(b.sunlight)),
-    sun: mix(a.sun, b.sun),
-    daylight: a.daylight + (b.daylight - a.daylight) * f,
+    ...windowSkyAt(pack, hour),
+    sky: blendRgb(a.sky, b.sky, t).map((channel, i) => Math.max(floor[i], channel)),
   };
 }

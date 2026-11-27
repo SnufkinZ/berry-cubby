@@ -17,7 +17,7 @@ globalThis.CanvasKit = await require('canvaskit-wasm')();
 const headless = require('@shopify/react-native-skia/lib/commonjs/headless');
 globalThis.blockCheckerSkia = { ...headless, ...headless.getSkiaExports() };
 // Only the platform binding changes. Both drawing passes and pixel readback use production code.
-const binding = 'export const {Skia, AlphaType, ColorType, FilterMode, MipmapMode, TileMode, processUniforms} = globalThis.blockCheckerSkia;';
+const binding = 'export const {Skia, AlphaType, BlendMode, ColorType, FilterMode, MipmapMode, TileMode, processUniforms} = globalThis.blockCheckerSkia;';
 const hook = registerHooks({ resolve(specifier, context, next) {
   if (specifier === '@shopify/react-native-skia') {
     return { url: 'data:text/javascript,' + encodeURIComponent(binding), shortCircuit: true };
@@ -45,6 +45,7 @@ if (file) {
       const names = allowedText(WARM_CABIN, ref);
       if (!names.length) continue;
       const backdrop = { id: '/backdrop', hash: WARM_CABIN.page.backdrop, x: 0, y: 0, depth: 'far',
+        pageBackdrop: true,
         art: art1(rect(24, 24, WARM_CABIN.page.backdrop)) };
       const piece = { id: ref, hash: ref, x: 0, y: 0, art: art1(rect(24, 24, ref)) };
       // Interior colours are recommended for text; exposed rims are outside this sample.

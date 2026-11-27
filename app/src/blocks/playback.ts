@@ -9,7 +9,7 @@ import { resolveRef } from './catalog.ts';
 import { activeProps } from './registry.ts';
 import { resolveArt, selectSheets, type Raster, type Variant } from './stageA.ts';
 import { composite, CONTACT_REACH, type Placed, type Scene } from './stageB.ts';
-import type { Art, DepthPlane, Sheet, StylePack } from './types.ts';
+import type { Art, DepthPlane, RGB, Sheet, StylePack } from './types.ts';
 
 /** A piece of art placed on the page: one node's art at a cell, in blocks. */
 export interface Piece {
@@ -22,6 +22,8 @@ export interface Piece {
   /** The node's size in blocks, when the art is fitted to it (skins). */
   size?: { w: number; h: number };
   depth?: DepthPlane;
+  /** The platform fill underneath all authored pieces. */
+  pageBackdrop?: true;
   clip?: { x: number; y: number; w: number; h: number };
   variant?: Omit<Variant, 'frame' | 'phase'>;
 }
@@ -61,8 +63,8 @@ export function requiresSharedScene(art: Art): boolean {
   const cached = sharedLighting.get(art);
   if (cached !== undefined) return cached;
   const required = [...typesOf(art)].some(id => {
-    const { light, reflect } = activeProps(resolveRef(id)!.type.props);
-    return light > 0 || reflect;
+    const { light, reflect, opacity } = activeProps(resolveRef(id)!.type.props);
+    return light > 0 || reflect || opacity !== 'solid';
   });
   sharedLighting.set(art, required);
   return required;
@@ -176,9 +178,9 @@ export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
     raster,
     get clippedRasterCount() { return clippedRasters.size; },
     tileCache,
-    scene(pieces: readonly Piece[], w: number, h: number, t: Tick): Scene {
-      const placed: Placed[] = pieces.map(p => ({ raster: raster(p, t), x: p.x, y: p.y }));
-      return composite(placed, w, h, pack, { ripple: t.ripple });
+    scene(pieces: readonly Piece[], w: number, h: number, t: Tick, defaultSky?: RGB): Scene {
+      const placed: Placed[] = pieces.map(p => ({ raster: raster(p, t), x: p.x, y: p.y, pageBackdrop: p.pageBackdrop }));
+      return composite(placed, w, h, pack, { ripple: t.ripple, defaultSky });
     },
     clear() { cache.clear(); clippedRasters.clear(); cycles.clear(); tileCache.clear(); },
   };
@@ -246,7 +248,7 @@ export interface Playback {
 }
 
 type Bounds = { x: number; y: number; w: number; h: number };
-type Entry = { piece: Piece; bounds: Bounds; signature: string; cycle: boolean; reflect: boolean; light: number };
+type Entry = { piece: Piece; bounds: Bounds; signature: string; cycle: boolean; reflect: boolean; light: number; pane: boolean };
 type CachedTile = { signature: string; frames: Map<string, TileData> };
 
 function overlaps(a: Bounds, b: Bounds) {
@@ -267,6 +269,7 @@ function describe(p: Piece, pack: StylePack): Entry {
   }
   let light = 0;
   let reflect = false;
+  let pane = false;
   let cycle = false;
   for (const id of typesOf(p.art)) {
     const ref = resolveRef(id);
@@ -274,10 +277,11 @@ function describe(p: Piece, pack: StylePack): Entry {
     const props = activeProps(ref.type.props);
     light = Math.max(light, props.light);
     reflect ||= props.reflect;
+    pane ||= props.opacity !== 'solid' && !props.reflect;
     cycle ||= cycleRate(pack, id) > 0;
   }
-  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value, p.clip]);
-  return { piece: p, bounds, signature, cycle, reflect, light };
+  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value, p.clip, p.pageBackdrop]);
+  return { piece: p, bounds, signature, cycle, reflect, light, pane };
 }
 
 /** Include the inputs to each pass, working backwards from the output tile.
@@ -318,7 +322,7 @@ function tileInputs(tile: Bounds, entries: Entry[], w: number, h: number) {
   return { region, contributors: entries.filter(e => overlaps(e.bounds, region)), reflects };
 }
 
-export function playback(pieces: readonly Piece[], pack: StylePack, w: number, h: number, still = false, builder = makeSceneBuilder(pack)): Playback {
+export function playback(pieces: readonly Piece[], pack: StylePack, w: number, h: number, still = false, builder = makeSceneBuilder(pack), defaultSky?: RGB): Playback {
   const steps = schedule(rates(pieces, pack), still);
   const entries = pieces.map(p => describe(p, pack));
   const tiles: Playback['tiles'] = [];
@@ -330,7 +334,8 @@ export function playback(pieces: readonly Piece[], pack: StylePack, w: number, h
       const { region, contributors, reflects } = tileInputs(tile, entries, w, h);
       const address = tx + ',' + ty;
       active.add(address);
-      const signature = JSON.stringify([tile, region, contributors.map(e => e.signature)]);
+      const sky = defaultSky && contributors.some(e => e.pane) ? defaultSky : undefined;
+      const signature = JSON.stringify([tile, region, contributors.map(e => e.signature), sky]);
       let cached = builder.tileCache.get(address);
       if (!cached || cached.signature !== signature) {
         cached = { signature, frames: new Map() };
@@ -346,9 +351,9 @@ export function playback(pieces: readonly Piece[], pack: StylePack, w: number, h
         let d = cached.frames.get(variant);
         if (!d) {
           const placed = contributors.map(({ piece }) => ({
-            raster: builder.raster(piece, step), x: piece.x - region.x, y: piece.y - region.y,
+            raster: builder.raster(piece, step), x: piece.x - region.x, y: piece.y - region.y, pageBackdrop: piece.pageBackdrop,
           }));
-          const scene = composite(placed, region.w, region.h, pack, { ripple: step.ripple });
+          const scene = composite(placed, region.w, region.h, pack, { ripple: step.ripple, defaultSky: sky });
           d = readTile(scene, tx - region.x, ty - region.y, tile.w, tile.h);
           d.tx = tx;
           d.ty = ty;

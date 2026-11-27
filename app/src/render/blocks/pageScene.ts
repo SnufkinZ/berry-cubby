@@ -26,6 +26,7 @@ export function sceneFor(
   const pieces: CanvasPiece[] = [
     {
       id: '/backdrop',
+      pageBackdrop: true,
       art: backdrop,
       hash: pack.page.backdrop,
       x: 0,

@@ -9,6 +9,33 @@ export type BlockRef = string;
 /** `#RRGGBB`, upper case. Only packs hold colour values. */
 export type RGB = string;
 export type DepthPlane = 'far' | 'mid' | 'near';
+export interface WindowLightOptions {
+  strength: number;
+  length: number;
+  softness: number;
+  scatter: number;
+  pool: number;
+  spill: number;
+}
+export interface ViewerHaloOptions {
+  strength: number;
+  radius: number;
+  window: number;
+  lamp: number;
+  pool: number;
+}
+export interface PageWindowOptions {
+  enabled: boolean;
+  strength: number;
+  leaves: boolean;
+  leafShade: number;
+}
+export interface ExteriorKeyframe {
+  hour: number;
+  sky: RGB;
+  sun?: RGB;
+  strength: number;
+}
 export interface ShaderPack {
   id: string;
   name: string;
@@ -23,7 +50,10 @@ export interface ShaderPack {
   shadow: { strength: number; softness: number };
   specular: Record<'glossy' | 'metal', { strength: number; tightness: number }>;
   water: { mix: number; fade: number; ripple: number };
-  shafts: number;
+  windowLight: WindowLightOptions;
+  exterior: ExteriorKeyframe[];
+  viewerHalo: ViewerHaloOptions;
+  pageWindow: PageWindowOptions;
   bloom: number;
   haze: Record<DepthPlane, number>;
   skyFloor: RGB;

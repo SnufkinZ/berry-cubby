@@ -1,6 +1,6 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { View } from 'react-native';
-import type { Art, StylePack } from '../../blocks/types';
+import type { Art, ShaderPack, StylePack } from '../../blocks/types';
 import type { RenderNode } from '../../protocol';
 import { BlockCanvas, type BlockCanvasProps } from './BlockCanvas';
 import { ScrollRegion } from './ScrollRegion';
@@ -15,6 +15,8 @@ interface Props {
   labels: ReadonlyMap<string, Label>;
   getArt: (hash: string) => Art | undefined;
   pack: StylePack;
+  shader?: boolean;
+  shaderPack?: ShaderPack;
   hour?: number;
   B: number;
   pressed?: string;
@@ -37,6 +39,7 @@ function Content(props: Props & { window: Box }) {
   return <>
     <View style={{ position: 'absolute', top: window.y * B, width: window.w * B, height: height * B }}>
       <BlockCanvas key={window.y} embedded pack={pack} hour={props.hour} w={window.w} h={height}
+        shader={props.shader} shaderPack={props.shaderPack}
         {...scene} onTap={props.onTap} onPressState={props.onPressState} />
       {boxes.map(props.control)}
     </View>

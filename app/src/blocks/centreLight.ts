@@ -54,39 +54,27 @@ export function centreLighting(
     const f = 1 - t * t * (3 - 2 * t);
     incoming(l.x - x, l.y - y, Math.max(1, l.z - h), l.colour, 1.2 * f * f);
   }
-  const ray = Math.hypot(sky.sun[0], sky.sun[1]);
-  const travel = 14.2 / Math.max(0.15, sky.sun[2]);
-  if (ray > 0.001 && sky.daylight > 0.01 && value(x, y, 2, 0) % 3 !== 0) {
-    const dx = sky.sun[0] / ray,
-      dy = sky.sun[1] / ray,
-      sx = x + dx * travel,
-      sy = y + dy * travel;
-    if (
-      sx >= 0 &&
-      sy >= 0 &&
-      sx < scene.w &&
-      sy < scene.h &&
-      Math.floor(value(sx, sy, 2, 0) / 54) % 2 === 1
-    ) {
-      let beam =
-        (1 - value(sx, sy, 2, 1) / 255) *
-        pack.shafts *
-        sky.daylight *
-        (1 - pack.occlusion * Math.min(1, 0.18 * contact));
-      for (let j = 1; j <= 48 && beam > 0; j++) {
-        const d = (j * travel) / 49,
-          px = x + dx * d,
-          py = y + dy * d;
-        if (value(px, py, 2, 0) % 3 === 2 && value(px, py, 1, 1) > h + 0.35 + d * 0.018) beam = 0;
-      }
-      for (let i = 0; i < 3; i++) tint[i] += beam * sky.sunlight[i];
-    }
-  }
   if (pack.sampling === 'block' && pack.levels) {
     const n = Math.max(3, Math.min(8, Math.round(pack.levels)));
     const v = Math.max(0.0001, 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2]);
     const band = Math.round(Math.max(0, Math.min(1, (Math.log2(v) + 2) / 3)) * (n - 1)) / (n - 1);
-    return tint.map((c) => (c * 2 ** (-2 + 3 * band)) / v);
+    const gain = 2 ** (-2 + 3 * band) / v;
+    for (let i = 0; i < 3; i++) tint[i] *= gain;
+  }
+  const field = scene.windowField;
+  if (field) {
+    const sx = Math.max(0, Math.min(scene.w - 1, x - 0.5));
+    const sy = Math.max(0, Math.min(scene.h - 1, y - 0.5));
+    const left = Math.floor(sx), top = Math.floor(sy);
+    const right = Math.min(left + 1, scene.w - 1), bottom = Math.min(top + 1, scene.h - 1);
+    const u = sx - left, v = sy - top;
+    const incident = (col: number, row: number) => {
+      const i = 4 * (row * scene.w + col);
+      return (field[i] + field[i + 1] + field[i + 2]) / 255;
+    };
+    const light = (1 - v) * ((1 - u) * incident(left, top) + u * incident(right, top))
+      + v * ((1 - u) * incident(left, bottom) + u * incident(right, bottom));
+    for (let i = 0; i < 3; i++) tint[i] += light * sky.sunlight[i];
   }
   return tint;
 }

@@ -13,6 +13,7 @@ import type { BlockRef, PackColour, RGB, StylePack, Surface } from './types.ts';
 
 export interface Placed {
   raster: Raster;
+  pageBackdrop?: true;
   /** The art's origin on the page, in blocks; the raster's state offset is added. */
   x: number;
   y: number;
@@ -32,6 +33,8 @@ export interface Scene {
 export interface SceneClock {
   /** The ripple step; alternate mirrored rows shift one block left or right with it. */
   ripple?: number;
+  /** Flat exterior behind an otherwise empty glass or mist cell. */
+  defaultSky?: RGB;
 }
 
 /** Contact reaches the block just below a support: also how far a change invalidates stage B (§5.1). */
@@ -98,7 +101,8 @@ export function composite(
             before === null || solidBelow || opaque[i] || under[i] === null
               ? before
               : mix(under[i]!, before, cover(pack, ref[i]!, opacity[i] as 'glass' | 'mist'));
-          under[i] = c.beneath?.colour ?? seen;
+          const backdrop = before === null || placed[owner[i]]?.pageBackdrop;
+          under[i] = c.beneath?.colour ?? (clock.defaultSky && !c.reflect && backdrop ? clock.defaultSky : seen);
           underRef[i] = c.beneath?.ref ?? (solidBelow ? ref[i] : underRef[i]);
         } else {
           under[i] = null;

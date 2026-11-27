@@ -42,6 +42,8 @@ import { useBlockPress } from './useBlockPress';
 import { useDevicePower } from './useDevicePower';
 import { LampGestureSurface, useLampGesture } from './useLampGesture';
 import { useShaderPage } from './useShaderPage';
+import { PageDaylight } from './PageDaylight';
+import { ViewerHalo } from './ViewerHalo';
 
 export interface CanvasPiece extends Piece {
   skinnedFrame?: boolean;
@@ -184,8 +186,8 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
             ticks: light.ticks,
             loop: light.loop,
           }
-        : playback(resting, pack, w, h, true, builder),
-    [resting, pack, w, h, builder, lighting, light.steps, light.ticks, light.loop],
+        : playback(resting, pack, w, h, true, builder, light.flatSky),
+    [resting, pack, w, h, builder, lighting, light.steps, light.ticks, light.loop, light.flatSky],
   );
   // Keep the drawing surface near the viewport. Scene and hit coordinates stay in page blocks.
   const start = viewport ? Math.max(0, Math.min(h - 1, (Math.floor(viewport.y / TILE) - 1) * TILE)) : 0;
@@ -198,12 +200,12 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
       () =>
         setFull({
           of: first,
-          pb: playback(resting, pack, w, h, false, builder),
+          pb: playback(resting, pack, w, h, false, builder, light.flatSky),
         }),
       0,
     );
     return () => clearTimeout(id);
-  }, [first, resting, pack, w, h, still, builder, lighting]);
+  }, [first, resting, pack, w, h, still, builder, lighting, light.flatSky]);
   const pb = !still && full?.of === first ? full.pb : first;
 
   const tiles = useMemo(
@@ -292,6 +294,12 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     __DEV__ ? previewCanvas?.onCell : undefined,
   );
 
+  const daylight = lighting && shaderPack.pageWindow.enabled ? (
+    <PageDaylight clock={clock} tick={tick} frames={light.frames} reduced={reduced} />
+  ) : null;
+  const halo = lighting && shaderPack.viewerHalo.strength > 0 ? (
+    <ViewerHalo frames={light.frames} B={B} tick={tick} pointer={pointerLight} />
+  ) : null;
   const effects =
     layers.length || effectActive ? (
       <>
@@ -333,8 +341,12 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
           style={viewport ? { position: 'absolute', left: 0, top: start * B, width: w * B, height: surfaceH * B } : { width: w * B, height: h * B }}
           pointerEvents="none"
         >
-          {viewport ? <Group transform={[{ translateY: -start * B }]}><Picture picture={livePicture} />{lighting && effects}</Group>
-            : <><Picture picture={livePicture} />{lighting && effects}</>}
+          <Group transform={viewport ? [{ translateY: -start * B }] : undefined}>
+            <Picture picture={livePicture} />
+            {lighting && effects}
+            {daylight}
+            {halo}
+          </Group>
         </Canvas>
         <TextOverlay
           texts={texts}

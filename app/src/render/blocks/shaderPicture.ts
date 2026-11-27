@@ -14,10 +14,48 @@ import {
 import { type ShaderScene, type ShaderTile, skyAt } from '../../blocks/shaderBuffers.ts';
 import type { ShaderPack } from '../../blocks/types';
 import { lightingSource, displaySource } from './lightEffect.ts';
+import { windowSkyAt } from '../../blocks/windowLightSky.ts';
+import { makeDaylightTexture, type DaylightTexture } from './pageDaylightShader.ts';
+import { makeViewerHaloTextures } from './viewerHaloTextures.ts';
+import { makeWindowFields, type WindowField } from './windowField.ts';
 
 export const lightEffect = Skia.RuntimeEffect.Make(lightingSource);
 const display = Skia.RuntimeEffect.Make(displaySource);
 export const canLight = !!lightEffect && !!display;
+
+/** One immutable optical cache per pack/time, shared across the page's animation phases. */
+export function makeWindowInputs(pack: ShaderPack, hour: number) {
+  const sky = windowSkyAt(pack, hour);
+  const fields = makeWindowFields(sky, pack.windowLight);
+  const daylight = pack.pageWindow.enabled && pack.pageWindow.strength > 0 ? new Map<string, DaylightTexture | undefined>() : undefined;
+  const masks = new Map<WindowField, SkShader>();
+  const halo = makeViewerHaloTextures(hour, pack);
+  return (scene: ShaderScene) => {
+    const field = fields(scene);
+    let mask = masks.get(field);
+    if (!mask) {
+      const data = Skia.Data.fromBytes(field.pixels);
+      const image = Skia.Image.MakeImage({
+        width: field.width, height: field.height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Opaque,
+      }, data, field.width * 4);
+      data.dispose();
+      if (!image) throw new Error('Could not allocate the window-light texture');
+      mask = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
+      image.dispose();
+      masks.set(field, mask);
+    }
+    let pageDaylight: DaylightTexture | undefined;
+    if (daylight) {
+      const size = scene.w + 'x' + scene.h;
+      if (!daylight.has(size)) daylight.set(size, makeDaylightTexture(scene.w, scene.h, hour, pack));
+      pageDaylight = daylight.get(size);
+    }
+    return { mask, sky, field, pageDaylight, halo: halo?.(scene, field) };
+  };
+}
+
+type WindowInput = ReturnType<ReturnType<typeof makeWindowInputs>>;
+
 
 export function makePageTextures() {
   const cache = new Map<ShaderTile, SkImage[]>();
@@ -96,7 +134,7 @@ export function uniforms(scene: ShaderScene, pack: ShaderPack, hour: number, B: 
     shadow: [pack.shadow.strength, pack.shadow.softness],
     spec: [glossy.strength, glossy.tightness, metal.strength, metal.tightness],
     water: [pack.water.mix, pack.water.fade, pack.water.ripple],
-    shafts: pack.shafts,
+    cellLighting: Number(block),
     bloom: pack.bloom,
     haze: [pack.haze.far, pack.haze.mid, pack.haze.near],
     shoulder: pack.grade.shoulder,
@@ -288,11 +326,12 @@ export function prepareLighting(
   physicalBlock: number,
   reference?: Base,
   cacheContinuous = true,
+  window: WindowInput = makeWindowInputs(pack, hour)(scene),
 ) {
-  const values = uniforms(scene, pack, hour, B);
+  const values = { ...uniforms(scene, pack, hour, B), activeWindow: Number(window.field.active) };
   const drawing: Drawing = {
-    inputs,
-    lighting: processUniforms(lightEffect!, { ...values, clock: 0 }),
+    inputs: [...inputs, window.mask],
+    lighting: processUniforms(lightEffect!, { ...values, windowSky: window.sky.sky, clock: 0 }),
     display: pack.sampling === 'block' ? processUniforms(display!, { ...values, blockSize: B }) : null,
     w: scene.w,
     h: scene.h,
@@ -309,7 +348,7 @@ export function prepareLighting(
   let base: SkShader | null = null;
   let regions = water;
   if (resting && canCache && water.length) {
-    if (reference && JSON.stringify(reference.scene.lights) === JSON.stringify(scene.lights)) {
+    if (reference && reference.scene.windowField === window.field.pixels && JSON.stringify(reference.scene.lights) === JSON.stringify(scene.lights)) {
       const changes = scene.tiles.map((tile, i) => changedMaterial(reference.scene.tiles[i], tile));
       if (!changes.includes(false)) {
         base = reference.shader;
@@ -319,12 +358,15 @@ export function prepareLighting(
     base ??= resting.makeShader(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest);
   }
   const anchors = scene.lights.map(({ id, localX, localY }) => ({ id, localX, localY }));
-  return { drawing, resting, base, regions, anchors };
+  return { drawing, resting, base, regions, anchors, windowMask: window.mask, viewerHalo: window.halo,
+    pageDaylight: window.pageDaylight, sampleScene: { ...scene, windowField: window.field.pixels } };
 }
 
 export type LightingFrame = ReturnType<typeof prepareLighting>;
 
-export function animatedLighting(frame: LightingFrame, clock: number, held: HeldLight | null): SkPicture {
+type LiveFrame = Pick<LightingFrame, 'drawing' | 'resting' | 'base' | 'regions'>;
+
+export function animatedLighting(frame: LiveFrame, clock: number, held: HeldLight | null): SkPicture {
   'worklet';
   if (!frame.resting) return drawBlocks(frame.drawing, clock, held);
   if (held) return drawPage(frame.drawing, clock, held);
@@ -332,11 +374,3 @@ export function animatedLighting(frame: LightingFrame, clock: number, held: Held
   if (!frame.base) return drawPage(frame.drawing, clock, null);
   return drawPage(frame.drawing, clock, null, frame.regions, frame.base);
 }
-
-
-
-
-
-
-
-

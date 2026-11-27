@@ -2,7 +2,8 @@ import { plateLook, revealSampler, type RevealLook, type TextBox } from '../../b
 import { TILE, type Playback } from '../../blocks/playback';
 import type { StylePack } from '../../blocks/types';
 import { backgroundsOf } from './backgroundsOf';
-import { animatedLighting, type LightingFrame } from './shaderPicture';
+import { snapshotFrame } from './lightingSnapshot';
+import type { LightingFrame } from './shaderPicture';
 
 export type Background = LightingFrame[] | Playback;
 export interface CoverGroup { indices: number[]; masks: number[][] }
@@ -38,7 +39,7 @@ export function* sampleLook(box: TextBox, masks: Set<number>[], background: Back
   for (let step = 0; step < steps; step++) {
     const frame = Array.isArray(background) ? background[step] : undefined;
     if (frame?.regions.some(r => r.x < right && r.x + r.w > left && r.y < bottom && r.y + r.h > top)) break;
-    const picture = frame && animatedLighting(frame, 0, null);
+    const picture = frame && snapshotFrame(frame);
     const hidden = masks[step] ?? masks[0];
     try {
       for (let y = top; y < bottom; y += span) {
@@ -54,7 +55,7 @@ export function* sampleLook(box: TextBox, masks: Set<number>[], background: Back
         }
       }
     } finally {
-      if (picture && picture !== frame?.resting) picture.dispose();
+      picture?.dispose();
     }
     if (sampled && step === steps - 1) return sampler.look();
   }
