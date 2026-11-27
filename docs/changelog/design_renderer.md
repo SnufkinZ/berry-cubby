@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.8
+
+- Block-room nodes carry `follow` (block world §4.9).
+
 ## 0.3.7
 
 - A `tap` event carries a `TapValue` object (block world §5.5); the engine

@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.7
+> **Version:** 0.3.8
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -226,8 +226,8 @@ interface Problem { node?: NodeId; code: string; detail: string }
   (§5.2) survives a resync.
 - **Block rooms** extend protocol v0 as
   [design_block_world.md](design_block_world.md) §4.9 defines: a snapshot
-  carries `blocks: true`; nodes carry `skin`, `art`, `artValue` and
-  `depth`; canvas `cell` boxes are in blocks with an `anchor`; and a logic
+  carries `blocks: true`; nodes carry `skin`, `art`, `artValue`, `depth`
+  and `follow`; canvas `cell` boxes are in blocks with an `anchor`; and a logic
   message `{ type: 'art'; arts }` delivers art by content hash before the
   snapshot or patch that names it. The first snapshot of a connection and
   every `resync` answer resend all the art they name. A node naming art the

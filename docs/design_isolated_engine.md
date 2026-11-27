@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.6
+> **Version:** 0.1.7
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -177,11 +177,14 @@ interface EngineCore {
 
 interface RuntimeLimits { memoryBytes: number; stackBytes: number }
 
-type Turn = { idBase?: string; data?: Results } & (
+type Turn = { idBase?: string; data?: Results; sky?: SkyReading } & (
   | { kind: 'load'; guest: string; pkg: RoomPackage; props: Record<string, Json>;
       checkpoint?: Checkpoint; now: string; seed: number; budgetMs: number }
   | { kind: 'message'; msg: RenderMessage | PagesMessage; now: string; budgetMs: number; reconstructing?: boolean }
-  | { kind: 'data'; data: Results; now: string; budgetMs: number })
+  | { kind: 'data'; data: Results; now: string; budgetMs: number }
+  | { kind: 'sky'; now: string; budgetMs: number })   // sky carries the new minute
+
+interface SkyReading { hour: number; daylight: number }   // block world §5.9
 
 type TurnResult =
   | { ok: true; out: LogicMessage[]; navigate: NavigateMessage[]; checkpoint: Checkpoint; subscriptions?: Subscription[]; writes?: Write[] }
@@ -191,6 +194,14 @@ type TurnResult =
 `PagesMessage` and `NavigateMessage` are navigation §4.4's `pages` and
 `navigate`. `now` is the host's wall clock as ISO 8601; `seed` seeds the
 runtime's random numbers (§5.8).
+
+`sky` is the value of `$sky` in a block room's bindings (block world §5.9).
+The host sends it only while an open page's bindings read `$sky`: with the
+`pages` message that opens such a page, with the replayed message when a
+room is reconstructed, and as a `sky` turn when the local minute changes.
+A `sky` turn runs no script, writes no data and re-evaluates only the
+expressions that read `$sky`. When no open page reads it, the host stops
+listening to the clock.
 
 ### 4.4 What a room's script sees
 

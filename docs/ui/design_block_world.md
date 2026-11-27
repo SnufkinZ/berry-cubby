@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.1
+> **Version:** 0.5.2
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -24,9 +24,12 @@ stops, and the quiet patterns, lips, contact shadows and emitter lift of
 0.3.0, and the shader layer (§5.9) with depth planes and the Warm Cabin
 shader pack. Block rooms are wired from source to screen data: the room
 compiler, the protocol extension (§4.9) for literal art, the host's art
-delivery and the persisted block mode. Not yet implemented: drawing block
-rooms on the canvas (layout on the block grid, §5.2), functional blocks,
-default skins, script art delivery and the starter layout.
+delivery and the persisted block mode. Block rooms are drawn as full pages
+on the block grid (§5.2) with the pack's default skins, arrange mode and
+the increased-contrast reveal (§5.5), window light (§5.9), moving together
+and `$sky` bindings (§5.9, §5.10). Not yet implemented: functional blocks
+beyond the default controls, script art delivery, the page checker (§7.1)
+and the starter layout (§5.7).
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -622,9 +625,13 @@ what she hides and why is hers.
 Protocol version 0 (renderer §4.2–§4.3) gains:
 
 - **On a node:** `skin: ArtRef`, `art: ArtRef`, `artValue: number` (the
-  bound value its art's steps read) and `depth: 'far' | 'mid' | 'near'`
-  (§4.5). `artValue` is separate from a control's own props, so an `input`
-  keeps its text in `value` and can still step its skin.
+  bound value its art's steps read), `depth: 'far' | 'mid' | 'near'`
+  (§4.5) and `follow: NodeId` (§5.10). `artValue` is separate from a
+  control's own props, so an `input` keeps its text in `value` and can
+  still step its skin. `follow` is the expanded id of the pivot in the same
+  page instance; inside a `v-for` it names the pivot in the same repeated
+  item when there is one. A pivot that is not on the page (a `v-if` that is
+  false) leaves the link inactive. Older documents and messages omit it.
 - **`ArtRef` is the art's content hash.** It is the room history's object
   hash: SHA-256 of the art's canonical JSON (design_patch_log §4.1). Storage,
   the room package and the renderer's caches use the same hash.
@@ -820,6 +827,10 @@ props such as `color` and `tone`):
   binds the value its steps read (an `input` keeps `value` and `v-model`
   for its text); `depth="far"` sets its plane. On a `canvas` child, `x`,
   `y`, `w`, `h` and `anchor` place it in blocks.
+- `follow="id"` (literal, not bound) links any node to the node with that
+  `id` on the same page (§5.10). It is stored in the room document like
+  any other attribute.
+- Bindings may read `$sky.hour` and `$sky.daylight` (§5.9).
 
 **What the compiler does.**
 - It turns every `<art>` into `Art` (§4.4) and computes its `ArtRef` (the
@@ -832,7 +843,8 @@ props such as `color` and `tone`):
   character without an entry; a name used by two arts; a `skin` or `art`
   naming no art; a `nine` stretch whose centre is less than one block wide
   or high; a canvas child without a box; half grain in a room; more than 12
-  steps or the depth cap in one art (§7.3).
+  steps or the depth cap in one art (§7.3); a `follow` naming no node on
+  its page.
 - **Bundled rooms are official content**, so the compiler also rejects
   what the checker reports as an error on official content (§7.1): a
   canvas child extending beyond the narrowest column from its anchor is
@@ -1128,7 +1140,7 @@ which has nothing beneath it. What she sees through it is outside, so light
 comes in through it. A window is glass over far scenery (sky, hills); a jar
 of honey against a wall is not. No flag marks a window: she makes one by
 placing glass over far art. Opaque blocks in front, such as a frame or its
-bars, cut the shafts. Open holes without glass are not openings in this
+bars, cut the beams. Open holes without glass are not openings in this
 version.
 
 **The sky behind glass.** The page backdrop is not scenery. Where glass or
@@ -1190,8 +1202,10 @@ switch for it is deferred (§8).
   visible area first (provisional, §7.3). Every emitter, lit or not, still
   glows.
 - **Sky.** Sun direction, sunlight colour, sky colour and daylight, from
-  the device's local time through the shader pack's sky keyframes. This is
-  day and night in the shader layer. The sky colour never falls below the
+  the device's local time through the shader pack's keyframes: the sun's
+  direction from the sun's path, its colour and strength from `exterior`,
+  the indoor sky colour from `sky`. This is day and night in the shader
+  layer. Once the sun is down, daylight is 0 and no direct light falls. The sky colour never falls below the
   pack's `skyFloor`, channel by channel, so the darkest hour is dim, cold
   and blue rather than black, and lights still stand out from it.
 - **Clock** for ripples, and the user's settings (reduced motion).
@@ -1251,7 +1265,6 @@ interface ShaderPack {
   shadow: { strength: number; softness: number }
   specular: Record<'glossy' | 'metal', { strength: number; tightness: number }>
   water: { mix: number; fade: number; ripple: number }
-  shafts: number                     // replaced by windowLight; kept until the beams ship
   windowLight: { strength: number; length: number; softness: number;
                  scatter: number; pool: number; spill: number }   // Warm Cabin: 0.76, 46 blocks, 1.15, 0.68, 0.42, 0.18
   exterior: Array<{ hour: number; sky: RGB; sun?: RGB; strength: number }>   // the outside: sky, direct sun, by hour
@@ -1259,7 +1272,7 @@ interface ShaderPack {
   pageWindow: { enabled: boolean; strength: number; leaves: boolean; leafShade: number }   // Warm Cabin: off
   bloom: number
   haze: Record<'far' | 'mid' | 'near', number>
-  sky: Array<{ hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }>
+  sky: Array<{ hour: number; sun: [number, number, number]; sunlight: RGB; sky: RGB; daylight: number }>   // indoor ambient; Warm Cabin derives sun, sunlight and daylight from `exterior`
   skyFloor: RGB                      // per-channel lower bound of the sky colour (Warm Cabin: #687A9E)
   grade: { shoulder: number }
 }
@@ -1282,10 +1295,18 @@ interface ShaderPack {
   rises, so a lamp left on at noon hardly shows on the page; its own glow
   (pass 7) stays. Whether a lamp is switched on is hers (below).
 - **Time in bindings.** Bindings can read the local hour and the daylight
-  level, `$sky.hour` (0–24) and `$sky.daylight` (0–1), so art can follow
-  the day with her scripts off: a lamp drawn with an off and an on step,
-  `:art-value="$sky.daylight < 0.3 ? 1 : 0"`, switches itself on at dusk.
-  They change at most once a minute, like any other bound value.
+  level, `$sky.hour` (0–24, minute precision) and `$sky.daylight` (0–1),
+  so art can follow the day with her scripts off: a lamp drawn with an off
+  and an on step, `:art-value="$sky.daylight < 0.3 ? 1 : 0"`, switches
+  itself on at dusk.
+  - One local-minute clock drives both the light and the bindings, and
+    `daylight` is the pack's own curve for that minute (the sun's strength
+    in `exterior`; 0 once the sun is down), so a lamp and the light on the
+    page always agree. The clock runs only while something reads it.
+  - Only open pages whose bindings read `$sky` receive it, at most once a
+    minute and only when the minute changes; the logic layer re-evaluates
+    only the expressions that read it. A page without `$sky` does no
+    extra work. It is read-only and is not a script API.
 - Users may turn it off to save battery or on low-end phones; the platform
   turns it off under low-power mode and below a measured device tier. Then
   the fallback draws the page, painted light marks included.
@@ -1353,11 +1374,27 @@ arrange mode.
   container: it takes that node's on-screen movement as its own, and the
   followed node is the pivot. Her figure's speech line can follow her sign;
   two sibling pieces can travel as one. Whether to link is hers.
-- In arrange mode, dragging a node drags its followers with it; the drop
-  moves each of them by the same offset (one structural patch).
+- **In arrange mode**, dragging a pivot lifts the followers whose place is
+  a cell on a canvas: they move with it in the preview, and the drop moves
+  each by the pivot's offset, all in one structural patch, so one undo
+  restores them all. A follower whose place comes from a flow container
+  (`stack`, `list`, `row`, `scroll`) cannot keep an offset: it stays in
+  place in the preview and on the drop, and never blocks the drop. It
+  still shares the pivot's press, transitions and effects. A node carried
+  inside a moved container needs no move of its own. Links chain.
+- When the pivot is dropped into a flow container, its offset is the
+  difference between its old box and its box in the new layout, minus any
+  movement that reflow already gives each follower. That layout uses the
+  labels' measured sizes; if the destination wraps a label at a width not
+  measured yet, a follower's final offset can differ from the pivot's
+  until the page is measured again.
 - A follower keeps its own layout; only movement is shared. A cycle of
   `follow` is a checker error, and the renderer ignores the link that
-  closes it.
+  closes it and reports a problem.
+- Pages with an explicit `follow`, like pages with glass or mist, are
+  drawn on one shared canvas, so a link or a beam can cross the edge of
+  an inner `scroll`; their inner scroll regions do not use the native
+  scroll path.
 
 **Rules for both.**
 - Effects and transitions draw below the platform bands (§5.8).

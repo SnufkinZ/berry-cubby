@@ -2,6 +2,11 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.7
+
+- Turns carry `sky` for block rooms whose open pages bind `$sky`; a `sky`
+  turn delivers a new minute.
+
 ## 0.1.6
 
 - Block rooms: packages carry `blocks` (part of the hash) and art hashes

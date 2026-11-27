@@ -2,6 +2,23 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.2
+
+- §5.10 moving together as built: canvas followers move with the pivot in
+  one patch, flow followers keep their place and never block the drop,
+  the offset when the pivot lands in a flow container, and the limit when
+  a label wraps at an unmeasured width. Pages with `follow`, glass or mist
+  use the shared canvas.
+- §4.9 `follow` on render nodes; §4.11 the `follow` attribute, `$sky` in
+  bindings and the compiler check.
+- §5.9 time in bindings: one minute clock for light and bindings,
+  `daylight` from the pack's exterior curve, only pages that read `$sky`
+  receive it.
+- §5.9 as built for window light: `shafts` removed from `ShaderPack`; the
+  sun's direction, colour and daylight come from the sun's path and
+  `exterior`, with no direct light after sunset.
+- Implementation status updated.
+
 ## 0.5.1
 
 - §5.9 window light, from the window-light spike: the sun's path (right is

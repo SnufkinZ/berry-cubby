@@ -2,6 +2,11 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.13.2
+
+- Arrange mode: canvas followers move with their pivot in one patch;
+  followers placed by flow containers keep their place.
+
 ## 0.13.1
 
 - Arrange mode, as built for block rooms: only stored nodes lift (a

@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.13.1
+> **Version:** 0.13.2
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
@@ -850,7 +850,7 @@ In arrange mode, a long press on uncovered text still reveals it. A long press o
 | Undo, redo | Undo the most recent change (hers or the user's); redo it until the next change |
 | Restore, save layout | Return to any earlier version or a saved layout; the restore itself can be undone |
 
-- **What lifts.** Only nodes stored in the room document move. A long press on an item a list generates from data (`v-for`), or on anything inside one, lifts its nearest stored ancestor, usually the whole list: the order of the items is data, and belongs to the room's own logic. A text frame with its own skin (a note, a sign) lifts from anywhere on it; a bare text frame still reveals its text. Nodes that follow another (block world §5.10) move with it.
+- **What lifts.** Only nodes stored in the room document move. A long press on an item a list generates from data (`v-for`), or on anything inside one, lifts its nearest stored ancestor, usually the whole list: the order of the items is data, and belongs to the room's own logic. A text frame with its own skin (a note, a sign) lifts from anywhere on it; a bare text frame still reveals its text. Nodes that follow another (block world §5.10) move with it when their place is a cell on a canvas; a follower placed by a flow container keeps its place and never stops the drop. The pivot and its followers move in one patch, and one undo restores them all.
 - **Where it drops.** On a canvas the node takes a new cell, keeping its anchor. In a flow container it goes before or after the sibling under the finger, or first or last when dropped on the container itself. One drop is one structural patch, committed as the user's change; dropping it back in place makes no version.
 - **Where it is offered.** From the page's profile menu (navigation §5.5); not inside a native sheet for now. Leaving the page ends arrange mode.
 - **No separate move gesture for screen-reader users.** Someone who cannot drag asks her to rearrange the page; she does it with her own patch.

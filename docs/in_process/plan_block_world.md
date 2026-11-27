@@ -1009,3 +1009,37 @@ are designed but not built.
 4. Milestone 3: the desk Today, after the author's Figma reference.
 5. Still open: noon contrast for eight pairs; inner scroll on pages with
    shared light; a row cutting a wrapped text frame short.
+
+### Window light, moving together and the sky in bindings
+
+**Date:** 2026-11-27
+**Change:** The author chose the window-light look from the spike's second
+round: beams and pools, a bright window, and a glow toward the viewer on
+top of bloom; sunlight from behind the reader and its leaf shadows stay
+off (the leaves kept an idle page redrawing). A GPT agent built it on
+`feat/window-light` (`837ca46`); Claude's review found no blocking issue.
+At the brightest light every label on the desk and the practice board
+reads at 7.0:1 or better; "Next round" measures 2.7:1 on its darkest
+stroke at 18:00 with or without the halo, its button's own colours. On
+the standard emulator every scene and sampling mode stays within 10% of
+the previous build, and an idle desk presents no frames. After sunset the
+direct sun is now 0; the faint blue moonlight of the old keyframes is
+gone. A second agent built `follow`, moving together and `$sky` bindings
+on `feat/follow-sky` (`a49b414`). Its stop question, followers placed by
+flow containers, was settled with the author: they stay in place and
+never block the drop; canvas followers move in the same patch.
+**Result:** Design 0.5.2, building system 0.13.2, renderer 0.3.8,
+isolated engine 0.1.7. `feat/block-world` is at `a49b414`.
+**Next:**
+1. Starter Today and her room in blocks (`feat/starter-rooms`, a minimal
+   version that proves the platform; the art is not final).
+2. Shell chrome for block rooms: the page drawn to the top with the title
+   and profile floating above it, and the pixel and smooth navigation
+   bars (§5.8), designed before code.
+3. Build the page checker as §7.1 places it.
+4. Lamps by day (§5.9.4, a lamp's cast light fading as daylight rises) is
+   designed but not built.
+5. Still open: noon contrast for eight pairs; inner scroll on pages with
+   shared light, glass, mist or `follow`; a row cutting a wrapped text
+   frame short; a follower's offset when the pivot lands where a label
+   wraps at an unmeasured width.
