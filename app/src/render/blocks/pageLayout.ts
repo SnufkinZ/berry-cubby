@@ -67,13 +67,17 @@ export function layoutPage(
   rtl: boolean,
   skin: (n: RenderNode) => Art | undefined,
   measure: Measure,
+  chromeTop = 0,
 ) {
   function layout(id: string, width: number, fill: boolean, minH = 0, scrollParent?: string): PageBox[] {
     const n = nodes.get(id)!;
     const art = skin(n);
     const nine = art?.base.find((s) => s.stretch?.kind === 'nine')?.stretch;
     const pad = whole(n.props.padding);
-    const border = nine?.kind === 'nine' ? nine : { left: pad, right: pad, top: pad, bottom: pad };
+    const baseBorder = nine?.kind === 'nine' ? nine : { left: pad, right: pad, top: pad, bottom: pad };
+    const border = id === root && n.type === 'page' && n.props.clear === 'chrome'
+      ? { ...baseBorder, top: pad + chromeTop }
+      : baseBorder;
     const inner = Math.max(1, width - border.left - border.right);
     const gap = whole(n.props.gap);
     const text = measure(n, inner);
@@ -100,7 +104,7 @@ export function layoutPage(
             : cell.anchor === 'center'
               ? Math.floor((inner - child.w) / 2) + cell.x
               : cell.x;
-        y = cell.y;
+        y = cell.y + (cell.from === 'chrome' ? chromeTop : 0);
       } else if (row) {
         if (cursor > 0 && cursor + gap + child.w > inner) {
           line += lineHeight + gap;

@@ -4,6 +4,7 @@ import type { GuestData } from './data';
 import { computed as vueComputed, effectScope, ReactiveEffect, isRef, reactive, ref, shallowRef, unref, type ComputedRef, type EffectScope, type Ref } from '@vue/reactivity';
 
 import type {
+  ChromeInsets,
   Json,
   LogicMessage,
   NavigateRequest,
@@ -18,8 +19,8 @@ import type { CompiledPage } from '../../template/compile.ts';
 import { EVENT_VALUE } from '../../template/ast.ts';
 import { evaluate, EvalError, HELPER_IMPLS, readProperty } from '../../logic/evaluate.ts';
 import type { SkyReading } from '../../blocks/skyClock.ts';
-import { pageUsesSky } from '../../template/skyBindings.ts';
-import { skyPage } from './skyPage.ts';
+import { CHROME, SKY, pageUsesChrome, pageUsesSky } from '../../template/skyBindings.ts';
+import { pageBindings } from './skyPage.ts';
 import { expandTree, type Expansion, type NodeHandlers, type RoomExpansion } from '../../logic/expand.ts';
 
 /** The navigation part of the `room` API (design_navigation §4.3). Every call is a request. */
@@ -53,6 +54,8 @@ export interface CompiledRoom {
 const WATCH_DEPTH_LIMIT = limits.watcherRounds;
 
 type Runner<T> = () => T;
+const EMPTY_CHROME: Readonly<ChromeInsets> = Object.freeze({ top: 0, bottom: 0 });
+type OpenPage = { instance: PageInstance; chrome: Ref<Readonly<ChromeInsets>> };
 type GuestMessage = RenderMessage | { type: 'data' | 'sky' };
 
 /** A tracked function that marks itself dirty instead of re-running. */
@@ -115,7 +118,7 @@ export class GuestRoom {
   private scope: EffectScope = effectScope(true);
   private renderRunner: Runner<RoomExpansion> | null = null;
   /** The open page instances, as last sent by the render side; read by the render effect. */
-  private openPages = shallowRef<PageInstance[]>([]);
+  private openPages = shallowRef<OpenPage[]>([]);
   /** Whether the first snapshot was sent (after the first `pages`). */
   private described = false;
   /** The instance whose handler is running, for navigation requests. */
@@ -128,7 +131,8 @@ export class GuestRoom {
   private last: RoomExpansion | null = null;
   private readonly sky = shallowRef<SkyReading>({ hour: 0, daylight: 0 });
   private readonly skyTrees: Set<CompiledPage['tree']>;
-  private readonly pageViews = new WeakMap<PageInstance, ComputedRef<Expansion>>();
+  private readonly chromeTrees: Set<CompiledPage['tree']>;
+  private readonly pageViews = new WeakMap<OpenPage, ComputedRef<Expansion>>();
   /** The latest input sequence handled per field; snapshots carry it. */
   private handledInputs: Record<NodeId, number> = {};
 
@@ -136,6 +140,7 @@ export class GuestRoom {
   private targets = new WeakMap<object, object>();
   constructor(private room: CompiledRoom, private saved: Record<string, unknown>, acks: Record<string, number>, private data: GuestData) {
     this.skyTrees = new Set(room.blocks ? room.pages.filter(p => pageUsesSky(p.tree)).map(p => p.tree) : []);
+    this.chromeTrees = new Set(room.blocks ? room.pages.filter(p => pageUsesChrome(p.tree)).map(p => p.tree) : []);
     this.restored = copyState(saved, this.targets) as Record<string, unknown>;
     this.handledInputs = { ...acks };
   }
@@ -250,10 +255,11 @@ export class GuestRoom {
     const nodes = new Map<NodeId, RenderNode>();
     const handlers = new Map<NodeId, NodeHandlers>();
     const roots: Record<string, NodeId> = {};
-    for (const inst of this.openPages.value) {
+    for (const open of this.openPages.value) {
+      const inst = open.instance;
       const page = room.pages.find((p) => p.name === inst.page);
       if (!page) continue; // reported when the list arrived
-      const x = this.expandPage(page, inst);
+      const x = this.expandPage(page, open);
       for (const [id, n] of x.nodes) nodes.set(id, n);
       for (const [id, h] of x.handlers) handlers.set(id, h);
       roots[inst.instance] = x.root;
@@ -261,23 +267,29 @@ export class GuestRoom {
     return { roots, nodes, handlers };
   }
 
-  private expandPage(page: CompiledPage, inst: PageInstance) {
+  private expandPage(page: CompiledPage, open: OpenPage) {
+    const inst = open.instance;
     const options = {
       arts: this.room.blocks ? this.room.arts ?? {} : undefined,
       instance: inst.instance,
       locals: { params: Object.freeze({ ...inst.params }) },
     };
-    if (!this.skyTrees.size) return expandTree(page.tree, this.bindings, HELPER_IMPLS, options);
-    let view = this.pageViews.get(inst);
+    if (!this.skyTrees.size && !this.chromeTrees.size)
+      return expandTree(page.tree, this.bindings, HELPER_IMPLS, options);
+    let view = this.pageViews.get(open);
     if (!view) {
-      const cached = this.skyTrees.has(page.tree) ? skyPage(this.sky) : undefined;
+      const sky = this.sky;
+      const cached = this.skyTrees.has(page.tree) || this.chromeTrees.has(page.tree) ? pageBindings({
+        get [SKY]() { return sky.value; },
+        get [CHROME]() { return open.chrome.value; },
+      }) : undefined;
       view = vueComputed(() => {
         cached?.start();
         const pageView = expandTree(page.tree, this.bindings, HELPER_IMPLS, { ...options, evaluateBinding: cached?.evaluate });
         cached?.finish();
         return pageView;
       });
-      this.pageViews.set(inst, view);
+      this.pageViews.set(open, view);
     }
     return view.value;
   }
@@ -285,7 +297,9 @@ export class GuestRoom {
   private setPages(open: PageInstance[]) {
     const room = this.room!;
     const seen = new Set<string>();
-    const valid: PageInstance[] = [];
+    const previous = this.openPages.value;
+    const byId = new Map(previous.map(entry => [entry.instance.instance, entry]));
+    const valid: OpenPage[] = [];
     for (const p of open) {
       if (seen.has(p.instance)) {
         this.problem({ code: 'bad_pages', detail: `instance "${p.instance}" is listed twice` });
@@ -296,9 +310,20 @@ export class GuestRoom {
         this.problem({ code: 'unknown_page', detail: `no page "${p.page}" in room "${room.id}"` });
         continue;
       }
-      valid.push(p);
+      const old = byId.get(p.instance);
+      const chrome = p.chrome ?? EMPTY_CHROME;
+      if (old && old.instance.page === p.page && Object.keys(old.instance.params).length === Object.keys(p.params).length &&
+        Object.entries(p.params).every(([name, value]) => Object.hasOwn(old.instance.params, name) && old.instance.params[name] === value)) {
+        const current = old.chrome.value;
+        if (current.top !== chrome.top || current.bottom !== chrome.bottom)
+          old.chrome.value = Object.freeze({ ...chrome });
+        valid.push(old);
+      } else {
+        valid.push({ instance: p, chrome: shallowRef(Object.freeze({ ...chrome })) });
+      }
     }
-    this.openPages.value = valid;
+    if (valid.length !== previous.length || valid.some((page, i) => previous[i] !== page))
+      this.openPages.value = valid;
   }
 
   private render(): RoomExpansion | null {

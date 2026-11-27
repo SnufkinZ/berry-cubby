@@ -74,3 +74,13 @@ describe('Warm Cabin pack v1', () => {
     expect(passes(WARM_CABIN, 'ink', 'planks:walnut')).toBe(false);
   });
 });
+
+it('checks the active icon against both the tile and the smooth raised circle', () => {
+  const pack = { ...WARM_CABIN, chrome: { ...WARM_CABIN.chrome!, inkActive: 'paper' } };
+  const details = checkPack(pack).map(problem => problem.detail);
+  expect(details).toContain('chrome icon on tab');
+  expect(details).toContain('chrome active icon on raised circle');
+  expect(checkPack({ ...WARM_CABIN, chrome: { navBar: 'pixel' } })).toContainEqual({
+    kind: 'bad-chrome', detail: 'missing colours, skins or icons',
+  });
+});

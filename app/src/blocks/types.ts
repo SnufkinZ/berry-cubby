@@ -221,6 +221,20 @@ export interface ReflectTable {
 
 export type FontRef = string;
 
+export const CHROME_ICONS = ['today', 'her', 'chat', 'back', 'avatar'] as const;
+export type ChromeIcon = typeof CHROME_ICONS[number];
+
+export interface PackChrome {
+  navBar: 'pixel' | 'smooth';
+  ink?: string;
+  inkMuted?: string;
+  inkActive?: string;
+  outline?: string;
+  bar?: Art;
+  tab?: Art;
+  ring?: Art;
+}
+
 export type ControlKind = 'button' | 'checkbox' | 'switch' | 'input' | 'portal';
 export interface StylePack {
   skins: Record<ControlKind, Art>;
@@ -241,7 +255,8 @@ export interface StylePack {
   /** The backing plate behind revealed text when outline and glow fall short. */
   reveal: { plate: RGB };
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> };
-  chrome: { navBar: 'pixel' | 'smooth' };
+  chrome?: PackChrome;
+  icons?: Partial<Record<ChromeIcon, Art>>;
   /** The effect type each tree change plays (§5.10). */
   transitions: { add: string; remove: string; move: string; redraw: string };
 }

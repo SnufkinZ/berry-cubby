@@ -5,15 +5,14 @@
  * contact shade, at both text sizes.
  */
 import { BLOCK_TYPES, resolveRef } from './catalog.ts';
-import { MIN_CONTRAST, contrast } from './colour.ts';
+import { MIN_CONTRAST, contrast, format, parse, tone } from './colour.ts';
 import { patternOffsets, QUIET, quietShare, seedOf } from './pattern.ts';
-import type { BlockRef, BlockType, PackColour, RGB, State, StylePack } from './types.ts';
+import { chrome as tokens, resolveTheme, themes } from '../design/tokens.ts';
+import { resolveArt } from './stageA.ts';
+import { packChrome } from './packChrome.ts';
+import { CHROME_ICONS } from './types.ts';
+import type { BlockRef, BlockType, RGB, State, StylePack } from './types.ts';
 
-
-export function tone(c: PackColour, offset: number): RGB {
-  const i = Math.max(0, Math.min(c.ramp.length - 1, 2 + offset));
-  return c.ramp[i];
-}
 
 /** The colours text can sit on inside a cluster of this block. */
 export function textBackgrounds(pack: StylePack, ref: BlockRef): RGB[] {
@@ -48,12 +47,54 @@ function refsOfKey(key: string): BlockRef[] {
 }
 
 export interface GateProblem {
-  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast' | 'noisy' | 'bad-skin' | 'bad-page';
+  kind: 'missing-material' | 'missing-colour' | 'bad-ramp' | 'unknown-key' | 'unknown-text' | 'contrast' | 'noisy' | 'bad-skin' | 'bad-page' | 'bad-chrome';
   detail: string;
 }
 
 export function checkPack(pack: StylePack, types: readonly BlockType[] = BLOCK_TYPES): GateProblem[] {
   const out: GateProblem[] = [];
+  const chrome = packChrome(pack);
+  if (!chrome) out.push({ kind: 'bad-chrome', detail: 'missing colours, skins or icons' });
+  else {
+    const check = (fg: RGB, backgrounds: RGB[], detail: string) => {
+      if (!backgrounds.length || backgrounds.some(bg => contrast(fg, bg) < MIN_CONTRAST.large))
+        out.push({ kind: 'contrast', detail });
+    };
+    check(chrome.ink, [chrome.outline], 'chrome ink on outline');
+    for (const [name, fg] of [['bar', chrome.inkMuted], ['tab', chrome.inkActive]] as const) {
+      const art = chrome[name];
+      if (art.grain !== 'block' || art.base.some(s => s.stretch?.kind !== 'nine'))
+        out.push({ kind: 'bad-chrome', detail: name + ' skin' });
+      const sizes = name === 'bar' ? [{ w: 96, h: 21 }, { w: 160, h: 24 }] : [{ w: 16, h: 16 }, { w: 18, h: 18 }];
+      const colours = new Set<RGB>();
+      for (const size of sizes) {
+        const raster = resolveArt(art, pack, {}, size);
+        if (raster.unknown.length || (name === 'bar' && raster.cells.some(cell => !cell || cell.opacity !== 'solid'))) {
+          out.push({ kind: 'bad-chrome', detail: name + ' colour or opacity' });
+          continue;
+        }
+        for (const cell of raster.cells) if (cell) colours.add(cell.colour);
+      }
+      check(fg, [...colours], 'chrome icon on ' + name);
+    }
+    for (const name of CHROME_ICONS) {
+      const art = chrome.icons[name]!;
+      if (art.grain !== 'half' || art.base.some(s => s.w !== 16 || s.h !== 16 ||
+          Object.values(s.legend).some(ref => resolveRef(ref)?.type.id !== 'paint')))
+        out.push({ kind: 'bad-chrome', detail: name + ' icon' });
+    }
+    if (chrome.ring.grain !== 'half') out.push({ kind: 'bad-chrome', detail: 'ring skin' });
+    for (const theme of Object.values(themes)) {
+      const colours = resolveTheme(theme).semantic;
+      check(chrome.inkActive, [colours['surface-raised']], 'chrome active icon on raised circle');
+      for (const tint of [tokens.dock, tokens.dockSolid]) {
+        const fill = parse(colours[tint.color]);
+        const backgrounds = [0, 255].map(bg => format(fill.map(channel =>
+          channel * tint.opacity + bg * (1 - tint.opacity)) as [number, number, number]));
+        check(chrome.inkMuted, backgrounds, 'chrome muted icon on smooth dock');
+      }
+    }
+  }
   const pageText = pack.page?.text;
   if (!pageText || !pack.page.backdrop || !allowedText(pack, pack.page.backdrop).includes(pageText))
     out.push({ kind: 'bad-page', detail: 'page backdrop and text' });

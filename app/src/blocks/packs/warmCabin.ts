@@ -6,6 +6,7 @@
  * cloth and wool end at their own colour. Connected materials meet at a
  * soft seam.
  */
+import { cabinChrome, cabinIcons } from './warmCabinChrome.ts';
 import { cabinSkins } from './warmCabinSkins.ts';
 import { BLOCK_TYPES } from '../catalog.ts';
 import type { EdgeRule, JoinRule, MaterialStyle, PatternRule, StylePack } from '../types.ts';
@@ -109,6 +110,7 @@ export const WARM_CABIN: StylePack = {
   textOn: TEXT_ON,
   reveal: { plate: '#FFF4E3' },
   fonts: { short: 'Fredoka', long: 'Nunito' },
-  chrome: { navBar: 'pixel' },
+  chrome: cabinChrome,
+  icons: cabinIcons,
   transitions: { add: 'pop', remove: 'puff', move: 'dust', redraw: 'sparkle' },
 };

@@ -210,33 +210,35 @@ grlyblrylrrg
 gyblrylrrlbg
 .gggggggggg.
   </sheet></step></art>
-  <page name="main" padding="3" gap="2">
+  <page name="main" gap="2">
     <canvas>
       <stack art="sky" depth="far" x="4" y="1" w="36" h="26" />
       <stack art="window" x="2" y="0" w="40" h="30" />
-      <stack art="plant" x="44" y="18" w="12" h="16" />
-      <stack art="lamp" x="58" y="14" w="14" h="20" />
-      <stack id="progress" art="jar" :art-value="progress" x="74" y="18" w="12" h="16" />
-      <stack art="mug" x="88" y="26" w="9" h="8" />
-      <stack art="desk" x="0" y="34" w="94" h="4" />
+      <stack art="plant" x="44" y="18" w="12" h="16" y-from="chrome" />
+      <stack art="lamp" x="58" y="14" w="14" h="20" y-from="chrome" />
+      <stack id="progress" art="jar" :art-value="progress" x="74" y="18" w="12" h="16" y-from="chrome" />
+      <stack art="mug" x="88" y="26" w="9" h="8" y-from="chrome" />
+      <stack art="desk" x="0" y="34" w="94" h="4" y-from="chrome" />
     </canvas>
-    <stack skin="notebook" gap="1">
-      <text-frame size="title" font="short">{{ t('rooms.today.focus_title') }}</text-frame>
-      <text-frame colour="cocoa">{{ t('rooms.today.focus_body', { count: left }) }}</text-frame>
-      <list gap="1">
-        <checkbox v-for="task in tasks" :key="task.id" :label="task.title" :checked="task.done" @change="setDone(task.id, $event)" />
-      </list>
-      <button v-if="more" @click="nextPage">{{ t('rooms.today.more') }}</button>
-      <button v-if="cursor" @click="firstPage">{{ t('rooms.today.first') }}</button>
+    <stack id="task-flow" padding="3" gap="2">
+      <stack skin="notebook" gap="1">
+        <text-frame size="title" font="short">{{ t('rooms.today.focus_title') }}</text-frame>
+        <text-frame colour="cocoa">{{ t('rooms.today.focus_body', { count: left }) }}</text-frame>
+        <list gap="1">
+          <checkbox v-for="task in tasks" :key="task.id" :label="task.title" :checked="task.done" @change="setDone(task.id, $event)" />
+        </list>
+        <button v-if="more" @click="nextPage">{{ t('rooms.today.more') }}</button>
+        <button v-if="cursor" @click="firstPage">{{ t('rooms.today.first') }}</button>
+      </stack>
+      <button id="add" @click="startAdd">{{ t('rooms.today.add') }}</button>
+      <canvas>
+        <me x="0" y="0" w="21" h="21" anchor="end" />
+        <text-frame x="0" y="4" w="64" h="10">{{ t('rooms.today.hint') }}</text-frame>
+      </canvas>
     </stack>
-    <button id="add" @click="startAdd">{{ t('rooms.today.add') }}</button>
-    <canvas>
-      <me x="0" y="0" w="21" h="21" anchor="end" />
-      <text-frame x="0" y="4" w="64" h="10">{{ t('rooms.today.hint') }}</text-frame>
-    </canvas>
   </page>
 
-  <page name="add" padding="3" gap="2" :title="t('rooms.today.add_title')">
+  <page name="add" clear="chrome" padding="3" gap="2" :title="t('rooms.today.add_title')">
     <input id="draft" :label="t('rooms.today.add_label')" :placeholder="t('rooms.today.add_placeholder')" v-model="draft" @submit="save" />
     <button id="save" :disabled="!canSave" @click="save">{{ t('rooms.today.save') }}</button>
   </page>

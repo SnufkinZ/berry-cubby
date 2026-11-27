@@ -11,6 +11,11 @@ export function formatProp(value: PropValue | undefined, format: SegmentFormatte
   return typeof value === 'string' || Array.isArray(value) ? format(value) : '';
 }
 
+export function packFont(pack: StylePack, script: string, font: 'short' | 'long') {
+  const name = (pack.fonts.byScript?.[script] ?? pack.fonts)[font];
+  return name === 'Nunito' ? 'Nunito_700Bold' : name === 'Fredoka' ? 'Fredoka_600SemiBold' : name;
+}
+
 export function pageLabel(
   n: RenderNode,
   pack: StylePack,
@@ -35,8 +40,7 @@ export function pageLabel(
         : formatProp(p.label, format);
   if (!text && n.type !== 'input') return;
   const font = p.font === 'long' || (!p.font && n.type === 'text-frame') ? 'long' : 'short';
-  const name = (pack.fonts.byScript?.[script] ?? pack.fonts)[font];
-  const family = name === 'Nunito' ? 'Nunito_700Bold' : name === 'Fredoka' ? 'Fredoka_600SemiBold' : name;
+  const family = packFont(pack, script, font);
   const role = p.size === 'caption' || p.size === 'title' || p.size === 'display' ? p.size : 'body';
   const align = p.align ?? (n.type === 'button' || n.type === 'portal' ? 'center' : 'start');
   return {

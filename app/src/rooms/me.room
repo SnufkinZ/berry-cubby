@@ -226,22 +226,24 @@ cpppc
 cpppc
 ccccc
   </sheet></art>
-  <stack padding="3" gap="2">
+  <stack gap="2">
     <canvas>
       <stack art="sky" depth="far" x="4" y="4" w="22" h="16" />
       <stack art="window" x="2" y="2" w="26" h="22" />
       <stack art="shelf" x="34" y="6" w="30" h="12" />
-      <stack art="lamp" x="76" y="30" w="14" h="20" />
-      <stack art="plant" :art-value="watered" x="6" y="26" w="18" h="24" />
-      <stack art="rug" x="22" y="46" w="56" h="6" />
-      <stack art="floor" x="0" y="50" w="94" h="6" />
-      <me x="38" y="26" w="21" h="21" />
+      <stack art="lamp" x="76" y="30" w="14" h="20" y-from="chrome" />
+      <stack art="plant" :art-value="watered" x="6" y="26" w="18" h="24" y-from="chrome" />
+      <stack art="rug" x="22" y="46" w="56" h="6" y-from="chrome" />
+      <stack art="floor" x="0" y="50" w="94" h="6" y-from="chrome" />
+      <me x="38" y="26" w="21" h="21" y-from="chrome" />
     </canvas>
-    <stack skin="bubble" padding="1">
-      <text-frame>{{ t('rooms.me.bubble') }}</text-frame>
+    <stack id="plant-flow" padding="3" gap="2">
+      <stack skin="bubble" padding="1">
+        <text-frame>{{ t('rooms.me.bubble') }}</text-frame>
+      </stack>
+      <text-frame colour="cocoa">{{ t('rooms.me.plant', { count: watered }) }}</text-frame>
+      <button id="water" @click="water">{{ t('rooms.me.water') }}</button>
     </stack>
-    <text-frame colour="cocoa">{{ t('rooms.me.plant', { count: watered }) }}</text-frame>
-    <button id="water" @click="water">{{ t('rooms.me.water') }}</button>
   </stack>
 </template>
 

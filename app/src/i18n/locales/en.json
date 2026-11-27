@@ -207,6 +207,10 @@
     "settings": "Settings",
     "settings_title": "Settings",
     "settings_language": "Language",
+    "navigation_bar": "Navigation bar",
+    "navigation_pack": "Pack",
+    "navigation_pixel": "Pixel",
+    "navigation_smooth": "Smooth",
     "settings_dev": "Component gallery (development)",
     "room_failed": "This room couldn't open."
   }

@@ -196,7 +196,7 @@ function blockSpec(base: ComponentSpec, props: Record<string, PropSpec>): Compon
 const flowProps = { gap: measure, padding: measure, align: { type: align } };
 const blockLeaf: ComponentSpec = { container: false, hasText: false, control: false, props: {}, events: [] };
 export const BLOCK_VOCABULARY: Record<string, ComponentSpec> = {
-  page: blockSpec(VOCABULARY.page, { ...flowProps, title: plain }),
+  page: blockSpec(VOCABULARY.page, { ...flowProps, title: plain, clear: plain }),
   stack: blockSpec(VOCABULARY.stack, flowProps),
   row: blockSpec(VOCABULARY.row, flowProps),
   list: blockSpec(VOCABULARY.list, flowProps),

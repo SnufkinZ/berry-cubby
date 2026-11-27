@@ -4,8 +4,8 @@
  * WebAssembly in a worker thread).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
-import { BackHandler } from 'react-native';
+import { act, fireEvent, renderRouter, screen, testRouter, waitFor } from 'expo-router/testing-library';
+import { BackHandler, StyleSheet } from 'react-native';
 
 import * as i18n from '../../i18n/store';
 import type { SqlConnection } from '../../data/store';
@@ -261,4 +261,41 @@ describe('navigation shell (design_navigation §5)', () => {
     await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
     await see('Call home');
   });
+});
+
+it('covers a two-line title at 2× without moving the band during scroll', async () => {
+  await launch();
+  const title = screen.getByTestId('block-title');
+  expect(title.props.numberOfLines).toBe(2);
+  expect(title.props.maxFontSizeMultiplier).toBe(2);
+  const height = 2 * 2 * 30;
+  await act(() => title.props.onLayout({ nativeEvent: { layout: { height } } }));
+  const bandHeight = () => StyleSheet.flatten(screen.getByTestId('block-top-band').props.style).height;
+  expect(bandHeight()).toBeGreaterThanOrEqual(height + 8);
+  const before = bandHeight();
+  const scroll = screen.getByTestId('block-page-scroll');
+  await fireEvent.scroll(scroll, { nativeEvent: {
+    contentOffset: { x: 0, y: height + 12 }, contentSize: { width: 390, height: 1000 },
+    layoutMeasurement: { width: 390, height: 800 },
+  } });
+  expect(bandHeight()).toBe(before);
+  expect(StyleSheet.flatten(screen.getByTestId('block-title-motion').props.style).opacity).toBe(0);
+});
+
+it('uses the same tab targets and page layout after a session bar override', async () => {
+  await launch();
+  const frame = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
+  const targets = () => screen.getAllByRole('tab').map(node => StyleSheet.flatten(node.props.style));
+  const bar = frame('dock-pixel');
+  const band = frame('block-bottom-band');
+  const tabs = targets();
+  await testRouter.push('/settings');
+  await measure();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Smooth' }));
+  expect(screen.getByRole('radio', { name: 'Smooth' })).toBeChecked();
+  await testRouter.back('/room/today');
+  await see('Morning walk');
+  expect(frame('dock-smooth')).toMatchObject({ height: bar.height, width: bar.width, bottom: bar.bottom });
+  expect(frame('block-bottom-band')).toEqual(band);
+  expect(targets()).toEqual(tabs);
 });

@@ -20,7 +20,7 @@ export interface ArrangeGesture {
 }
 
 export function useArrange(page: ArrangePage | undefined, root: string,
-  nodes: ReadonlyMap<string, RenderNode> | undefined, boxes: PageBox[] | undefined, rtl: boolean, layout?: Project) {
+  nodes: ReadonlyMap<string, RenderNode> | undefined, boxes: PageBox[] | undefined, rtl: boolean, layout?: Project, chromeTop = 0) {
   const held = useRef<Lift | undefined>(undefined);
   const [preview, setPreview] = useState<{ page: ArrangePage; lift: Lift; point: Point }>();
   const cancel = useCallback(() => {
@@ -54,7 +54,7 @@ export function useArrange(page: ArrangePage | undefined, root: string,
         return;
       }
       if (!lift) return;
-      const ops = dropMoves(lift, point, boxes, rtl, layout && { nodes, layout });
+      const ops = dropMoves(lift, point, boxes, rtl, layout && { nodes, layout }, chromeTop);
       if (ops.length) page.move(lift.version, ops);
     },
     cancel,

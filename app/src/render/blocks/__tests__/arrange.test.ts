@@ -164,3 +164,53 @@ it('projects the settled position when the pivot reorders inside a flow containe
     ]);
   } finally { f.db.close(); }
 });
+
+it('lays out the two canvas origins on short and tall bands and round-trips a drop above the band', () => {
+  const f = fixture(`<page id="root" name="main"><canvas id="c">
+    <stack id="scenery" x="0" y="0" w="26" h="15" />
+    <stack id="piece" x="3" y="2" w="6" h="5" y-from="chrome" />
+    </canvas><stack id="after" padding="2"/></page>`);
+  try {
+    const layout = (top: number) => layoutPage(f.expanded.root, f.expanded.nodes, 30, 1, false,
+      () => undefined, () => ({ w: 0, h: 0 }), top);
+    for (const top of [18, 38]) {
+      const boxes = layout(top);
+      expect(boxes.find(b => b.id === 'p/scenery')?.y).toBe(0);
+      expect(boxes.find(b => b.id === 'p/piece')?.y).toBe(top + 2);
+      expect(boxes.find(b => b.id === 'p/after')?.y).toBe(top + 7);
+    }
+    const boxes = layout(18);
+    const lift = beginLift(f.tree, 'p/piece', { x: 4, y: 21 }, 1)!;
+    expect(dropMove(lift, { x: 5, y: 19 }, boxes, false, 18)?.at)
+      .toMatchObject({ cell: { from: 'chrome', y: 0 } });
+    const move = dropMove(lift, { x: 28, y: 10 }, boxes, false, 18)!;
+    expect(move.at).toMatchObject({ cell: { from: 'page', y: 9 } });
+    f.arrangement.move(1, move);
+    expect(f.arrangement.read()?.tree.children?.[0].children?.at(-1)?.cell).toMatchObject({ from: 'page', y: 9 });
+    f.undo();
+    expect(f.arrangement.read()?.tree.children?.[0].children?.at(-1)?.cell).toMatchObject({ from: 'chrome', y: 2 });
+    expect(f.history.restore({ room: 'board', request: f.history.requestId(), to: { version: 2 } }).ok).toBe(true);
+    expect(f.arrangement.read()?.tree.children?.[0].children?.at(-1)?.cell).toMatchObject({ from: 'page', y: 9 });
+  } finally { f.db.close(); }
+});
+
+it('adds the band to the top padding of a clear page', () => {
+  const f = fixture('<page name="main" clear="chrome" padding="3"><stack id="content" /></page>');
+  try {
+    const [page, content] = layoutPage(f.expanded.root, f.expanded.nodes, 30, 1, false,
+      () => undefined, () => ({ w: 0, h: 0 }), 18);
+    expect(page).toMatchObject({ y: 0, content: { x: 3, y: 21, w: 24 } });
+    expect(content).toMatchObject({ x: 3, y: 21 });
+  } finally { f.db.close(); }
+});
+
+it.each([
+  '<stack y-from="chrome"/>',
+  '<canvas><stack x="0" y="0" w="1" h="1" y-from="status"/></canvas>',
+  `<canvas><stack x="0" y="0" w="1" h="1" :y-from="'chrome'"/></canvas>`,
+  '<stack clear="chrome"/>',
+  '<page name="main" clear="page"/>',
+  `<page name="main" :clear="'chrome'"/>`,
+])('rejects invalid or bound chrome placement in %s', template => {
+  expect(() => compileRoom('<template blocks>' + template + '</template>', 'bad')).toThrow(/y-from|clear/);
+});

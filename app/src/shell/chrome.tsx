@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { blockPt, columnBlocks } from '../blocks/grid';
+import { useRoomBlocks } from '../render/session';
 import { Text } from '../design/components';
 import { Icon } from '../design/icons';
 import { useTransition } from '../design/motion';
@@ -14,13 +16,15 @@ import { useTheme } from '../design/theme';
 import { chrome, radius, shadow, space, withAlpha } from '../design/tokens';
 import { useDirection, useT } from '../i18n';
 import { columnWidth } from '../render/layout/RoomFrame';
+import { ChromeArt } from './ChromeArt';
+import { useBlockChromeLook } from './blockChromeLook';
+import { DOCK_GAP, DOCK_HEIGHT, dockCentre } from './chromeGeometry';
 import { DOCK, MAX_DOCK_SLOTS, ROOMS } from './config';
+import { roomUsesBlocks } from './roomHistory';
 import { ProfileMenu } from './ProfileMenu';
 import { useShell } from './ShellProvider';
 
-export const DOCK_HEIGHT = 64;
-/** Space between the dock and the bottom safe area. */
-export const DOCK_GAP = space.m;
+export { DOCK_HEIGHT, DOCK_GAP } from './chromeGeometry';
 export const HEADER_ROW = 56;
 const ITEM = 48;
 const ACTIVE = 52;
@@ -55,7 +59,7 @@ export function Dock() {
   const theme = useTheme();
   const s = theme.semantic;
   const safe = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, scale } = useWindowDimensions();
   const dir = useDirection();
   const blur = useBlurAllowed();
   const hidden = useTransition(shell.onBase ? 0 : 1, 'base', 'easeOut', true);
@@ -67,6 +71,11 @@ export function Dock() {
   }, [tip]);
 
   const top = shell.top?.entry;
+  const topRoom = top?.kind === 'room' ? top.room : undefined;
+  const blockDock = useRoomBlocks(topRoom ? shell.sessionFor(topRoom) : null, !!topRoom && roomUsesBlocks(topRoom)) &&
+    !(top?.kind === 'room' && top.sheet && Platform.OS !== 'web');
+  const { pack, art, variant } = useBlockChromeLook();
+  const pixel = blockDock && variant === 'pixel' ? art : undefined;
   const items = [
     ...DOCK.filter((d) => ROOMS[d.room])
       .slice(0, MAX_DOCK_SLOTS)
@@ -74,9 +83,22 @@ export function Dock() {
     { id: 'chat', icon: 'chat' as const, label: t('shell.chat'), active: top?.kind === 'chat' },
   ];
   const fill = blur ? chrome.dock : chrome.dockSolid;
-  const w = columnWidth(width) - space.m * 2;
+  const w = Math.max(0, columnWidth(width) - space.m * 2);
+  const block = blockPt(scale);
+  const grid = columnBlocks(w, scale);
+  const gridWidth = grid.blocks * block;
+  const gridHeight = Math.floor(DOCK_HEIGHT / block);
+  const tileBlocks = Math.floor(ITEM / block);
+  const gridLeft = (w - gridWidth) / 2;
+  const gridTop = (DOCK_HEIGHT - gridHeight * block) / 2;
+  const index = items.findIndex(item => item.active);
+  const centre = dockCentre(w, items.length, Math.max(0, index), dir === 'rtl');
+  const pixelLeft = gridLeft + Math.round((centre - gridLeft) / block - tileBlocks / 2) * block;
+  const slideTo = pixel ? pixelLeft : centre - ACTIVE / 2;
+  const tileX = useTransition(slideTo, 'base', 'spring', true);
   return (
     <Animated.View
+      testID={pixel ? 'dock-pixel' : 'dock-smooth'}
       pointerEvents={shell.onBase ? 'box-none' : 'none'}
       aria-hidden={!shell.onBase}
       style={{
@@ -89,53 +111,71 @@ export function Dock() {
         transform: [{ translateY: hidden.interpolate({ inputRange: [0, 1], outputRange: [0, DOCK_HEIGHT + DOCK_GAP + safe.bottom] }) }],
       }}
     >
-      <View
-        style={{
-          position: 'absolute',
-          inset: 0,
-          borderRadius: radius.full,
-          overflow: 'hidden',
-          boxShadow: shadow.m,
-        }}
-      >
-        {blur ? <BlurView intensity={40} tint="light" style={{ position: 'absolute', inset: 0 }} /> : null}
-        <View style={{ position: 'absolute', inset: 0, backgroundColor: withAlpha(s[fill.color], fill.opacity) }} />
-      </View>
+      {pixel && grid.blocks > 0 ? (
+        <View pointerEvents="none" style={{
+          position: 'absolute', left: gridLeft, top: gridTop, boxShadow: shadow.m,
+        }}>
+          <ChromeArt art={pixel.bar} pack={pack} unit={block} w={grid.blocks} h={gridHeight} />
+        </View>
+      ) : (
+        <View pointerEvents="none" style={{
+          position: 'absolute', inset: 0, borderRadius: radius.full, overflow: 'hidden',
+          borderWidth: blockDock ? 1 : 0, borderColor: s.line, boxShadow: shadow.m,
+        }}>
+          {blur ? <BlurView intensity={40} tint="light" style={{ position: 'absolute', inset: 0 }} /> : null}
+          <View style={{ position: 'absolute', inset: 0, backgroundColor: withAlpha(s[fill.color], fill.opacity) }} />
+        </View>
+      )}
+      {blockDock && index >= 0 && (
+        <Animated.View pointerEvents="none" style={{
+          position: 'absolute', left: 0, top: pixel ? gridTop + Math.round((gridHeight - tileBlocks) / 2) * block : (DOCK_HEIGHT - ACTIVE) / 2 - 12,
+          transform: [{ translateX: tileX }],
+          ...(pixel ? {} : { width: ACTIVE, height: ACTIVE, borderRadius: ACTIVE / 2, backgroundColor: s['surface-raised'], boxShadow: shadow.m }),
+        }}>
+          {pixel && <ChromeArt art={pixel.tab} pack={pack} unit={block} w={tileBlocks} h={tileBlocks} />}
+        </Animated.View>
+      )}
       <View
         role="tablist"
         aria-label={t('shell.dock')}
         style={{ flex: 1, flexDirection: 'row', direction: dir, alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: space.s }}
       >
-        {items.map((it) => (
-          <Pressable
-            key={it.id}
-            role="tab"
-            aria-label={it.label}
-            aria-selected={it.active}
-            onPress={() => shell.dockTap(it.id)}
-            onLongPress={() => setTip(it.label)}
-            style={{ width: ITEM, height: ITEM, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <View
-              style={
-                it.active
-                  ? {
-                      width: ACTIVE,
-                      height: ACTIVE,
-                      borderRadius: ACTIVE / 2,
-                      backgroundColor: s['surface-raised'],
-                      boxShadow: shadow.m,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      transform: [{ translateY: -12 }],
-                    }
-                  : undefined
-              }
+        {items.map((it) => {
+          const name = it.id === 'me' ? 'her' : it.id === 'today' || it.id === 'chat' ? it.id : undefined;
+          const glyph = blockDock && name ? art?.icons[name] : undefined;
+          return (
+            <Pressable
+              key={it.id}
+              role="tab"
+              aria-label={it.label}
+              aria-selected={it.active}
+              onPress={() => shell.dockTap(it.id)}
+              onLongPress={() => setTip(it.label)}
+              style={{ width: ITEM, height: ITEM, alignItems: 'center', justifyContent: 'center' }}
             >
-              <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />
-            </View>
-          </Pressable>
-        ))}
+              <View
+                style={
+                  it.active && !blockDock
+                    ? {
+                        width: ACTIVE,
+                        height: ACTIVE,
+                        borderRadius: ACTIVE / 2,
+                        backgroundColor: s['surface-raised'],
+                        boxShadow: shadow.m,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transform: [{ translateY: -12 }],
+                      }
+                    : blockDock && it.active && !pixel ? { transform: [{ translateY: -12 }] } : undefined
+                }
+              >
+                {glyph && art
+                  ? <ChromeArt art={glyph} pack={pack} unit={1.5} ink={it.active ? art.inkActive : art.inkMuted} />
+                  : <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />}
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
       {tip ? (
         <View

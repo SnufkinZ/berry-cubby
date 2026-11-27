@@ -5,7 +5,7 @@
  * open instances, keeps dock rooms open for the session, and closes other
  * rooms when their last page leaves the stack.
  */
-import type { LogicLayer, NavigateRequest, PageInstance, Problem } from '../protocol/index.ts';
+import type { ChromeInsets, LogicLayer, NavigateRequest, PageInstance, Problem } from '../protocol/index.ts';
 import { RoomSession } from '../render/session';
 import { pageOf, type Entry, type World } from './navigation';
 
@@ -52,7 +52,7 @@ export class RoomHost {
   getVersion = (): number => this.version;
 
   /** Brings sessions and their open page instances in line with the stack. */
-  sync(stack: HostedEntry[]) {
+  sync(stack: HostedEntry[], chromeFor?: (entry: Entry) => ChromeInsets | undefined) {
     const perRoom = new Map<string, PageInstance[]>();
     const live = new Set<string>();
     let changed = false;
@@ -68,7 +68,8 @@ export class RoomHost {
         changed = true;
       }
       const list = perRoom.get(entry.room) ?? [];
-      list.push({ instance: inst, page: pageOf(this.world, entry)!, params: entry.params });
+      const chrome = chromeFor?.(entry);
+      list.push({ instance: inst, page: pageOf(this.world, entry)!, params: entry.params, ...(chrome && { chrome }) });
       perRoom.set(entry.room, list);
     }
     for (const [room, list] of perRoom) {

@@ -15,17 +15,19 @@ export type PatchData = Omit<Extract<LogicMessage, { type: 'patch' }>, 'type'>;
 
 function invalidBlockFields(n: RenderNode, blocks?: true): boolean {
   if (!blocks) return n.art !== undefined || n.skin !== undefined || n.artValue !== undefined ||
-    n.depth !== undefined || n.follow !== undefined || n.cell?.anchor !== undefined;
+    n.depth !== undefined || n.follow !== undefined || n.cell?.anchor !== undefined || n.cell?.from !== undefined || n.props.clear !== undefined;
   for (const hash of [n.art, n.skin]) {
     if (hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) return true;
   }
   if (n.artValue !== undefined && !Number.isFinite(n.artValue)) return true;
   if (n.depth !== undefined && !['far', 'mid', 'near'].includes(n.depth)) return true;
   if (n.follow !== undefined && (typeof n.follow !== 'string' || !n.follow)) return true;
+  if (n.props.clear !== undefined && (n.type !== 'page' || n.props.clear !== 'chrome')) return true;
   const c = n.cell;
   if (!c) return false;
   return ![c.x, c.y, c.w, c.h].every(Number.isSafeInteger) || c.w < 1 || c.h < 1 ||
-    (c.anchor !== undefined && !['start', 'center', 'end'].includes(c.anchor));
+    (c.anchor !== undefined && !['start', 'center', 'end'].includes(c.anchor)) ||
+    (c.from !== undefined && c.from !== 'page' && c.from !== 'chrome');
 }
 
 function validate(nodes: Map<NodeId, RenderNode>, roots: Roots, blocks?: true): { ok: true } | ErrorResult {
@@ -42,6 +44,10 @@ function validate(nodes: Map<NodeId, RenderNode>, roots: Roots, blocks?: true): 
       if (rootIds.has(c)) return { ok: false, reason: `the root "${c}" cannot be a child` };
       parentOf.set(c, n.id);
     }
+  }
+  for (const n of nodes.values()) {
+    if (n.cell?.from !== undefined && nodes.get(parentOf.get(n.id) ?? '')?.type !== 'canvas')
+      return { ok: false, reason: 'invalid canvas origin on ' + n.id };
   }
   return { ok: true };
 }

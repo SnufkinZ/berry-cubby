@@ -10,6 +10,7 @@ export interface ButtonProps {
   tone?: 'primary' | 'soft' | 'ghost';
   size?: 'default' | 'small';
   disabled?: boolean;
+  checked?: boolean;
   onPress?: () => void;
   children: string;
 }
@@ -20,7 +21,7 @@ const TONES: Record<NonNullable<ButtonProps['tone']>, { bg: SemanticToken | null
   ghost: { bg: null, pressed: 'action-soft', ink: 'action-soft-ink' },
 };
 
-export function Button({ tone = 'soft', size = 'default', disabled = false, onPress, children }: ButtonProps) {
+export function Button({ tone = 'soft', size = 'default', disabled = false, checked, onPress, children }: ButtonProps) {
   const s = useTheme().semantic;
   const spec = TONES[tone];
   const minHeight = size === 'small' ? limits.minTouch : 48;
@@ -39,7 +40,8 @@ export function Button({ tone = 'soft', size = 'default', disabled = false, onPr
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       disabled={disabled}
-      role="button"
+      role={checked === undefined ? 'button' : 'radio'}
+      aria-checked={checked}
       aria-disabled={disabled}
       // Never wider than its container: long labels wrap instead of overflowing.
       style={{ minHeight, minWidth: limits.minTouch, maxWidth: '100%', flexShrink: 1, alignSelf: 'flex-start' }}

@@ -6,13 +6,16 @@
  */
 import { useRootNavigationState, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, Keyboard, Platform } from 'react-native';
+import { BackHandler, Keyboard, Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { blockPt } from '../blocks/grid';
 
 import { createEngine } from '../engine/host/layer';
 import { platform } from '../engine/platform';
 import { useT } from '../i18n';
 import type { NavigateRequest, Problem } from '../protocol/index.ts';
 import type { RoomSession } from '../render/session';
+import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
 import { DEFAULT_BODY, ROOMS, ROOM_PACKAGES, WORLD, type Text } from './config';
 import { createConversation } from './conversation';
@@ -22,10 +25,11 @@ import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
 import { deviceStore } from '../data/sqlite';
-import { onCatalogChange, prepareRoomCatalog, roomSource } from './roomHistory';
+import { onCatalogChange, prepareRoomCatalog, roomSource, roomUsesBlocks } from './roomHistory';
 const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore, roomSource);
 
 export type StackItem = HostedEntry;
+export type BarPreference = 'pack' | 'pixel' | 'smooth';
 
 export interface LoggedProblem {
   room: string;
@@ -35,6 +39,8 @@ export interface LoggedProblem {
 interface ShellValue {
   body: RoomBodies;
   headerHeight: number;
+  barPreference: BarPreference;
+  setBarPreference(preference: BarPreference): void;
   setHeaderHeight(height: number): void;
   stack: StackItem[];
   top: StackItem | undefined;
@@ -101,9 +107,17 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const stack = useMemo(() => readStack(navState), [navState]);
   const stackRef = useRef(stack);
   const topKey = stack[stack.length - 1]?.key;
+  const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
+  const { scale } = useWindowDimensions();
+  const getInitialChrome = useCallback((entry: Entry) => {
+    if (entry.kind !== 'room' || (entry.sheet && Platform.OS !== 'web')) return;
+    if (!roomUsesBlocks(entry.room)) return;
+    return coveredBlocks(safeTop, safeBottom, stack.length === 1 && isBase(WORLD, entry), 0, blockPt(scale));
+  }, [safeTop, safeBottom, scale, stack.length]);
 
   const [body] = useState(() => new RoomBodies((room) => ROOMS[room]?.body ?? DEFAULT_BODY));
   const [headerHeight, setHeaderHeight] = useState(0);
+  const [barPreference, setBarPreference] = useState<BarPreference>('pack');
   const herName = t('companion.placeholder_name');
   const [conversation] = useState(() => createConversation(() => t('shell.placeholder_reply')));
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
@@ -170,12 +184,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // ── rooms (§4.4, §5.3) ───────────────────────────────────────────────────
   const [host] = useState(() => new RoomHost(logic, WORLD, (room, p) => log(room, p)));
   const hostVersion = useSyncExternalStore(host.subscribe, host.getVersion);
-  useEffect(() => onCatalogChange(() => host.sync(stackRef.current)), [host]);
+  useEffect(() => onCatalogChange(() => host.sync(stackRef.current, getInitialChrome)), [host, getInitialChrome]);
 
   useEffect(() => {
     stackRef.current = stack;
-    if (catalogReady) host.sync(stack);
-  }, [stack, host, catalogReady]);
+    if (catalogReady) host.sync(stack, getInitialChrome);
+  }, [stack, host, catalogReady, getInitialChrome]);
 
   useEffect(() => () => host.close(), [host]);
 
@@ -250,7 +264,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return {
       stack,
       top: stack[stack.length - 1],
-      body, headerHeight, setHeaderHeight,
+      body, headerHeight, setHeaderHeight, barPreference, setBarPreference,
       onBase: stack.length === 1 && isBase(WORLD, stack[0].entry),
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
@@ -283,7 +297,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, body, headerHeight, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
+  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
 
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

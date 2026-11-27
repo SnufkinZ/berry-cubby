@@ -1,7 +1,12 @@
 /** Colour arithmetic for packs and stage B: parsing, OKLab mixing, WCAG contrast. */
-import type { RGB } from './types.ts';
+import type { PackColour, RGB } from './types.ts';
 
 type Tri = [number, number, number];
+
+export function tone(colour: PackColour, offset: number): RGB {
+  const i = Math.max(0, Math.min(colour.ramp.length - 1, 2 + offset));
+  return colour.ramp[i];
+}
 
 export function parse(hex: RGB): Tri {
   const h = hex.charAt(0) === '#' ? hex.slice(1) : hex;

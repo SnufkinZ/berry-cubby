@@ -50,6 +50,8 @@ export function RoomFrame({
   initialScrollY,
   onScrollY,
   onViewportHeight,
+  scrollThrottle = 100,
+  edgeToEdge = false,
   children,
 }: {
   kind: RoomKind;
@@ -61,6 +63,8 @@ export function RoomFrame({
   initialScrollY?: number;
   onScrollY?: (y: number) => void;
   onViewportHeight?: (height: number) => void;
+  scrollThrottle?: number;
+  edgeToEdge?: boolean;
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
@@ -125,7 +129,10 @@ export function RoomFrame({
   return (
     <ScrollView
       ref={scrollRef}
+      testID={edgeToEdge ? 'block-page-scroll' : undefined}
       nestedScrollEnabled
+      contentInsetAdjustmentBehavior={edgeToEdge ? 'never' : undefined}
+      automaticallyAdjustContentInsets={edgeToEdge ? false : undefined}
       scrollEnabled={scrollEnabled}
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ flexGrow: 1 }}
@@ -136,7 +143,7 @@ export function RoomFrame({
         onViewportHeight?.(viewport.current);
         tryRestore();
       }}
-      scrollEventThrottle={100}
+      scrollEventThrottle={scrollThrottle}
     >
       <PageScrollEnabled.Provider value={setScrollEnabled}>{column}</PageScrollEnabled.Provider>
     </ScrollView>

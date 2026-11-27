@@ -201,6 +201,10 @@
     "settings": "设置",
     "settings_title": "设置",
     "settings_language": "语言",
+    "navigation_bar": "导航栏",
+    "navigation_pack": "跟随风格包",
+    "navigation_pixel": "像素",
+    "navigation_smooth": "圆滑",
     "settings_dev": "组件展示页（开发用）",
     "room_failed": "这个房间打不开。"
   }

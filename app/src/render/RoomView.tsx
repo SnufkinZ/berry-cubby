@@ -9,9 +9,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
+import { Animated, useWindowDimensions } from 'react-native';
+import { blockPt } from '../blocks/grid';
+
 import type { SharedValue } from 'react-native-reanimated';
 
-import type { LogicLayer, PageInstanceId, Problem, RoomKind, RoomRef, Segment } from '../protocol/index.ts';
+import type { ChromeInsets, LogicLayer, PageInstanceId, Problem, RoomKind, RoomRef, Segment } from '../protocol/index.ts';
 import { RoomContext, type RoomContextValue } from './context';
 import { RoomFrame, type Insets } from './layout/RoomFrame';
 import type { ArrangePage } from './blocks/useArrange';
@@ -31,6 +34,12 @@ export interface PageViewProps {
   insets?: Insets;
   /** Drawn above the page's content, inside the content column; receives the page's `title`. */
   header?: (title: Segment[] | string | undefined, blocks: boolean) => ReactNode;
+  blockChrome?: {
+    insets: ChromeInsets;
+    statusRows: number;
+    onStatusStyle: (style: 'light' | 'dark') => void;
+    overlay: (title: Segment[] | string | undefined, scroll: Animated.Value) => ReactNode;
+  };
   meTap?: RoomContextValue['meTap'];
   onScrollActivity?: (active: boolean) => void;
   /** Each change scrolls the page back to the top. */
@@ -47,6 +56,7 @@ export function PageView({
   scroll = true,
   insets,
   header,
+  blockChrome,
   meTap,
   onScrollActivity,
   scrollTopToken,
@@ -66,6 +76,10 @@ export function PageView({
     () => (root ? store.getNode(root) : undefined),
   );
   const blocks = useSyncExternalStore(store.subscribeTree, () => store.blocks);
+  const { scale } = useWindowDimensions();
+  const block = blockPt(scale);
+  const [chromeScroll] = useState(() => new Animated.Value(initialScrollY ?? 0));
+  const [scrollRow, setScrollRow] = useState(() => Math.floor((initialScrollY ?? 0) / block));
   const lastScrollY = useRef(initialScrollY ?? 0);
   const scrollTarget = useRef<SharedValue<number> | null>(null);
   const attachScroll = useCallback((target: SharedValue<number> | null) => {
@@ -73,7 +87,9 @@ export function PageView({
     target?.set(lastScrollY.current);
   }, []);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const frameInsets = blocks && insets && !suspended ? { top: insets.top, bottom: 0 } : insets;
+  const fullBleed = blocks && !!blockChrome;
+  const frameInsets = fullBleed ? { top: 0, bottom: suspended ? insets?.bottom ?? 0 : 0 }
+    : blocks && insets && !suspended ? { top: insets.top, bottom: 0 } : insets;
   const title = rootNode?.type === 'page' ? (rootNode.props.title as Segment[] | string | undefined) ?? undefined : undefined;
   return (
     <RoomContext.Provider value={ctx}>
@@ -85,13 +101,19 @@ export function PageView({
         scrollTopToken={scrollTopToken}
         initialScrollY={initialScrollY}
         onViewportHeight={setViewportHeight}
+        scrollThrottle={fullBleed ? 16 : undefined}
+        edgeToEdge={fullBleed}
         onScrollY={blocks ? (y) => {
           lastScrollY.current = y;
           scrollTarget.current?.set(y);
+          if (fullBleed) {
+            chromeScroll.setValue(Math.max(0, y));
+            setScrollRow(Math.floor(Math.max(0, y) / block));
+          }
           onScrollY?.(y);
         } : onScrollY}
       >
-        {header?.(title, blocks)}
+        {fullBleed ? null : header?.(title, blocks)}
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>
           <Button onPress={session.retry}>{t('rooms.retry')}</Button>
@@ -102,12 +124,17 @@ export function PageView({
             arrange={arrange}
             openPortal={(room, page) => session.openPortal(instance, room, page)}
             scrollTarget={scroll ? attachScroll : undefined}
-            topInset={insets?.top}
+            topInset={fullBleed ? 0 : insets?.top}
+            chrome={fullBleed ? blockChrome.insets : undefined}
+            statusRows={blockChrome?.statusRows}
+            scrollRow={scrollRow}
+            onStatusStyle={blockChrome?.onStatusStyle}
             bottomInset={insets?.bottom}
             viewportHeight={scroll ? viewportHeight : undefined}
           />
         ) : root ? <NodeView id={root} parentType="room" /> : null}
       </RoomFrame>
+      {fullBleed ? blockChrome.overlay(title, chromeScroll) : null}
     </RoomContext.Provider>
   );
 }

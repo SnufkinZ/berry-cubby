@@ -106,3 +106,49 @@ it('reuses a non-sky expression while a sky expression updates, and still reacts
     await wasm.close();
   }
 });
+
+it('updates only chrome bindings for the changed page instance, including art values', async () => {
+  const room = buildBlueprint(compileRoom(`<template blocks>
+    <page name="main"><stack>
+      <text-frame id="chrome" :art-value="$chrome.bottom">{{ $chrome.top }} / {{ $sky.hour }}</text-frame>
+      <text-frame id="once">{{ read() }}</text-frame>
+    </stack></page>
+    <page name="plain"><text-frame id="plain">{{ read() }}</text-frame></page>
+    </template><script setup>
+    let calls = 0
+    function read() { return String(++calls) }
+    </script>`, 'chrome'));
+  const wasm = wasmCore();
+  const conn = createEngine(wasm.core, { chrome: room }, undefined, undefined, undefined, {
+    read: () => 12, subscribe: () => () => {},
+  }).open({ id: 'chrome' });
+  const messages: LogicMessage[] = [];
+  conn.subscribe(message => messages.push(message));
+  const open = [
+    { page: 'main', instance: 'p1', params: {}, chrome: { top: 18, bottom: 27 } },
+    { page: 'main', instance: 'p2', params: {}, chrome: { top: 30, bottom: 4 } },
+    { page: 'plain', instance: 'p3', params: {}, chrome: { top: 18, bottom: 4 } },
+  ];
+  try {
+    conn.send({ type: 'pages', open });
+    await until(() => messages.some(m => m.type === 'snapshot'));
+    const snapshot = messages.find(m => m.type === 'snapshot')!;
+    expect(snapshot.nodes.filter(n => n.id.endsWith('/chrome'))).toMatchObject([
+      { id: 'p1/chrome', artValue: 27, text: [{ value: 18 }, ' / ', { value: 12 }] },
+      { id: 'p2/chrome', artValue: 4, text: [{ value: 30 }, ' / ', { value: 12 }] },
+    ]);
+    conn.send({ type: 'pages', open: [
+      { ...open[0], chrome: { top: 35, bottom: 28 } },
+      open[1],
+      { ...open[2], chrome: { top: 40, bottom: 4 } },
+    ] });
+    await until(() => messages.some(m => m.type === 'patch'));
+    const patch = messages.find(m => m.type === 'patch')!;
+    expect(patch.upsert.map(n => n.id)).toEqual(['p1/chrome']);
+    expect(patch.upsert[0]).toMatchObject({ artValue: 28, text: [{ value: 35 }, ' / ', { value: 12 }] });
+    expect(messages.filter(m => m.type === 'problem')).toEqual([]);
+  } finally {
+    conn.close();
+    await wasm.close();
+  }
+});

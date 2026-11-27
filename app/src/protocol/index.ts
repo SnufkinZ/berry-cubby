@@ -25,6 +25,7 @@ export interface Cell {
   w: number;
   h: number;
   anchor?: 'start' | 'center' | 'end';
+  from?: 'page' | 'chrome';
 }
 
 export interface RenderNode {
@@ -78,10 +79,17 @@ export type PageInstanceId = string;
 /** Page params: flat values meant for ids (design_navigation §4.1). */
 export type Params = Record<string, string | number | boolean>;
 
+/** Space covered by the shell, in whole blocks. */
+export interface ChromeInsets {
+  top: number;
+  bottom: number;
+}
+
 export interface PageInstance {
   instance: PageInstanceId;
   page: string;
   params: Params;
+  chrome?: ChromeInsets;
 }
 
 export interface NavigateRequest {

@@ -1,8 +1,6 @@
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from '@vue/reactivity';
-import type { SkyReading } from '../../blocks/skyClock.ts';
 import { evaluate, type Env } from '../../logic/evaluate.ts';
 import type { Expr } from '../../template/ast.ts';
-import { SKY } from '../../template/skyBindings.ts';
 
 type Slot = { locals: Env['locals']; env: ShallowRef<Env>; value: ComputedRef<unknown> };
 type Entries = Map<Expr, Map<string, Slot>>;
@@ -13,7 +11,7 @@ function sameLocals(a: Env['locals'], b: Env['locals']) {
 }
 
 /** Retain expression computations for the currently expanded instances of a dynamic page. */
-export function skyPage(sky: ShallowRef<SkyReading>) {
+export function pageBindings(system: NonNullable<Env['system']>) {
   let previous: Entries = new Map();
   let current: Entries = new Map();
   return {
@@ -30,7 +28,7 @@ export function skyPage(sky: ShallowRef<SkyReading>) {
           env: source,
           value: computed(() => evaluate(expr, {
             ...source.value,
-            system: { get [SKY]() { return sky.value; } },
+            system,
           })),
         };
       } else if (!sameLocals(slot.locals, env.locals)) {

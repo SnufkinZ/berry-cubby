@@ -2,10 +2,12 @@ import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRe
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useAnimatedReaction, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
+import { skyClock } from '../../blocks/skyClock';
 import { requiresSharedScene } from '../../blocks/playback';
 import { blockPt, columnBlocks, minHitBlocks } from '../../blocks/grid';
 import { useLocale, useDirection } from '../../i18n';
-import type { TapValue } from '../../protocol';
+import type { ChromeInsets, TapValue } from '../../protocol';
 import { useRoom } from '../context';
 import { useSegments } from '../segments';
 import { BlockCanvas, type BlockCanvasHandle } from './BlockCanvas';
@@ -19,6 +21,7 @@ import { scrollLayers } from './scrollLayers';
 import { motionLinks } from './follow';
 import { sceneFor } from './pageScene';
 import { PageSettings } from './pageSettings';
+import { statusSampler } from './statusBand';
 import { formatProp, pageLabel, type Label } from './pageText';
 
 export interface BlockPageProps {
@@ -27,16 +30,22 @@ export interface BlockPageProps {
   scrollTarget?: (offset: SharedValue<number> | null) => void;
   viewportHeight?: number;
   topInset?: number;
+  chrome?: ChromeInsets;
+  statusRows?: number;
+  scrollRow?: number;
+  onStatusStyle?: (style: 'light' | 'dark') => void;
   bottomInset?: number;
   openPortal: (room?: string, page?: string) => void;
 }
+const ignoreClock = () => () => {};
+
 interface Probe {
   key: string;
   label: Label;
   width: number;
 }
 
-export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, openPortal }: BlockPageProps) {
+export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
   const { store, channel, meTap, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
@@ -57,6 +66,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const canvas = useRef<BlockCanvasHandle>(null);
   const previousPlay = useRef(new Map<string, unknown>());
   const B = blockPt(scale);
+  const chromeTop = chrome?.top ?? 0;
   const [pageY, setPageY] = useState(0);
   const column = columnBlocks(width, scale).blocks;
   const layout = useMemo(() => {
@@ -101,10 +111,11 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         probes.set(key, { key, label, width: w * B });
         return { w: 0, h: 0 };
       },
+      chromeTop,
     );
     const boxes = layoutFor(tree.nodes, true);
     return { boxes, layoutFor, probes, keys, labels, nodes: tree.nodes, pack, B };
-  }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store]);
+  }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop]);
   const ready = layout && layout.probes.size === 0 ? layout : undefined;
   const [settled, setSettled] = useState<typeof ready>();
   if (ready && ready !== settled) setSettled(ready);
@@ -130,7 +141,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   }, [page, artForLayer, arrange, shader, shaderPack]);
   const boxes = useMemo(() => split && applyScroll(split.outer, offsets), [split, offsets]);
   const { preview, gesture } = useArrange(arrange, root, page?.nodes, boxes, rtl,
-    page && (nodes => applyScroll(page.layoutFor(nodes, false), offsets)));
+    page && (nodes => applyScroll(page.layoutFor(nodes, false), offsets)), chromeTop);
   const drawn = useMemo(() => boxes && preview ? liftBoxes(boxes, preview.lift, preview.point) : boxes, [boxes, preview]);
   const visibleHeight = viewportHeight || height;
   const visibleRows = Math.ceil(visibleHeight / B);
@@ -153,6 +164,13 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       ),
     [page, drawn, store, pressed, focused, canvasRows, arrange, links],
   );
+  const currentHour = useSyncExternalStore(onStatusStyle && hour === undefined ? skyClock.subscribe : ignoreClock, skyClock.read);
+  const sample = useMemo(() => scene && page && onStatusStyle && statusSampler(scene.pieces, page.pack, page.boxes[0].w),
+    [scene, page, onStatusStyle]);
+  const statusStyle = sample && sample(scrollRow, statusRows, hour ?? currentHour, shaderPack ?? WARM_CABIN_SHADER, shader !== false);
+  useEffect(() => {
+    if (statusStyle) onStatusStyle?.(statusStyle);
+  }, [statusStyle, onStatusStyle]);
   // ScrollView translates the surface natively. Refresh the buffered drawing window only
   // when the first visible row crosses a half-viewport boundary.
   const offset = useSharedValue(0);

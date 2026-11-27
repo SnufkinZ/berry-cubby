@@ -1,7 +1,7 @@
 import type { PatchOp } from '../../blocks/overlay';
 import type { HitPiece, TextBox } from '../../blocks/hit';
 import { covers } from '../../blocks/hit';
-import type { RenderNode } from '../../protocol';
+import type { Cell, RenderNode } from '../../protocol';
 import type { TreeNode } from '../../template/ast';
 import { follows, motionLinks } from './follow';
 import type { Box, PageBox } from './pageLayout';
@@ -92,7 +92,12 @@ export function targetBox(boxes: PageBox[], p: Point, skip?: Set<string>) {
 const containers = new Set(['page', 'stack', 'list', 'row', 'canvas', 'scroll']);
 type Move = Extract<PatchOp, { op: 'move' }>;
 
-export function dropMove(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean): Move | undefined {
+function droppedCell(cell: Cell, x: number, localY: number, pageY: number, chromeTop: number): Cell {
+  const from = pageY < chromeTop ? 'page' : cell.from;
+  return { ...cell, x, y: localY - (from === 'chrome' ? chromeTop : 0), ...(from && { from }) };
+}
+
+export function dropMove(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean, chromeTop = 0): Move | undefined {
   const { tree, id, branch, start } = lift;
   if (p.x === start.x && p.y === start.y) return;
   const byId = new Map(boxes.map(box => [box.id, box]));
@@ -118,8 +123,9 @@ export function dropMove(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean): 
     const logical = rtl ? parentBox.content.w - original.w - physical : physical;
     const x = cell.anchor === 'end' ? parentBox.content.w - original.w - logical
       : cell.anchor === 'center' ? logical - Math.floor((parentBox.content.w - original.w) / 2) : logical;
-    const y = original.y + p.y - start.y - parentBox.content.y;
-    return { ...op, at: { cell: { ...cell, x, y } } };
+    const y = original.y + p.y - start.y;
+    const pageY = y + ((parentBox.layoutY ?? parentBox.y) - parentBox.y);
+    return { ...op, at: { cell: droppedCell(cell, x, y - parentBox.content.y, pageY, chromeTop) } };
   }
   if (into) {
     const firstId = tree.children(parent).find(child => !branch.has(child));
@@ -169,8 +175,8 @@ function projectPivot(lift: Lift, move: Move, nodes: ReadonlyMap<string, RenderN
 
 /** Save the pivot and independent canvas followers as a single structural patch. */
 export function dropMoves(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean,
-  projection?: { nodes: ReadonlyMap<string, RenderNode>; layout: Project }): Move[] {
-  const pivot = dropMove(lift, p, boxes, rtl);
+  projection?: { nodes: ReadonlyMap<string, RenderNode>; layout: Project }, chromeTop = 0): Move[] {
+  const pivot = dropMove(lift, p, boxes, rtl, chromeTop);
   if (!pivot) return [];
   if (!lift.companions.length) return [pivot];
   const before = new Map(boxes.map(box => [box.id, box]));
@@ -189,7 +195,10 @@ export function dropMoves(lift: Lift, p: Point, boxes: PageBox[], rtl: boolean,
     const localY = dy - (was && now ? now.y - was.y : 0);
     const xDirection = (cell.anchor === 'end') !== rtl ? -1 : 1;
     if (localX || localY) {
-      moves.push({ op: 'move', node: node.id, at: { cell: { ...cell, x: cell.x + localX * xDirection, y: cell.y + localY } } });
+      const localYFromPage = cell.y + (cell.from === 'chrome' ? chromeTop : 0) + localY;
+      const pageY = was ? (was.layoutY ?? was.y) + dy : localYFromPage;
+      const placed = droppedCell(cell, cell.x + localX * xDirection, localYFromPage, pageY, chromeTop);
+      moves.push({ op: 'move', node: node.id, at: { cell: placed } });
     }
   }
   return moves;

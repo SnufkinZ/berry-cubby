@@ -1,4 +1,8 @@
 import { contrastRatio } from '../../design/contrast';
+import { art1, rect } from '../../blocks/build';
+import { WARM_CABIN } from '../../blocks/packs/warmCabin';
+import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
+import { statusSampler } from '../../render/blocks/statusBand';
 import { chrome, resolveTheme, themes } from '../../design/tokens';
 import type { LogicConnection, LogicLayer, LogicMessage, RenderMessage } from '../../protocol';
 import type { Entry, World } from '../navigation';
@@ -96,6 +100,25 @@ describe('room host (design_navigation §4.4, §5.3)', () => {
     expect(seen).toEqual([1]);
   });
 
+  it('resends the measured band only when it changes, preserving the other open instances', () => {
+    const { layer, opened } = recordingLogic();
+    const host = new RoomHost(layer, world, () => {});
+    const stack = [
+      { key: 'a', entry: root('today') },
+      { key: 'b', entry: { kind: 'room' as const, room: 'today', page: 'detail', params: { id: 3 } } },
+    ];
+    host.sync(stack, () => ({ top: 18, bottom: 4 }));
+    const session = host.session('today')!;
+    session.setChrome(host.instance('b')!, { top: 37, bottom: 4 });
+    session.setChrome(host.instance('b')!, { top: 37, bottom: 4 });
+    expect(opened).toHaveLength(1);
+    expect(opened[0].sent).toHaveLength(2);
+    expect(opened[0].sent[1]).toEqual({ type: 'pages', open: [
+      { instance: 'p1', page: 'main', params: {}, chrome: { top: 18, bottom: 4 } },
+      { instance: 'p2', page: 'detail', params: { id: 3 }, chrome: { top: 37, bottom: 4 } },
+    ] });
+  });
+
   it('hands navigation requests to the shell with their room', () => {
     let listener: ((m: LogicMessage) => void) | null = null;
     const layer: LogicLayer = {
@@ -169,4 +192,12 @@ describe('chrome contrast (§6 invariant 8, §7)', () => {
     const bg = over(s[chrome.button.color], chrome.button.opacity, backdrop);
     expect(contrastRatio(s.ink, bg)).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('chooses light or dark status icons from the sky and the blocks currently under the band', () => {
+  const piece = { id: 'ink', hash: 'ink', art: art1(rect(100, 20, 'paint:ink')), x: 0, y: 30 };
+  const sample = statusSampler([piece], WARM_CABIN, 100);
+  expect(sample(0, 16, 12, WARM_CABIN_SHADER, true)).toBe('dark');
+  expect(sample(0, 16, 23, WARM_CABIN_SHADER, true)).toBe('light');
+  expect(sample(30, 16, 12, WARM_CABIN_SHADER, true)).toBe('light');
 });

@@ -20,7 +20,7 @@ import { checkValue, BLOCK_VOCABULARY, CANVAS_COLUMNS, VOCABULARY, type Componen
 import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
 import type { DataManifest } from '../data/schema.ts';
-import { SKY } from './skyBindings.ts';
+import { CHROME, SKY } from './skyBindings.ts';
 import { checkManifest } from '../data/permissions.ts';
 
 export class CompileError extends Error {}
@@ -143,7 +143,7 @@ class TreeBuilder {
   private checkNames(names: Set<string>, scope: Set<string>, where: string, allowEvent: boolean) {
     for (const n of names) {
       if (allowEvent && n === EVENT_VALUE) continue;
-      if (n === SKY && (!this.arts || allowEvent)) this.err(`${where}: $sky is for block page bindings`);
+      if ((n === SKY || n === CHROME) && (!this.arts || allowEvent)) this.err(`${where}: ${n} is for block page bindings`);
       if (!scope.has(n) && !this.known.has(n)) this.err(`${where}: unknown name "${n}"`);
     }
   }
@@ -189,6 +189,15 @@ class TreeBuilder {
           cell.anchor = anchor;
           continue;
         }
+        if (p.name === 'y-from') {
+          const from = p.value?.content;
+          if (!this.arts || parentType !== 'canvas' || (from !== 'page' && from !== 'chrome'))
+            this.err(where + ': y-from must be page or chrome on a block canvas child');
+          cell.from = from;
+          continue;
+        }
+        if (p.name === 'clear' && (!this.arts || el.tag !== 'page' || p.value?.content !== 'chrome'))
+          this.err(where + ': clear must be chrome on a block page');
         if ((CELL_KEYS as readonly string[]).includes(p.name)) {
           if (parentType !== 'canvas') this.err(`${where}: ${p.name} is only for children of <canvas>`);
           const v = Number(p.value?.content);
@@ -214,6 +223,7 @@ class TreeBuilder {
             if (!forDir) this.err(`${where}: :key is only used with v-for`);
             break;
           }
+          if (arg === 'y-from' || arg === 'clear') this.err(`${where}: ${arg} must be literal`);
           if (this.arts && arg === 'follow') this.err(`${where}: follow names a node id literally`);
           if (!arg || !spec.props[arg]) this.err(`${where} has no prop "${arg}"`);
           (node.bind ??= {})[arg === 'art-value' ? 'artValue' : arg] = this.expr(p.exp?.content ?? '', inner, `${where} :${arg}`);
@@ -237,7 +247,7 @@ class TreeBuilder {
         case 'model': {
           if (el.tag !== 'input') this.err(`${where}: v-model is only for <input>`);
           const e = this.expr(p.exp?.content ?? '', inner, `${where} v-model`);
-          if (namesIn(e).has(SKY)) this.err(`${where}: $sky is read-only`);
+          for (const name of [SKY, CHROME]) if (namesIn(e).has(name)) this.err(`${where}: ${name} is read-only`);
           if (e.t !== 'id' && e.t !== 'mem') this.err(`${where}: v-model must name a value`);
           node.model = e;
           break;
@@ -356,7 +366,7 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
   const strayText = (tpl.ast.children as VNode[]).some((c) => (c.type === TEXT && c.content.trim()) || c.type === INTERPOLATION);
   if (strayText) throw new CompileError(`${file}: text must be inside a component`);
   const builder = new TreeBuilder(file, new Set([...bindings, ...HELPERS]), blocks ? arts : undefined);
-  const scope = new Set([PAGE_PARAMS, ...(blocks ? [SKY] : [])]);
+  const scope = new Set([PAGE_PARAMS, ...(blocks ? [SKY, CHROME] : [])]);
   const checkRoot = (tree: TreeNode, what: string) => {
     if (blocks) {
       const nodes: TreeNode[] = [tree];

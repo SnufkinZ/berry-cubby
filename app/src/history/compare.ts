@@ -17,7 +17,7 @@ function overlaps(a: TreeNode, b: TreeNode) {
 }
 function sameCell(a: TreeNode, b: TreeNode) {
   const x = a.cell, y = b.cell;
-  return x?.x === y?.x && x?.y === y?.y && x?.w === y?.w && x?.h === y?.h;
+  return x?.x === y?.x && x?.y === y?.y && x?.w === y?.w && x?.h === y?.h && (x?.from ?? 'page') === (y?.from ?? 'page');
 }
 function index(ui: RoomUi) {
   const items = new Map<string, Item>();

@@ -5,21 +5,25 @@
 import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { blockPt } from '../blocks/grid';
 import { Button, Card, Me, Text } from '../design/components';
 import { useTheme } from '../design/theme';
 import { space } from '../design/tokens';
 import { useT } from '../i18n';
 import type { Segment } from '../protocol/index.ts';
 import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
+import { useRoomBlocks } from '../render/session';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
-import { roomHistory } from './roomHistory';
+import { roomHistory, roomUsesBlocks } from './roomHistory';
 import { pageOf } from './navigation';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
+import { BlockTopBand } from './BlockTopBand';
+import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
 import { ROOMS, WORLD } from './config';
 import { useMessages } from './conversation';
 import { Composer, MessageBubble } from './her';
@@ -58,13 +62,24 @@ export function RoomScreen() {
   const isBase = shell.onBase && shell.top?.key === route.key;
   const isTop = shell.top?.key === route.key;
   const [headerHeight, measureHeader] = useState(0);
-  const { setHeaderHeight } = shell;
-  useLayoutEffect(() => {
-    if (isTop) setHeaderHeight(headerHeight);
-  }, [headerHeight, isTop, setHeaderHeight]);
+  const [titleHeight, measureTitle] = useState(0);
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
   const instance = shell.instanceFor(route.key);
+  const nativeSheet = sheet && Platform.OS !== 'web';
+  const blocks = useRoomBlocks(session, roomUsesBlocks(room));
+  const blockChrome = blocks && !nativeSheet;
+  const { width, scale } = useWindowDimensions();
+  const block = blockPt(scale);
+  const chrome = coveredBlocks(safe.top, safe.bottom, isBase, titleHeight, block);
+  const [statusStyle, setStatusStyle] = useState<'dark' | 'light'>();
+  const { setHeaderHeight } = shell;
+  useLayoutEffect(() => {
+    if (isTop) setHeaderHeight(blockChrome ? Math.max(CHROME_BUTTON, titleHeight) : headerHeight);
+  }, [blockChrome, headerHeight, titleHeight, isTop, setHeaderHeight]);
+  useLayoutEffect(() => {
+    if (session && instance) session.setChrome(instance, blockChrome ? { top: chrome.top, bottom: chrome.bottom } : undefined);
+  }, [session, instance, blockChrome, chrome.top, chrome.bottom]);
   const [arrangedKey, setArrangedKey] = useState<string>();
   if (!isTop && arrangedKey !== undefined) setArrangedKey(undefined);
   const arranging = isTop && arrangedKey === route.key;
@@ -88,7 +103,6 @@ export function RoomScreen() {
   }
 
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
-  const nativeSheet = sheet && Platform.OS !== 'web';
   const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
         <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
           arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
@@ -96,7 +110,7 @@ export function RoomScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
-      {isTop ? <StatusBar style={herRoomAtNight ? 'light' : 'dark'} /> : null}
+      {isTop ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
       {session && instance ? (
         <PageView
           session={session}
@@ -105,6 +119,19 @@ export function RoomScreen() {
           kind={config.kind}
           insets={{ top: nativeSheet ? space.l : safe.top, bottom }}
           header={header}
+          blockChrome={blockChrome ? {
+            insets: chrome,
+            statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
+            onStatusStyle: setStatusStyle,
+            overlay: (title, scroll) => <>
+              <BlockTopBand title={roomTitle ?? (title === undefined ? undefined : seg(title))}
+                width={width} top={chrome.top * block} safeTop={safe.top} block={block} scroll={scroll}
+                back={!isBase} arranging={arranging} onHeight={measureTitle}
+                onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
+              <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
+                style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
+            </>,
+          } : undefined}
           meTap={meTap}
           onScrollActivity={(active) => shell.setScrolling(route.key, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
@@ -112,7 +139,7 @@ export function RoomScreen() {
           onScrollY={isBase ? (y) => shell.rememberScroll(room, y) : undefined}
         />
       ) : null}
-      {!isBase && !nativeSheet ? <BackButton /> : null}
+      {!isBase && !nativeSheet && !blockChrome ? <BackButton /> : null}
     </View>
   );
 }
@@ -167,14 +194,27 @@ export function ProfileScreen() {
 }
 
 export function SettingsScreen() {
+  const { barPreference, setBarPreference } = useShell();
   const router = useRouter();
   const t = useT();
   return (
     <ScreenFrame title={t('shell.settings_title')}>
       {__DEV__ ? (
-        <Button tone="soft" onPress={() => router.push('/dev')}>
-          {t('shell.settings_dev')}
-        </Button>
+        <>
+          <Card padding="m">
+            <Text role="label">{t('shell.navigation_bar')}</Text>
+            <View role="radiogroup" aria-label={t('shell.navigation_bar')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
+              {(['pack', 'pixel', 'smooth'] as const).map(value => (
+                <Button key={value} tone={value === barPreference ? 'primary' : 'soft'}
+                  checked={value === barPreference}
+                  onPress={() => setBarPreference(value)}>
+                  {t('shell.navigation_' + value)}
+                </Button>
+              ))}
+            </View>
+          </Card>
+          <Button tone="soft" onPress={() => router.push('/dev')}>{t('shell.settings_dev')}</Button>
+        </>
       ) : null}
     </ScreenFrame>
   );

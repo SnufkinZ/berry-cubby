@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 import { Text } from '../design/components';
 import { Icon } from '../design/icons';
@@ -9,7 +9,11 @@ import { createDialogHistory } from './dialogHistory';
 
 type Anchor = { x: number; y: number; width: number; height: number };
 
-export function ProfileMenu({ onProfile, onArrange }: { onProfile: () => void; onArrange?: () => void }) {
+export function ProfileMenu({ onProfile, onArrange, children }: {
+  onProfile: () => void;
+  onArrange?: () => void;
+  children?: ReactNode;
+}) {
   const t = useT();
   const s = useTheme().semantic;
   const rtl = useDirection() === 'rtl';
@@ -40,10 +44,10 @@ export function ProfileMenu({ onProfile, onArrange }: { onProfile: () => void; o
     <Pressable ref={avatar} role="button" aria-label={t('shell.profile')} onPress={open}
       aria-expanded={onArrange ? !!anchor : undefined}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: s['action-soft'],
+      {children ?? <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: s['action-soft'],
         alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="person" size={20} color={s['action-soft-ink']} />
-      </View>
+      </View>}
     </Pressable>
     {anchor && onArrange && (
       <Modal visible transparent animationType="none" onRequestClose={() => close()}>

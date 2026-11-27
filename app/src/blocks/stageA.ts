@@ -6,7 +6,7 @@
  * Independent of where the art is placed.
  */
 import { resolveRef, type ResolvedRef } from './catalog.ts';
-import { tone } from './gate.ts';
+import { tone } from './colour.ts';
 import { patternOffset, seedOf, hash } from './pattern.ts';
 import { activeProps } from './registry.ts';
 import type { Art, BlockRef, RGB, Sheet, State, StylePack } from './types.ts';
