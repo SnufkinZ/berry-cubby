@@ -14,7 +14,7 @@ parser.add_argument("--bulk-ui", action="store_true", help="Check the Today UI o
 args = parser.parse_args()
 if not args.serial.startswith("emulator-"):
     parser.error("This backup/restore acceptance requires a test emulator")
-app = "com.anonymous.strawberry"
+app = "com.anonymous.berrycubby"
 url = f"exp+berrycubby://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
 
 

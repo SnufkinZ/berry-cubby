@@ -15,7 +15,7 @@ parser.add_argument("--port", type=int, default=8187)
 args = parser.parse_args()
 if not args.serial.startswith("emulator-"):
     parser.error("This acceptance run needs a dedicated emulator")
-app = "com.anonymous.strawberry"
+app = "com.anonymous.berrycubby"
 base = f"exp+berrycubby://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
 
 

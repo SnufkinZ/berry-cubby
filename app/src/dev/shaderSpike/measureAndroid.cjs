@@ -65,7 +65,7 @@ const capture = file => fs.writeFileSync(path.join(out, name + '-' + file + '.pn
   }
   // Recover widget coordinates from the device's accessibility tree on each run.
   const all = shell('dumpsys', 'SurfaceFlinger', '--list');
-  const layers = [...all.matchAll(/\{([^{}\r\n]+ SurfaceView\[com\.anonymous\.strawberry[^\]]+\]\(BLAST\)#\d+)/g)].map(m => m[1]).reverse();
+  const layers = [...all.matchAll(/\{([^{}\r\n]+ SurfaceView\[com\.anonymous\.berrycubby[^\]]+\]\(BLAST\)#\d+)/g)].map(m => m[1]).reverse();
   const times = layer => shell('dumpsys', 'SurfaceFlinger', '--latency', "'" + layer + "'").trim().split(/\r?\n/).slice(1)
     .map(line => Number(line.trim().split(/\s+/)[1])).filter(t => t > 0 && t < 9e18); const layer = layers.find(l => times(l).length);
   if (!layer) throw Error('No presented activity layer: ' + layers);

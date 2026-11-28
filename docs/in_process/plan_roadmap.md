@@ -313,9 +313,8 @@ MVP.
 **Date:** 2026-11-28
 **Author:** Claude
 **Change:** The author settled the product's name as BerryCubby, with no
-separate Chinese name. Documents and user-visible names were renamed. The
-Android package id and the language-preference storage key keep the former
-codename, because renaming them would leave installed data behind.
+separate Chinese name. Documents, user-visible names, the Android package id
+and the language-preference storage key were renamed. The author accepted
+that data in existing development installs is not carried over.
 **Result:** The naming question is closed.
-**Next:** The author decides whether to rename the two kept identifiers
-before the repository is made public.
+**Next:** Rebuild the development client.

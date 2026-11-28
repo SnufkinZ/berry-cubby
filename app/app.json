@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.strawberry"
+      "package": "com.anonymous.berrycubby"
     },
     "web": {
       "favicon": "./assets/favicon.png"
