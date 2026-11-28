@@ -1,6 +1,6 @@
 # Project Context
 
-Strawberry (Chinese name 草莓; codename, final name undecided) is an AI
+BerryCubby is an AI
 companion-secretary who "lives in your phone": the app is her home. She has a
 stable personality, her own life and memory, helps the user organize and plan,
 and builds personal mini-apps from our components. React Native (Expo) app;

@@ -2,6 +2,11 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.5.1
+
+- §5.9 says the product name (BerryCubby), formerly "the codename", is never
+  used as her name. No behaviour changes.
+
 ## 0.5.0
 
 - §5.10 is built: block pages are drawn from the top of the screen with the

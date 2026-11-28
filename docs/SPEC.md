@@ -1,6 +1,6 @@
 # SPEC
 
-**Strawberry** (Chinese name 草莓; a codename, final name undecided) is an AI
+**BerryCubby** is an AI
 companion-secretary who "lives in your phone": a character with her own
 personality, life and memory, and the app is her home. She keeps the user
 company and seriously helps them record, schedule and organize their goals. She

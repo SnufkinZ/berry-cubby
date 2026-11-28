@@ -7,7 +7,7 @@ app/
 |-- CLAUDE.md          # this map and app working rules
 |-- AGENTS.md          # compatibility pointer to this file
 |-- index.ts           # entry point: Intl polyfills, then Expo Router (routes in src/app)
-|-- app.json           # Expo config: name "Strawberry", slug "strawberry"
+|-- app.json           # Expo config: name "BerryCubby", slug "berrycubby"
 |-- package.json       # dependencies, scripts (start, web, test, typecheck, tokens:showcase, rooms), jest config
 |-- package-lock.json  # npm lockfile
 |-- tsconfig.json      # TypeScript config (extends expo/tsconfig.base)

@@ -25,7 +25,7 @@ Source: the project author, in design conversations on 2026-11-20 and
   remembers → she places something in the home (sticky note, timer, badge) →
   you use it → she sees it and responds. If this loop makes people feel "she
   really gets me, and she's doing things for me", the product stands.
-- The author has not yet decided: product name, launch regions, data storage
+- The author has not yet decided: launch regions, data storage
   location, pricing, community form, art production approach (see the open
   questions below, which remain the author's to decide).
 - **Room change animation and sound (2026-11-25).**
@@ -156,7 +156,7 @@ blueprint sharing; capability DLC.
   ranges, official scores, when she may play on her own, and the user's
   mute control.
 - [ ] Transition animation for room changes (with the block renderer).
-- [ ] The product's official name.
+- [x] The product's official name: BerryCubby (2026-11-28).
 - [ ] Conditions for opening the diary to the user.
 - [ ] The intimacy level that unlocks private notes, and how it's judged.
 - [ ] The standard for "abuse" and the warning process before resignation.
@@ -308,3 +308,14 @@ directions for room transition animation and for sound (Part I).
 transition animation is an open item with the block renderer.
 **Next:** Approve the room history design; design sound on its own after the
 MVP.
+
+### Product named BerryCubby
+**Date:** 2026-11-28
+**Author:** Claude
+**Change:** The author settled the product's name as BerryCubby, with no
+separate Chinese name. Documents and user-visible names were renamed. The
+Android package id and the language-preference storage key keep the former
+codename, because renaming them would leave installed data behind.
+**Result:** The naming question is closed.
+**Next:** The author decides whether to rename the two kept identifiers
+before the repository is made public.
