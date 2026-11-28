@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "草莓"
+    "name": "BerryCubby"
   },
   "common": {
     "save": "保存",
@@ -41,7 +41,7 @@
     "sample_headline": "晨间散步",
     "sample_body": "上班前在阳光下走一小会儿，能帮你清醒过来。",
     "sample_label": "9:00 截止",
-    "sample_caption": "由草莓添加",
+    "sample_caption": "由 BerryCubby 添加",
     "tint_card": "{{tint}}色卡片。文字使用卡片自己的墨色。",
     "button_primary": "添加任务",
     "button_soft": "稍后提醒",
@@ -114,7 +114,7 @@
       "add_player": "添加玩家"
     },
     "scene": {
-      "sign": "草莓的房间",
+      "sign": "BerryCubby 的房间",
       "bubble": "欢迎！点一下植物给它浇水。",
       "plant_other": "已浇水 {{count}} 次",
       "wave": "挥手",

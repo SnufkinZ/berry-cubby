@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Strawberry"
+    "name": "BerryCubby"
   },
   "common": {
     "save": "Save",
@@ -42,7 +42,7 @@
     "sample_headline": "Morning walk",
     "sample_body": "Take a short walk in the sun before work. It helps you wake up.",
     "sample_label": "Due at 9:00",
-    "sample_caption": "Added by Strawberry",
+    "sample_caption": "Added by BerryCubby",
     "tint_card": "A {{tint}} card. Its text uses the card's own ink.",
     "button_primary": "Add task",
     "button_soft": "Snooze",
@@ -117,7 +117,7 @@
       "add_player": "Add player"
     },
     "scene": {
-      "sign": "Strawberry's room",
+      "sign": "BerryCubby's room",
       "bubble": "Welcome in! Tap the plant to water it.",
       "plant_one": "Watered {{count}} time",
       "plant_other": "Watered {{count}} times",

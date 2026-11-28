@@ -15,7 +15,7 @@ args = parser.parse_args()
 if not args.serial.startswith("emulator-"):
     parser.error("This backup/restore acceptance requires a test emulator")
 app = "com.anonymous.strawberry"
-url = f"exp+strawberry://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
+url = f"exp+berrycubby://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
 
 
 def shell(*parts):
@@ -136,7 +136,7 @@ def backup_test():
 
 
 def gallery():
-    shell("am", "start", "-a", "android.intent.action.VIEW", "-d", "exp+strawberry:///dev", app)
+    shell("am", "start", "-a", "android.intent.action.VIEW", "-d", "exp+berrycubby:///dev", app)
     find("Rooms", tap=True, scroll=True)
 
 

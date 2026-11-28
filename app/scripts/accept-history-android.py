@@ -16,7 +16,7 @@ args = parser.parse_args()
 if not args.serial.startswith("emulator-"):
     parser.error("This acceptance run needs a dedicated emulator")
 app = "com.anonymous.strawberry"
-base = f"exp+strawberry://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
+base = f"exp+berrycubby://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A{args.port}"
 
 
 def shell(*argv):
@@ -89,7 +89,7 @@ def find(pattern, click=False, scroll=0, timeout=90):
 
 
 def gallery():
-    launch("exp+strawberry:///dev")
+    launch("exp+berrycubby:///dev")
     find("Room history", click=True)
     find("Head .*")
 
@@ -111,7 +111,7 @@ shell("input","keyevent","4")
 find(r"Reloaded v\d+")
 find(title)
 find("Save",click=True)
-launch("exp+strawberry:///room/today")
+launch("exp+berrycubby:///room/today")
 find(title)
 print("PASS 7 · draft survived reload and the saved task is visible",flush=True)
 gallery()
