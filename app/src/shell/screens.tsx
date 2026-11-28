@@ -19,7 +19,7 @@ import { useRoomBlocks } from '../render/session';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
-import { needsLegacyTopClearance, roomHistory, roomUsesBlocks } from './roomHistory';
+import { roomHistory, roomUsesBlocks } from './roomHistory';
 import { pageOf } from './navigation';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
 import { BlockTopBand } from './BlockTopBand';
@@ -121,7 +121,6 @@ export function RoomScreen() {
           header={header}
           blockChrome={blockChrome ? {
             insets: chrome,
-            clearLegacyTop: needsLegacyTopClearance(room, pageName),
             statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
             onStatusStyle: setStatusStyle,
             overlay: (title, scroll) => <>

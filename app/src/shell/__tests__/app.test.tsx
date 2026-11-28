@@ -10,13 +10,10 @@ import { BackHandler, ScrollView, StyleSheet, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
 import type { SqlConnection } from '../../data/store';
-import { openBlueprint } from '../../history/packages';
 import type { LogicMessage } from '../../protocol';
 import { RoomFrame } from '../../render/layout/RoomFrame';
 import { PageView } from '../../render/RoomView';
 import { RoomSession } from '../../render/session';
-import { ROOM_PACKAGES } from '../config';
-import { roomHistory } from '../roomHistory';
 
 // Exercise the same SQL and migrations as the installed app, with an isolated database.
 let mockDb: SqlConnection;
@@ -348,32 +345,6 @@ it.each([false, true])('keeps back and retry available after suspension (has sna
     await view.unmount();
     session.close();
   }
-});
-
-it('keeps the pre-chrome Today add form clear of the overlay without rewriting the installed room', async () => {
-  // This test owns the mocked SQLite database and seeds a previously installed blueprint.
-  mockDb.execSync("DELETE FROM rooms WHERE room='today'; DELETE FROM versions WHERE room='today'; DELETE FROM owners WHERE room='today'");
-  const original = ROOM_PACKAGES.today;
-  openBlueprint(roomHistory, {
-    ...original,
-    hash: '442f9efef3af0ec1cfa374045dc5c5d35af86550d075105c054aeede5e5c730d',
-    pages: original.pages.map(page => {
-      if (page.name !== 'add') return page;
-      const { clear: _clear, ...props } = page.tree.props!;
-      return { ...page, tree: { ...page.tree, props } };
-    }),
-  }, true);
-  const before = roomHistory.head('today');
-  await launch();
-  await testRouter.push('/room/today/add');
-  await see('Save');
-  const input = screen.getByLabelText('Task');
-  let box = input.parent;
-  while (box && StyleSheet.flatten(box.props.style)?.overflow !== 'hidden') box = box.parent;
-  expect(box).not.toBeNull();
-  const band = StyleSheet.flatten(screen.getByTestId('block-top-band').props.style);
-  expect(StyleSheet.flatten(box!.props.style).top).toBeGreaterThanOrEqual(band.height);
-  expect(roomHistory.head('today')).toEqual(before);
 });
 
 it('does not restore an old position after the user scrolls a shorter page', async () => {

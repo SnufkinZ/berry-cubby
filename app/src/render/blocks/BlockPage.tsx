@@ -29,7 +29,6 @@ export interface BlockPageProps {
   viewportHeight?: number;
   topInset?: number;
   chrome?: ChromeInsets;
-  clearLegacyTop?: boolean;
   statusRows?: number;
   scrollRow?: number;
   onStatusStyle?: (style: 'light' | 'dark') => void;
@@ -42,7 +41,7 @@ interface Probe {
   width: number;
 }
 
-export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, clearLegacyTop, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
+export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
   const { store, channel, meTap, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
@@ -111,11 +110,10 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         return { w: 0, h: 0 };
       },
       chromeTop,
-      clearLegacyTop,
     );
     const boxes = layoutFor(tree.nodes, true);
     return { boxes, layoutFor, probes, keys, labels, nodes: tree.nodes, pack, B };
-  }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop, clearLegacyTop]);
+  }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop]);
   const ready = layout && layout.probes.size === 0 ? layout : undefined;
   const [settled, setSettled] = useState<typeof ready>();
   if (ready && ready !== settled) setSettled(ready);

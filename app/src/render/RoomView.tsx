@@ -36,7 +36,6 @@ export interface PageViewProps {
   header?: (title: Segment[] | string | undefined, blocks: boolean) => ReactNode;
   blockChrome?: {
     insets: ChromeInsets;
-    clearLegacyTop?: boolean;
     statusRows: number;
     onStatusStyle: (style: 'light' | 'dark') => void;
     overlay: (title: Segment[] | string | undefined, scroll: Animated.Value) => ReactNode;
@@ -131,7 +130,6 @@ export function PageView({
             scrollTarget={scroll ? attachScroll : undefined}
             topInset={fullBleed ? 0 : insets?.top}
             chrome={blockChrome?.insets}
-            clearLegacyTop={blockChrome?.clearLegacyTop}
             statusRows={blockChrome?.statusRows}
             scrollRow={Math.floor(scrollY / block)}
             onStatusStyle={blockChrome?.onStatusStyle}
