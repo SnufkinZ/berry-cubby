@@ -2,6 +2,11 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.7
+
+- `shell.navigation_*`: the development setting that switches the
+  navigation bar variant (navigation §5.10).
+
 ## 0.2.6
 
 - Her room's keys are `rooms.me.*` (the doc said `rooms.her.*`). The

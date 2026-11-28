@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.8
+> **Version:** 0.3.9
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -186,7 +186,7 @@ type LogicMessage =
 
 /** render → logic: only node ids, event names and data the user entered */
 type RenderMessage =
-  | { type: 'pages'; open: PageInstance[] }
+  | { type: 'pages'; open: PageInstance[] }   // on block pages each instance carries `chrome` (navigation §5.10)
   | { type: 'event'; node: NodeId; event: string; value?: string | number | boolean }
   | { type: 'event'; node: NodeId; event: 'tap'; value: TapValue }   // block rooms only
   | { type: 'input'; node: NodeId; value: string; seq: number }
@@ -227,7 +227,9 @@ interface Problem { node?: NodeId; code: string; detail: string }
 - **Block rooms** extend protocol v0 as
   [design_block_world.md](design_block_world.md) §4.9 defines: a snapshot
   carries `blocks: true`; nodes carry `skin`, `art`, `artValue`, `depth`
-  and `follow`; canvas `cell` boxes are in blocks with an `anchor`; and a logic
+  and `follow`; canvas `cell` boxes are in blocks with an `anchor` and a
+  `from` (`page` or `chrome`, only on a canvas child); a page may carry
+  `clear: 'chrome'`, and nothing else may; and a logic
   message `{ type: 'art'; arts }` delivers art by content hash before the
   snapshot or patch that names it. The first snapshot of a connection and
   every `resync` answer resend all the art they name. A node naming art the
@@ -286,6 +288,14 @@ her body. A tap on `me` opens the dialog. On a dock room's base page,
 `onScrollY` reports the offset to the shell. On return, `initialScrollY`
 restores that offset once the measured content and viewport allow it.
 Tapping the selected dock entry requests a scroll to the top.
+
+A block page is mounted edge to edge (navigation §5.10): the shell passes
+its `$chrome` insets and the status band instead of a header and a top
+inset. The page is laid out from the top of the screen, `y-from="chrome"`
+and `clear="chrome"` use the top inset, and the page's scroll position is
+restored when its base returns to the top of the stack, unless the user
+has scrolled it meanwhile. Each scrolling region reports the lightness of
+what it shows under the band.
 
 ### 4.6 Bundled room source
 

@@ -11,7 +11,7 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.4
+> **Version:** 0.5.5
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -27,7 +27,8 @@ compiler, the protocol extension (§4.9) for literal art, the host's art
 delivery and the persisted block mode. Block rooms are drawn as full pages
 on the block grid (§5.2) with the pack's default skins, arrange mode and
 the increased-contrast reveal (§5.5), window light (§5.9), moving together
-and `$sky` bindings (§5.9, §5.10). Not yet implemented: functional blocks
+and `$sky` bindings (§5.9, §5.10), and the shell's bands with `$chrome`,
+`y-from` and `clear` (§5.8; navigation §5.10). Not yet implemented: functional blocks
 beyond the default controls, script art delivery and the page checker
 (§7.1). The starter layout (§5.7) exists in a first version whose art is
 not final.
@@ -315,13 +316,13 @@ interface StylePack {
   textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* recommended text colour names */>
   reveal: { plate: RGB }             // backing plate behind revealed text when outline and glow fall short (§4.8)
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
-  chrome: {                          // the shell's bands (navigation §5.10, not built yet)
+  chrome?: {                         // the shell's bands (navigation §5.10); without it, the smooth bar
     navBar: 'pixel' | 'smooth'
     ink?: string; inkMuted?: string; inkActive?: string; outline?: string   // text colour names
     bar?: Art; tab?: Art; ring?: Art  // skins of the `pixel` bar, its active tile and the profile ring
   }
   transitions: { add: string; remove: string; move: string; redraw: string }   // effect type ids (§5.10)
-  icons?: Record<string, ArtRef>
+  icons?: Partial<Record<'today' | 'her' | 'chat' | 'back' | 'avatar', Art>>   // half-grain shell icons
   skins: Record<'button' | 'checkbox' | 'switch' | 'input' | 'portal', Art>   // default control skins (§4.6)
   page: { backdrop: BlockRef; text: string }   // what fills a page where nothing is placed; the default text colour name
 }
@@ -702,7 +703,7 @@ interface StructuralPatch {
 type Place = { after: string } | { before: string }          // a sibling's id, in a flow container
            | { first: true } | { last: true }               // in a flow container
            | { cell: { x: number; y: number; w: number; h: number; anchor?: 'start' | 'center' | 'end';
-                       from?: 'page' | 'chrome' } }   // on a canvas, in blocks; `from` is `y-from` (navigation §5.10, not built yet)
+                       from?: 'page' | 'chrome' } }   // on a canvas, in blocks; `from` is `y-from` (navigation §5.10)
 
 type PatchOp =
   | { op: 'add'; parent: string; at: Place; node: TreeNode }   // renderer §4.1 node, with its subtree
@@ -838,10 +839,10 @@ props such as `color` and `tone`):
   any other attribute.
 - Bindings may read `$sky.hour` and `$sky.daylight` (§5.9), and
   `$chrome.top` and `$chrome.bottom`, the blocks the shell's bands cover
-  (navigation §5.10, not built yet).
+  (navigation §5.10).
 - `y-from="page" | "chrome"` (literal) on a canvas child counts its `y`
   from the page top or from `$chrome.top`; `clear="chrome"` on a `<page>`
-  adds `$chrome.top` to its top padding (navigation §5.10, not built yet).
+  adds `$chrome.top` to its top padding (navigation §5.10).
 
 **What the compiler does.**
 - It turns every `<art>` into `Art` (§4.4) and computes its `ArtRef` (the
@@ -1493,6 +1494,7 @@ The renderer re-checks at run time and reports a `problem`.
 | Properties | Every official block type's properties are registry ids with values of the right kind and range | Content gate |
 | Quiet faces | On a 24×24 face of every material colour, at least 60% of blocks are at the base shade; cycling patterns exempt (§4.3) | Pack gate |
 | Grain | Her art is block grain. Official half-grain art uses only `paint`, is at most 32×32 and appears only in the platform bands. | Checker, content gate |
+| Shell chrome | The pack has `chrome` with its four text colours, the `bar`, `tab` and `ring` skins and the five icons (`bad-chrome` otherwise). At 3:1 or better: `ink` over `outline`; `inkMuted` over every colour of the `bar` skin under an icon, and over the smooth bar composited on black and white, blurred and solid; `inkActive` over the `tab` skin under each icon and over the raised circle; the back arrow over its face in both directions, at every density (navigation §5.10) | Pack gate |
 | Default skins | Every pack has a default skin for each control type, covering every state the control can enter, with a `nine` stretch whose centre holds the largest label at the narrowest column | Pack gate |
 | Skin fits | A skin covers its node's content box at every checked size | Checker |
 | Variants | Every state the node can enter, and every step its value can reach, resolves to sheets | Checker |

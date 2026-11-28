@@ -2,6 +2,12 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.5.5
+
+- The shell's bands are built (navigation §5.10). §4.3: the pack's
+  `chrome` is optional and `icons` holds the five half-grain shell icons
+  as art; §7.1: the pack gate's shell-chrome row; implementation status.
+
 ## 0.5.4
 
 - §4.3: the pack's `chrome` gains text colours and the `pixel` bar's

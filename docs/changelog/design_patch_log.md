@@ -2,6 +2,12 @@
 
 Source: [design_patch_log.md](../design_patch_log.md)
 
+## 0.3.2
+
+- §4.6: a canvas cell's place includes its `from`; overlap between a node
+  counted from the page and one counted from the band is a range of band
+  heights.
+
 ## 0.3.1
 
 - Block rooms: the document and manifest keep `blocks`; the first install

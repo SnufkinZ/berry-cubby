@@ -2,6 +2,13 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.9
+
+- §4.3: on block pages `pages` carries each instance's `chrome`; block
+  nodes may carry `cell.from` and a page `clear: 'chrome'`, validated as
+  navigation §5.10 sets. §4.5: block pages are mounted edge to edge with
+  `$chrome` insets and a status band, and restore their scroll on return.
+
 ## 0.3.8
 
 - Block-room nodes carry `follow` (block world §4.9).

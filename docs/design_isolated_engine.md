@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.7
+> **Version:** 0.1.8
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -261,7 +261,12 @@ uses the following scheduling order: run the
 handler or write the model, run changed watchers (at most 20 rounds),
 recompute the render description, diff it, produce one patch with the
 message's acks. A `pages` message adds and removes page instances' nodes
-(navigation §4.4); `resync` produces a snapshot.
+(navigation §4.4) and is always answered with a patch, empty when nothing
+changed; `resync` produces a snapshot. On block pages each instance's
+`chrome` is the value of `$chrome` in that page's bindings (navigation
+§5.10): an instance that stays open with the same page and params keeps
+its expansion, and a changed `chrome` re-evaluates only the expressions
+that read `$chrome`.
 
 Navigation calls made during the turn are collected, not sent; any
 microtasks the turn queues run before the turn ends, within its budget.

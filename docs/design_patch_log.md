@@ -1,7 +1,7 @@
 # Room History (Versions, Undo, Restore and Saved Layouts)
 
 > **Scope:** The device's history of every room the user has. It covers: creating a room by copying a blueprint; the room's document; the linear timeline of content-addressed versions; changes by structural patch; undo, redo and restore; saved layouts; pins; editing rights; the package a room opens with; and the history and provenance read by her view, notices and chat.
-> **Version:** 0.3.1
+> **Version:** 0.3.2
 > **Status:** Partially built (storage, opening and reloading rooms, development page; arrange mode, notices and her pipeline pending)
 > **Prerequisite:** [ADR-0006](decisions/ADR-0006-room-history-snapshots.md); [plan_patch_log.md](in_process/plan_patch_log.md); [design_block_world.md](ui/design_block_world.md) §4.10; [design_data_layer.md](design_data_layer.md) §5.1–§5.4, §5.7; [design_building_system.md](design_building_system.md) §11, §14, §15; [design_isolated_engine.md](design_isolated_engine.md) §4.1, §5.4; [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [PRINCIPLES.md](PRINCIPLES.md) §2.2, §2.5
 > **Location:** `docs/design_patch_log.md`
@@ -266,9 +266,13 @@ under that parent in both documents.
     of common siblings whose order did not change. At each length the
     subsequence keeps the smallest old index, so `A B` to `B A` records `B`.
     Moving one item to the bottom of a list records only that item.
-- **Canvas.** A node's place is its cell, plus its front/back relation with
-  each common sibling it overlaps. A move re-appends a node, so it can bring
-  it in front of another.
+- **Canvas.** A node's place is its cell (with its `from`, navigation
+  §5.10), plus its front/back relation with each common sibling it
+  overlaps. A move re-appends a node, so it can bring it in front of
+  another. When one node counts from the page top and the other from the
+  shell's band, whether they overlap depends on the band's height; their
+  overlap is the range of band heights for which they meet, and it changes
+  when that range does.
   - For a pin, `P` is touched when its cell changed, or when its overlap or
     front/back relation with a common sibling changed. A new item placed
     over `P` does not touch it. An existing item moved onto `P`, or brought

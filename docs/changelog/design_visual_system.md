@@ -2,6 +2,11 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.3
+
+- §4.3: `Button` gains `checked`; when set, it is announced as a radio
+  button with its checked state (used by the navigation bar setting).
+
 ## 0.3.2
 
 - Add the pin icon and its visible treatment on the companion's body.

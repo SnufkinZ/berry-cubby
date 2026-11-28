@@ -2,6 +2,17 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.5.0
+
+- §5.10 is built: block pages are drawn from the top of the screen with the
+  floating top band, `$chrome` reaches bindings (not script art, which is
+  not delivered yet), `y-from` and `clear` place clear of the band, both
+  bars share one frame, and settings in development builds switch the
+  variant. Recorded as built: the first `pages` carries `$chrome` before
+  the title is measured; the band takes drags as well as taps; how the
+  status bar reads lightness. Ownership rows for the new files; invariant
+  13 and the acceptance cases are current.
+
 ## 0.4.0
 
 - §5.10 (in review): chrome around block rooms. The page is drawn from

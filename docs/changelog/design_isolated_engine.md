@@ -2,6 +2,11 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.8
+
+- §5.2: `pages` is always answered with a patch; each block page instance's
+  `chrome` is its `$chrome`, and a change re-evaluates only what reads it.
+
 ## 0.1.7
 
 - Turns carry `sky` for block rooms whose open pages bind `$sky`; a `sky`

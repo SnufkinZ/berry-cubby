@@ -1089,3 +1089,24 @@ rest, since two title lines exceed 52; both bars share §5.4's 64 frame and
 only the pixel skin aligns to blocks inside it; the pack gate checks the
 active icon over what it is drawn on. The author approved §5.10 the
 same day; GPT builds it.
+
+### Shell chrome for block rooms, built
+
+**Date:** 2026-11-28
+**Change:** GPT built navigation §5.10 on `feat/shell-chrome`. Block pages
+are drawn from the top of the screen under a floating top band; `$chrome`
+reaches bindings (script art waits for its delivery); `y-from` and
+`clear` place clear of the band; both bars share one frame; a development
+setting switches them; Warm Cabin ships placeholder chrome art. Claude
+removed a compatibility shim for the first block Today (the prototype has
+no installed users) and merged into `main`. Round-2 concept images chose
+A1 (Today, morning arched window), C1 (her room, botanist's attic) and the
+pixel bar as the direction for the official art.
+**Result:** Navigation 0.5.0, block world 0.5.5, renderer 0.3.9, isolated
+engine 0.1.8, patch log 0.3.2, i18n 0.2.7, visual system 0.3.3.
+**Next:**
+1. Official art for Today and her room from A1 and C1, side view, with
+   the whole scene placed consistently against the band.
+2. On a phone: the native status bar, the bar variants, and whether the
+   band should let drags through.
+3. The design of her mind and memory, then the MVP loop end to end.
