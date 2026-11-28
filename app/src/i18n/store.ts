@@ -29,7 +29,7 @@ export interface I18nState {
   revision: number;
 }
 
-export const PREFERENCE_KEY = 'strawberry.languagePreference';
+export const PREFERENCE_KEY = 'berrycubby.languagePreference';
 
 const instance: I18n = createInstance();
 

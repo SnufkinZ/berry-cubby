@@ -2,6 +2,11 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.8
+
+- The language preference is stored under `berrycubby.languagePreference`,
+  with no migration from the former key: no released build holds one.
+
 ## 0.2.7
 
 - `shell.navigation_*`: the development setting that switches the
