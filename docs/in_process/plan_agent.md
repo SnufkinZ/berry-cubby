@@ -99,7 +99,8 @@ demo all depend on them:
 | **W8** Safety and trace | The crisis floor (rules, plus moderation where offered, keyed by message id); the trace view | W2 | Replay: flags before, during and after the turn, and after an interrupt, each end with exactly one helpline when her reply lacks it. The trace shows layers, cache, tools, versions and cost without the key |
 | **W9** Demo mode | Demo profile; recorded scripted session; replay | W6 | The demo plays end to end with no key, and rooms change live |
 | **W10** Other adapters | `anthropic-messages`, `gemini`, `openai-chat` | W1 | Conformance fixtures pass. The settings label them unverified |
-| **W11** Open-source release | `LICENSE` (Apache-2.0), `NOTICE` crediting Codex, asset notices (all rights reserved), a git-history audit, README, a demo video | W9 | The repo can be published |
+| **WD** Device pass | One pass on a real Android phone (and iOS if available) over everything native: a development build with the new native modules, the key in the secure store, `expo/fetch` streaming, log appends in the documents directory, a backgrounded turn resuming, notifications and wakes, measure parity on device | W1–W10 | Each unit's device criteria pass on the phone |
+| **W11** Open-source release | `LICENSE` (Apache-2.0), `NOTICE` crediting Codex, asset notices (all rights reserved), a git-history audit, README, a demo video | W9, WD | The repo can be published |
 
 ### 5. Order and parallelism
 
@@ -194,3 +195,10 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** The author approved navigation §4.7 (0.6.0), adding that she stops when the user writes: undelivered bubbles are withdrawn and she answers again (design_agent 0.6.0, §4.1, §5.2).
 **Result:** W2 can start.
 **Next:** W2.
+---
+### Device checks batched into one pass
+**Date:** 2026-11-29
+**Author:** Claude
+**Change:** The author chose to build the whole plan first and test on a phone once at the end. A new unit, WD, collects every native check (secure store, `expo/fetch` streaming, file appends, background resume, notifications, measure parity on device) before W11. Until then each unit is accepted on web and by its tests; the Android and iOS parts of each unit's criteria move to WD.
+**Result:** W2 and later units proceed web-first.
+**Next:** Finish W2 (model id settings), write its docs, then W3.

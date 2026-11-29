@@ -173,6 +173,11 @@ export function createMindConversation(options: {
   // Restore the current session after a restart (navigation §4.7, "Persistence").
   void mind.start().then(async () => {
     const restored = (await mind.messages()).map(fromLog);
+    // A failure notice that is still the last word offers Retry again.
+    const last = restored.at(-1);
+    if (last?.from === 'system' && last.item.kind === 'notice' && last.replyTo && RETRYABLE.includes(last.item.code)) {
+      restored[restored.length - 1] = { ...last, item: { ...last.item, retry: last.replyTo } };
+    }
     store.prepend(restored.filter((m) => !store.has(m.id)));
     sync();
   });

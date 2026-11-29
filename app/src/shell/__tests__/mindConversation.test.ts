@@ -132,4 +132,14 @@ describe('mind conversation', () => {
     expect(s.c.messages).toEqual([]);
     expect(s.deleted).toEqual([['id1']]);
   });
+
+  it('offers Retry again for a failure notice that was the last word before a restart', async () => {
+    const s = setup([
+      { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z' },
+      { id: 'n1', from: 'system', at: '2026-11-28T09:00:01.000Z', code: 'unreachable', replyTo: 'u1' },
+    ]);
+    await flush();
+    await flush();
+    expect(s.c.messages.at(-1)).toMatchObject({ item: { code: 'unreachable', retry: 'u1' } });
+  });
 });

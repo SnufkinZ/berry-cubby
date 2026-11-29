@@ -3,20 +3,20 @@
  * OpenAI profile, and a connection test that runs one real streamed
  * request with a tool call (agent/model/connectionTest.ts).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 
 import { appModelClient } from '../agent/appClient';
 import { systemClock } from '../agent/foundation/clock';
 import { keyHint, keyStore } from '../agent/keys';
 import { OPENAI_PROFILE } from '../agent/model/client';
+import { currentProfile, loadProfile, setModels, subscribeProfile } from '../agent/profiles';
 import { testConnection, type ConnectionResult } from '../agent/model/connectionTest';
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useT } from '../i18n';
 import { useShell } from './ShellProvider';
 
-const profile = OPENAI_PROFILE;
 
 type Saved = { state: 'loading' } | { state: 'none' } | { state: 'saved'; hint: string };
 type Test = { state: 'idle' } | { state: 'running' } | { state: 'done'; result: ConnectionResult };
@@ -24,6 +24,8 @@ type Test = { state: 'idle' } | { state: 'running' } | { state: 'done'; result: 
 export function ModelSettingsCard() {
   const t = useT();
   const { herName } = useShell();
+  const profile = useSyncExternalStore(subscribeProfile, currentProfile, currentProfile);
+  useEffect(() => void loadProfile(), []);
   const [saved, setSaved] = useState<Saved>({ state: 'loading' });
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -44,7 +46,7 @@ export function ModelSettingsCard() {
       unsubscribe();
       abort.current?.abort();
     };
-  }, []);
+  }, [profile.id]);
 
   const save = async () => {
     if (!draft.trim()) return setError(t('shell.model_key_empty'));
@@ -119,6 +121,8 @@ export function ModelSettingsCard() {
       ) : null}
 
       {test.state === 'done' ? <TestResult result={test.result} /> : null}
+
+      <ModelIds key={`${profile.main}|${profile.aux}`} />
     </Card>
   );
 }
@@ -135,4 +139,22 @@ function TestResult({ result }: { result: ConnectionResult }) {
     );
   }
   return <Text color="danger">{t('shell.model_test_failed_' + result.error.replace(/-/g, '_'), { model: result.model })}</Text>;
+}
+
+/** Model ids are settings (design_agent §4.12). */
+function ModelIds() {
+  const t = useT();
+  const profile = useSyncExternalStore(subscribeProfile, currentProfile, currentProfile);
+  const [main, setMain] = useState(profile.main);
+  const [aux, setAux] = useState(profile.aux);
+  const changed = main.trim() !== profile.main || aux.trim() !== profile.aux;
+  return (
+    <View style={{ gap: space.s }}>
+      <Input label={t('shell.model_main')} value={main} onChangeText={setMain} placeholder={OPENAI_PROFILE.main} />
+      <Input label={t('shell.model_aux')} value={aux} onChangeText={setAux} placeholder={OPENAI_PROFILE.aux} />
+      <View style={{ flexDirection: 'row', gap: space.s }}>
+        <Button tone="soft" disabled={!changed} onPress={() => void setModels({ main, aux })}>{t('shell.model_ids_save')}</Button>
+      </View>
+    </View>
+  );
 }

@@ -23,7 +23,8 @@ export interface Tool {
 
 export interface AgentMindOptions {
   client: ModelAdapter;
-  profile: ModelProfile;
+  /** A function when model ids are settings (design_agent §4.12). */
+  profile: ModelProfile | (() => ModelProfile);
   character: Character;
   log: SessionLog;
   clock: Clock;
@@ -167,7 +168,7 @@ export class AgentMind implements Mind {
       t: 'meta',
       session: this.o.random.id('session'),
       character: this.o.character.id,
-      model: this.o.profile.main,
+      model: this.profile().main,
       prompts: promptVersions(this.o.character),
       at,
     });
@@ -360,7 +361,7 @@ export class AgentMind implements Mind {
 
   private requestFor(toolChoice: 'auto' | 'none'): ModelRequest {
     return {
-      model: this.o.profile.main,
+      model: this.profile().main,
       layers: {
         constitution: CONSTITUTION,
         persona: personaLayer(this.o.character),
@@ -371,7 +372,7 @@ export class AgentMind implements Mind {
       tools: (this.o.tools ?? []).map((tool) => tool.spec),
       toolChoice,
       effort: 'low',
-      cacheKey: `berrycubby:${this.o.profile.id}:${this.o.character.id}`,
+      cacheKey: `berrycubby:${this.profile().id}:${this.o.character.id}`,
       maxOutputTokens: this.o.maxOutputTokens ?? 4096,
     };
   }
@@ -444,6 +445,10 @@ export class AgentMind implements Mind {
   }
 
   // ─── helpers ───────────────────────────────────────────────────────────
+
+  private profile(): ModelProfile {
+    return typeof this.o.profile === 'function' ? this.o.profile() : this.o.profile;
+  }
 
   private async notice(code: NoticeCode, replyTo?: string) {
     await this.write({ t: 'notice', at: this.nowIso(), code, ...(replyTo ? { replyTo } : {}) });

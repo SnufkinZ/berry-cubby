@@ -11,7 +11,7 @@ import { keyStore } from './keys';
 import { appFiles } from './log/appFiles';
 import { serialized } from './log/files';
 import { SessionLog } from './log/sessionLog';
-import { OPENAI_PROFILE } from './model/client';
+import { currentProfile, loadProfile } from './profiles';
 import { CHARACTERS, characterById, type Character } from './prompts';
 import { AgentMind } from './runner/agentMind';
 
@@ -25,10 +25,11 @@ const minds = new Map<string, AgentMind>();
 export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
   if (!mind) {
-    const profile = OPENAI_PROFILE;
+    void loadProfile();
+    const profile = currentProfile();
     mind = new AgentMind({
       client: appModelClient(profile),
-      profile,
+      profile: currentProfile,
       character,
       log: new SessionLog(files, `agent/${character.id}`, systemClock),
       clock: systemClock,
