@@ -10,7 +10,8 @@ export interface InputProps {
   label: string;
   placeholder?: string;
   error?: string;
-  kind?: 'text' | 'number' | 'money';
+  /** `secret`: masked, no autocorrect or autofill (API keys). */
+  kind?: 'text' | 'number' | 'money' | 'secret';
   disabled?: boolean;
   value?: string;
   onChangeText?: (v: string) => void;
@@ -59,7 +60,11 @@ export function Input({ label, placeholder, error, kind = 'text', disabled = fal
         onSubmitEditing={onSubmit}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        keyboardType={kind === 'text' ? 'default' : 'decimal-pad'}
+        keyboardType={kind === 'text' || kind === 'secret' ? 'default' : 'decimal-pad'}
+        secureTextEntry={kind === 'secret'}
+        autoCapitalize={kind === 'secret' ? 'none' : undefined}
+        autoCorrect={kind === 'secret' ? false : undefined}
+        autoComplete={kind === 'secret' ? 'off' : undefined}
         maxFontSizeMultiplier={maxFontSizeMultiplier}
         style={{
           ...typo,

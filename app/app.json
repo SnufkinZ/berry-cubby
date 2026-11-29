@@ -28,7 +28,8 @@
       "expo-font",
       "expo-localization",
       "expo-router",
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-secure-store"
     ]
   }
 }

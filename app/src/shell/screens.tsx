@@ -28,6 +28,7 @@ import { ROOMS, WORLD } from './config';
 import { useMessages } from './conversation';
 import { Composer, MessageBubble } from './her';
 import { entryFromRoute } from './routes';
+import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
 
 /** Background, header row and back button around a screen's content. */
@@ -199,6 +200,7 @@ export function SettingsScreen() {
   const t = useT();
   return (
     <ScreenFrame title={t('shell.settings_title')}>
+      <ModelSettingsCard />
       {__DEV__ ? (
         <>
           <Card padding="m">
