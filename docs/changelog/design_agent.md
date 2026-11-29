@@ -1,0 +1,48 @@
+# General Agent Changelog
+
+Source: [design_agent.md](../design_agent.md)
+
+## 0.4.2
+
+- Approved for implementation by the author (2026-11-28).
+
+## 0.4.1
+
+- The author's decision on record rights:
+  - in a turn the user's message started, she may update the user's records directly, with an undo notice that writes the old values back;
+  - in wake, consent and greeting turns, updating them needs consent;
+  - deleting them always needs consent.
+
+## 0.4.0
+
+- Review fixes:
+  - updating or deleting a user's record needs consent in every turn, judged by the stored `owner`;
+  - `room.change` looks up a committed request id before any check, so a resume never misreports `stale`;
+  - stable message ids, per-message deletion records and one read filter for resume, paging, carry-over, compaction, phase 1 and the index; phase-1 claims list their message ids, and phase 2 removes the claims that lost them;
+  - a late moderation flag still adds the helpline card;
+  - `room.view` gains `page` and `node`.
+- Consent requests also expire when their record changes.
+
+## 0.3.1
+
+- Her view, the checker and the size classifier now point to `design_her_view.md`. The showcase checker includes rendered-layout checks on the device.
+
+## 0.3.0
+
+- Provider-neutral model interface (`ModelRequest`, `ModelEvent`, `ModelAdapter`) with four adapters: `openai-responses` (verified live), `anthropic-messages`, `gemini` and `openai-chat` (Kimi and other OpenAI-compatible endpoints), the last three fixture-tested only. Per-adapter mapping of layers, tool calls, reasoning replay, caching and effort; per-model capability records; local tool-argument validation; reasoning replayed only to the model that produced it. Model profiles with `main` and `aux` models replace fixed model ids.
+
+## 0.2.0
+
+- The author's decisions of 2026-11-28:
+  - Only `message`, `consent`, `wake` and the daily greeting start turns; passive perceptions wait for the next turn's moment block.
+  - Her own wakes (time and trigger, with an optional prewritten notification) within daily limits.
+  - Models: `gpt-6.2-sol` for her turns, memory phase 2 and the diary; `gpt-6.1-terra` for the greeting, compaction and phase 1. Effort starts at `low` and rises within a turn once she starts building.
+  - Bubbles are paced like typing, by the shell.
+  - Art (`art.put`) is in scope.
+  - Four characters, one per profile.
+- Consent now runs the stored call on Allow instead of having her re-send it.
+- Deferred: a local-notification module, and a design for her view, the checker and the size classifier, which the room tools depend on.
+
+## 0.1.0
+
+- First draft for review. The showcase build's on-device brain is ported from Codex CLI (`openai/codex` at `065e18b`): a `Mind` interface; a stateless Responses API client; a turn loop with tool follow-ups and caps; layered context with the moment block last; strict tools over room history, records, memory files, chat search, the manual and her body; consent tokens; an append-only session log; Codex-style compaction with first-person framing; two-phase memory consolidation with use-ranked selection and deletion propagation; demo replay; a trace view; and an independent crisis floor.

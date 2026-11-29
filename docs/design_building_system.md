@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.13.2
+> **Version:** 0.13.3
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
@@ -73,7 +73,7 @@ art and how blocks are drawn live in
 ├──────────────────────────────────────────────────────────────┤
 │  Data layer    Data types + records + queries                   │
 ├──────────────────────────────────────────────────────────────┤
-│  Checker (server) + sandbox (phone and server)                  │
+│  Checker (phone; server too) + sandbox (phone and server)       │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -119,7 +119,7 @@ art and how blocks are drawn live in
 | **Capability API (socket)** | Everything a script can call, such as reading and writing data, asking her to speak, or sending a notification. If a socket doesn't exist, it can't be used. |
 | **Blueprint** | A reusable component written as a template and a script, like a Vue single-file component. |
 | **Data type / record** | The structure definition of one kind of data, and one concrete piece of it. |
-| **Checker** | A program on the server (not an AI) that parses, validates and test-runs. |
+| **Checker** | A program (not an AI) that parses, validates and test-runs; it runs on the phone before a change is committed, and also on the server where she writes code there. |
 | **Sandbox** | An isolated JavaScript runtime. Scripts can act only through sockets. |
 | **Patch** | One change. There are structural patches and source patches (§11). |
 | **`me`** | How code refers to her: the component `<me>` is her figure on the page, and the API `me.say()` is her speaking. She writes the code, so it's first person, and it's gender-neutral. Prose still uses "she". |
@@ -734,7 +734,7 @@ Besides the tests she writes, the checker automatically adds a set of generic sc
 
 ### The checker
 
-The checker runs on the server, is implemented in **TypeScript**, and checks every item before a change takes effect.
+The checker is implemented in **TypeScript** and checks every item before a change takes effect. It runs **on the phone** before any change is committed (design_block_world §7.1). Where she writes code on a server, the same checker also runs there. The open-source showcase build has no server, so every check runs on the phone ([ADR-0007](decisions/ADR-0007-showcase-general-agent.md)).
 
 ### Template checks
 

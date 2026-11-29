@@ -1,0 +1,900 @@
+# General Agent (Her Brain in the Showcase Build)
+
+> **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
+> **Version:** 0.4.2
+> **Status:** Approved for implementation
+> **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
+> **Location:** `docs/design_agent.md`
+
+No code exists yet. When it is built, this doc will claim the agent's code
+directory (`app/src/agent/`) and the binding that replaces the placeholder
+reply in the interim conversation store (design_navigation §4.7).
+
+---
+
+## 0. Design Intent
+
+The real mind is closed and comes later (ADR-0007). The showcase needs her
+alive now, so this agent **transplants a production coding agent, Codex CLI,
+into a domain that is not code**. Her "codebase" is her home: rooms built
+from blocks, the user's records, her notes. Codex's pieces map onto it like
+this:
+
+- `apply_patch` becomes a structural patch through room history;
+- the shell sandbox becomes the checker and the isolated engine;
+- `AGENTS.md` becomes her persona and manual;
+- skills become manual chapters loaded on demand;
+- the memory pipeline becomes her diary and what she knows about the user.
+
+Two rules shape everything else:
+
+1. **She is thin, not fake.** She has a persona, a voice, notes and a
+   diary. Nothing here imitates the mind's internals: no emotion model, no
+   beliefs, no layer 4. Everything she keeps is external memory, readable on
+   the device.
+2. **The `Mind` interface is the durable part.** The app sees only `Mind`
+   (§4.1). This agent is one implementation of it, and the closed mind will
+   be another.
+
+## 1. Overview
+
+```
+ App (shell, dialog, rooms, records, body)
+        │  Perception                     ▲  MindEvent
+        ▼                                 │
+ ┌─────────────────────── Mind (§4.1) ───────────────────────┐
+ │ Turn runner — one turn at a time (§5.2)                   │
+ │   ├─ Context builder: prefix layers + history + moment     │
+ │   ├─ Model interface → adapter per provider (§4.3)        │
+ │   └─ Tool router → room / records / memory / chat search /  │
+ │                    manual / body tools (§4.5)              │
+ │ Session log, append-only JSONL (§4.7)                      │
+ │ Compaction (§5.4)       Memory pipeline (§5.6)             │
+ │ Her wakes, time and trigger, within limits (§4.11)         │
+ │ Crisis floor — independent of the runner (§5.8)            │
+ └────────────────────────────────────────────────────────────┘
+        │ only via public interfaces
+        ▼
+ RoomHistory (patch_log §4.4, §4.6) · data layer (§4.1) · HerBody (navigation §4.8)
+```
+
+How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
+`codex-rs/`):
+
+| Codex | Here | How |
+|---|---|---|
+| Op submissions in, EventMsg stream out | `Mind.perceive` → `MindEvent` stream | Ported |
+| `core/src/session/turn.rs` `run_turn` (sample; run any tool calls; sample again) | Turn runner §5.2 | Ported |
+| `core/src/client.rs` `build_responses_request`: stateless (`store: false`), streams, includes `reasoning.encrypted_content`, sends a stable `prompt_cache_key` | The `openai-responses` adapter §4.3 | Ported; the other adapters follow the same stateless shape |
+| `context_manager/normalize.rs`: every call gets an output; orphan outputs are removed | Invariant §6.3 | Ported |
+| `tools/parallel.rs` `failure_response`: tool errors go back to the model | Invariant §6.4 | Ported |
+| `compact.rs` + `prompts/templates/compact`: summary plus recent user messages replace history | Compaction §5.4 | Adapted: first-person framing (§6.8) |
+| `agents_md.rs` layered instructions; `skills` named by a one-line description, body read when used | Prefix layers and the manual §4.4 | Adapted |
+| `memories/`: phase 1 extracts per session, phase 2 consolidates into `memory_summary.md`; ranked by use; deleted sources drop their claims | Memory pipeline §5.6 | Adapted: a single model call, not a sub-agent |
+| `rollout` session JSONL | Session log §4.7 | Adapted |
+| Patch and exec approvals | Consent flow §4.6 | Adapted |
+| Shell and exec, OS sandboxes, MCP, TUI, cloud tasks, git and worktrees, plugins, realtime voice, multi-agent | — | Dropped |
+
+## 2. Goals and Non-Goals
+
+**Goals**
+
+- She answers in the dialog and Chat in her own voice, in the language the
+  user writes in.
+- She reads rooms through her view and changes them with structural patches
+  that go through room history. That covers placing and adjusting official
+  blueprints, and drawing her own art from blocks (`art.put`). Her changes
+  can be undone, are animated, and show who made them.
+- She can wake herself, on a time or a trigger she sets, within a daily
+  limit (§4.11).
+- Four hand-tuned characters ship. Each install chooses one (§5.7).
+- She reads and writes the user's records (tasks, notes, goals, events).
+- She remembers across sessions through her memory files, and looks things
+  up instead of making them up (SPEC §7, service floor 4).
+- It runs fully on the device with the user's own key for any supported
+  provider; only OpenAI is verified (§4.3.2). With no key, a
+  demo mode plays a recorded conversation against the real app.
+- Every turn can be inspected in the trace view (§4.9).
+
+**Non-goals (showcase build)**
+
+- Billing, quotas, fatigue, store release, accounts, any server.
+- Running a model in the background. While the app is closed she can only
+  leave a notification she wrote in advance (§4.11).
+- The mind's mechanisms: emotion, beliefs, subconscious, personality
+  parameters, layer 4.
+- Source patches (her scripts) and data-schema patches. She makes structural
+  patches only, art included.
+- Live verification of providers other than OpenAI.
+
+## 3. Boundary and Ownership
+
+**This doc owns** the `Mind` implementation, the turn runner, the model
+client and model routing, context assembly, the tool definitions and their
+adapters, consent requests, her wakes and their limits, the session log, the chat index, the memory files and
+pipeline, key storage, the demo mode, the trace view and the crisis floor.
+
+**It does not own:**
+
+- room history and its change rules (design_patch_log);
+- the checker and its size classifier (building system §12);
+- records and their schemas (design_data_layer);
+- her body (design_navigation §4.8);
+- the dialog and Chat UI. These keep the `Conversation` interface of
+  design_navigation §4.7, which this agent drives.
+
+Tools call those modules' public interfaces and nothing else. The agent never
+writes another module's storage.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 The Mind interface
+
+```ts
+interface Mind {
+  /** Queue a perception. Events for the turn it joins or starts are streamed to subscribers. */
+  perceive(p: Perception): void
+  subscribe(listener: (e: MindEvent) => void): () => void
+  /** Abort the running turn at the next safe point (§5.3). */
+  interrupt(): void
+  status(): MindStatus
+}
+
+type Perception =
+  // these start a turn (§5.2)
+  | { kind: 'message'; id: string; text: string; at: string
+      context: { room: string; page: string } }
+  | { kind: 'consent'; request: string; granted: boolean; at: string
+      outcome?: string }                                    // the stored call's result, when granted (§4.6)
+  | { kind: 'wake'; wake: string; at: string }              // one of her own wakes fired (§4.11)
+  // these never start a turn; they wait for the next one (§5.2)
+  | { kind: 'app-opened'; at: string }
+  | { kind: 'body'; event: BodyEvent; at: string }          // navigation §4.8
+  | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
+      // only entries with actor 'user' and affectsHers (patch_log §4.6)
+  | { kind: 'room-opened'; room: string; at: string }
+  | { kind: 'record-changed'; type: TypeName; id: string; by: 'user' | 'room'; at: string }
+
+type MindEvent =
+  | { kind: 'turn-start'; turn: string }
+  | { kind: 'say-delta'; message: string; text: string }   // streaming text of one message
+  | { kind: 'say'; message: string; text: string }         // that message, final
+  | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
+  | { kind: 'consent-request'; request: string; question: string; tool: string }
+  | { kind: 'model-reasoning'; text: string }               // reasoning summary, for the trace only
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode }
+  | { kind: 'turn-end'; turn: string
+      reason: 'done' | 'interrupted' | 'failed' | 'step-cap' | 'budget' }
+
+type MindStatus = 'ready' | 'thinking' | 'needs-key' | 'offline' | 'demo'
+type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budget-reached'
+                | 'helpline' | 'reply-failed'
+```
+
+- The shell maps `say` to a `Message` with `from: 'her'`. Text split by a
+  blank line becomes separate bubbles.
+- **She texts like a person.** The shell delivers bubbles one at a time.
+  While a bubble is "being typed", her typing indicator shows. The time
+  depends on the bubble's length and on the persona's pacing (§5.7), with a
+  pause between bubbles. `say-delta` only drives the indicator; live text is
+  not shown. Pacing is the shell's job, so the runner never waits for it.
+- Passive perceptions (`app-opened`, `body`, `room-changed`, `room-opened`,
+  `record-changed`) are collected. They appear in the next turn's moment
+  block as "since we last spoke…" lines, newest last, at most 20; older ones
+  are counted, not listed. They also feed her trigger wakes (§4.11).
+- `perceive` returns at once. A `message` perception is written durably to
+  the session log before anything else happens (§6.9).
+- Which `room-changed` entries are delivered is the shell's choice. The
+  agent receives only the ones that changed something of hers.
+
+### 4.2 History items
+
+History is our own provider-neutral item list, plus metadata. Adapters map
+it to each provider's wire format (§4.3.3).
+
+```ts
+type Item =
+  | { type: 'message'; role: 'user' | 'assistant'; text: string; meta: Meta }
+  | { type: 'tool-call'; call: string; name: ToolName; args: string; meta: Meta }
+  | { type: 'tool-output'; call: string; ok: boolean; output: string; meta: Meta }
+  | { type: 'reasoning'; adapter: AdapterKind; model: string
+      opaque: unknown                                         // the provider's reasoning payload, replayed unchanged (§4.3.3)
+      summary?: string; meta: Meta }
+  | { type: 'summary'; text: string; meta: Meta }            // compaction result (§5.4)
+
+interface Meta {
+  turn: string
+  at: string                                                // ISO 8601 instant
+  source: 'user' | 'her' | 'tool' | 'system'
+  perception?: string                                       // id of the perception a user item came from
+}
+```
+
+The prefix layers (§4.4) are not items. They are rebuilt for every request
+and never stored in history.
+
+### 4.3 Model interface and adapters
+
+The runner speaks one provider-neutral interface. Each provider's wire format
+lives in one adapter. Every request is stateless: it carries the whole input,
+as in Codex, and no server-side conversation state is used with any
+provider.
+
+#### 4.3.1 The unified interface
+
+```ts
+interface ModelRequest {
+  model: string
+  layers: { constitution: string; persona: string; manual: string; known: string }  // §4.4, slowest first
+  history: Item[]                      // §4.2, ending with the new user item
+  tools: ToolSpec[]                    // §4.5, JSON Schema
+  toolChoice: 'auto' | 'none'
+  effort: 'low' | 'medium' | 'high'    // mapped per adapter (§4.3.3)
+  cacheKey: string                     // stable per profile
+  maxOutputTokens: number
+}
+
+type ModelEvent =
+  | { kind: 'text-delta'; text: string }
+  | { kind: 'message'; text: string }
+  | { kind: 'tool-call'; call: string; name: string; args: string }
+  | { kind: 'reasoning'; opaque: unknown; summary?: string }
+  | { kind: 'usage'; input: number; cachedInput: number; output: number; reasoning: number }
+  | { kind: 'done'; stop: 'end' | 'tool-calls' | 'max-tokens' | 'refused' }
+
+interface ModelAdapter {
+  kind: AdapterKind
+  stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>
+  /** Typed errors: 'auth' | 'rate-limit' | 'overloaded' | 'context-too-long' | 'bad-request' | 'network'. */
+}
+
+type AdapterKind = 'openai-responses' | 'anthropic-messages' | 'gemini' | 'openai-chat'
+```
+
+The runner, the context builder, the tools, compaction and the memory
+pipeline use only these types. No provider field leaks past an adapter.
+
+#### 4.3.2 Providers
+
+| Adapter | Covers | Status in the showcase |
+|---|---|---|
+| `openai-responses` | OpenAI GPT | **Verified**: tested live with the author's key |
+| `anthropic-messages` | Anthropic Claude | Format supported; checked against recorded fixtures only |
+| `gemini` | Google Gemini (`generateContent`) | Format supported; fixtures only |
+| `openai-chat` | OpenAI-compatible Chat Completions: Kimi, DeepSeek, Qwen, GLM, OpenRouter, local servers (Ollama, vLLM, LM Studio) | Format supported; fixtures only |
+
+The settings label each profile *verified* or *unverified*. An unverified
+profile works but shows that label.
+
+#### 4.3.3 How each adapter maps the interface
+
+| Concern | `openai-responses` | `anthropic-messages` | `gemini` | `openai-chat` |
+|---|---|---|---|---|
+| Layer 1 | `instructions` | `system` block 1 | `systemInstruction` | `system` message |
+| Layers 2–4 | `developer` messages | `system` blocks 2–4 | appended to `systemInstruction` | `system` messages (merged into one when the model allows only one) |
+| Tool call / result | `function_call` / `function_call_output` items | `tool_use` / `tool_result` blocks; results go in the next `user` message; consecutive same-role turns are merged | `functionCall` / `functionResponse` parts | `tool_calls` / `tool` messages |
+| Reasoning replay | `reasoning` items with `encrypted_content` (`include`) | `thinking` blocks with their signature, passed back unchanged within a tool loop | thought signatures, passed back on the parts they came with | per model profile: send back `reasoning_content`, or drop it |
+| Prompt cache | automatic, plus `prompt_cache_key` | `cache_control` breakpoints: after layer 4 and on the last history item | implicit; no explicit cache in the showcase | automatic where the provider has it; nothing to send |
+| Effort | `reasoning.effort` | the provider's thinking or effort control | the thinking level or budget | per model profile, or none |
+| Strict tool schemas | `strict: true` | per model capability | per model capability | usually absent |
+| Parallel calls off | `parallel_tool_calls: false` | the provider's flag, when present | — | `parallel_tool_calls: false` when accepted |
+
+Each adapter keeps a small **capability record per model**: reasoning
+replay, cache mode, effort levels, strict schemas, the parallel-call flag,
+image input and the context window. Unknown models get the adapter's
+conservative defaults.
+
+#### 4.3.4 Rules that hold for every adapter
+
+- **Tool arguments are validated locally** against the tool's JSON Schema,
+  whether or not the provider enforced it. A failure becomes an `ok: false`
+  output (§6.4).
+- **One call at a time.** If a model returns several calls in one response
+  anyway, they run one by one in order.
+- **Reasoning is replayed only to the same adapter and model** that produced
+  it. When the profile or model changes, reasoning items from the old one
+  are left out of requests. The log keeps them.
+- **Retries.** Network errors, rate limits and overload are retried up to 4
+  times with exponential backoff (1, 2, 4, 8 s), following `retry-after`
+  when given.
+  - `auth` is not retried: the status becomes `needs-key`, with a `bad-key`
+    notice.
+  - `context-too-long` triggers one compaction (§5.4) and one retry.
+- **Usage.** Every request records usage in the session log (§4.7). Cost
+  estimates use a price table per model, editable in settings.
+- **Conformance.** Each adapter has fixture tests:
+  - a canonical conversation (text, tool calls, a tool failure, reasoning,
+    a compaction summary) must produce the expected request JSON;
+  - recorded streams must parse into the expected `ModelEvent`s.
+
+  Only `openai-responses` is also tested live.
+
+### 4.4 Context: what she is given each turn
+
+Layers are ordered from the slowest-changing to the fastest, so the provider's
+prefix cache covers as much as possible:
+
+| # | Layer | Role | Changes when |
+|---|---|---|---|
+| 1 | **Constitution**: what she is, her world (rooms, blocks, records), how she speaks (plain chat, no markdown headings), the service floors (SPEC §7), the safety floors (SPEC §8), how to use tools and when to ask | instructions | app update |
+| 2 | **Persona**: the character card. Name, sex, temperament, voice, a few example exchanges | developer | the character changes |
+| 3 | **Manual index**: one line per manual chapter (building system §15), read with `manual.read` | developer | app update |
+| 4 | **What I know**: `memory/summary.md` (§4.8), at most 8 KB | developer | consolidation runs (§5.6) |
+| 5 | **History**: items since the session started or since the last compaction | — | every turn, by appending |
+| 6 | **This moment**: a short block appended to the new user item. Local time and weekday; time since her last message; the room and page the user is looking at, with a one-line summary; where her body is; the passive perceptions collected since the last turn (§4.1); wakes skipped since then (§4.11); how many self-started turns are left today | user | every turn |
+
+- The moment block stays in history as part of its user item. History is
+  never rewritten between compactions, so earlier moment blocks never break
+  the cache.
+- Room views are not injected. She asks for them with `room.view`, so the
+  context grows only when she needs to look.
+- The prompt texts live as versioned files with the agent's code. Their
+  version ids are written in the session log's meta line (§4.7).
+- The prompts are written in English. She answers in the user's language
+  (SPEC: the design must work for any language).
+
+### 4.5 Tools
+
+Every tool is a strict JSON-schema function. Output is text of at most 4 KB.
+Longer output is cut, and the cut is stated in the output.
+
+| Tool | Arguments | Backed by | Returns |
+|---|---|---|---|
+| `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
+| `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
+| `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
+| `records.write` | `create` \| `update` \| `delete`, with `type`, `id`, `fields` | data layer | the record id, or a consent request (§4.6) |
+| `memory.list` | — | her memory directory (§4.8) | paths with one-line descriptions |
+| `memory.read` | `path` | her memory directory | the file text; counts a use (§5.6) |
+| `memory.write` | `path`, `content`, `mode: 'replace' \| 'append'` | her memory directory: `notebook/` only | ok |
+| `chat.search` | `query`, `before?`, `after?`, `limit?` | the chat index (§4.7) | matching messages with time and session |
+| `manual.read` | `chapter` | the manual (building system §15) | the chapter |
+| `me.move` | `room`, `to: BodyPlacement` | `HerBody.move` (navigation §4.8) | `true` or `false` (pinned) |
+| `wake.set` | `Wake` without `id` (§4.11) | the wake store | the wake id, or the limit it hit |
+| `wake.list` | — | the wake store | her pending wakes |
+| `wake.cancel` | `id` | the wake store | ok |
+
+`room.change` ops include `art.put` and `art.remove`, so she can draw her
+own art from official blocks. Her view's `blocks` part (building system §15)
+shows her exactly what she placed.
+
+- **`room.change` is idempotent.** Its patch id is derived from the tool
+  call id. Before anything else, the tool asks room history whether that
+  request id is already committed (an open request to patch_log). If it is,
+  and the patch is identical, the tool returns that version as success,
+  without checking. Only a first execution is checked against the current
+  head. A call repeated after a resume therefore never fails as `stale`, and
+  never makes a second version (§5.3).
+- Her record writes need the data layer's "her" actor path, which data layer
+  §5.8 reserves but has not built yet. They also need a caller-supplied
+  idempotency key, so that a create repeated after a resume is not applied
+  twice. Both are open requests to that doc. So is reading a record's stored
+  `owner` before a write.
+- A `room.change` that returns `needs-consent` becomes a consent request.
+  `stale` returns the new head, and she views again before retrying.
+  `pinned` names the pinned nodes.
+- After 3 failing `room.change` calls on the same room in one turn, the tool
+  refuses further changes to that room for the rest of the turn. It tells her
+  to stop and write down what she learned in `notebook/` (building system
+  §12, "she abandons the change").
+- **Her rights over records come from the stored `owner`**, read by the
+  platform, never from her arguments (building system §10, "on whose
+  behalf"):
+
+  The platform also knows what started the turn, and that decides the
+  user's records (the author's decision, 2026-11-28):
+
+  | | `owner: 'me'` (hers) | `owner: 'user'`, in a turn a `message` started | `owner: 'user'`, in any other turn (`consent`, `wake`, greeting) |
+  |---|---|---|---|
+  | `create` | direct | — (she creates only her own) | — |
+  | `update` | direct | **direct, with an undo notice** | consent (§4.6) |
+  | `delete` | direct | consent (§4.6) | consent (§4.6) |
+
+  - **The undo notice.** A direct update of a user's record emits `act` and
+    a notice under her message. It names the record and the fields she
+    changed, from what to what. Its Undo writes the previous values back as
+    a compensating update by the user (building system §11). That is not
+    time travel: it is one recorded change. Undo is offered while the record
+    has not changed since. After that, the notice says it can no longer be
+    undone.
+  - A `message` turn means the user wrote to her in this turn. A message
+    that joins a running turn (§5.2) makes the rest of that turn count as
+    one too.
+
+### 4.6 Consent
+
+This is Codex's approval flow, reshaped for chat.
+
+1. **She asks.** The tool does not run. It stores the call (tool name and
+   exact arguments) as a consent request and returns `ok: false` with the
+   output `waiting for consent: <request>`. The agent emits
+   `consent-request` with a question built from the `reason` she gave.
+2. **The shell shows the question** with Allow and Decline chips under her
+   message. The turn goes on or ends as usual. Nothing waits.
+3. **Allow: the platform runs the stored call itself**, unchanged, against
+   the current state. A `room.change` whose base is no longer the head
+   returns `stale` here as usual. The result is delivered as
+   `Perception { kind: 'consent', granted: true, outcome }`. That starts a
+   turn in which she sees what happened and answers.
+4. **Decline** delivers `granted: false`. Nothing runs.
+5. **Expiry.** A request expires after 24 hours. It also expires when its
+   target changes: for a room change, when the room's head moves past its
+   base; for a record, when the record's `updatedAt` changes. An expired chip
+   is disabled.
+
+The model never re-sends a consented call. Only a user's tap runs one.
+
+### 4.7 Session log and chat index
+
+A session is one continuous history window. It ends when the next perception
+arrives after 3 hours of idleness, or after the local 04:00 day boundary.
+
+- **Log.** One append-only JSONL file per session:
+  `agent/sessions/YYYY/MM/DD/<session>.jsonl` in the app's documents
+  directory.
+  - The first line is meta: session id, character, model, prompt versions,
+    app version.
+  - The following lines are items (§4.2) and records: turn start and end with
+    the reason, usage, consent issued and used, compaction, notices.
+  - Lines are written as each item completes, and flushed at turn end.
+- **The log is the single source** for resuming a session (§5.1), for the
+  memory pipeline (§5.6), for demo recordings (§4.10) and for the trace view
+  (§4.9). Earlier messages for `Conversation.loadEarlier` are read from
+  earlier sessions' logs.
+- **Message ids.** Every user and her message has a stable id. It is the
+  perception id for a user's message, and the message id of `say` for hers.
+  The id is on its item's `meta`, in the chat index and in every phase-1 claim
+  that rests on it (§5.6).
+- **Deletions.** Deleting messages appends a `deleted` record listing their
+  ids to the log of the session they belong to, and writes the ids to a
+  deletion table. The log is never rewritten.
+- **One read filter.** Every path that reads messages back drops deleted
+  ids, through the same filter:
+  - resuming a session (§5.1);
+  - `loadEarlier`;
+  - the 6 messages a new session carries over (§5.2);
+  - compaction input (§5.4);
+  - phase-1 input (§5.6);
+  - the chat index;
+  - demo recordings and the trace view.
+
+  A summary item or compaction made before the deletion is regenerated
+  (§5.6).
+- **Chat index.** A SQLite FTS table of user and her messages (text, time,
+  session, item, message id). It is agent-owned and is not a user record.
+  `chat.search` reads it. Deleting messages deletes their index rows and
+  triggers §5.6's deletion handling.
+
+### 4.8 Memory files
+
+```
+agent/memory/
+  summary.md                  # what she knows about the user; written only by consolidation; injected as layer 4
+  sessions/<session>.md       # phase-1 output per session: a faithful account plus a one-line recap
+  notebook/*.md               # her own notes; she reads and writes them with her tools
+  diary/YYYY-MM-DD.md         # her diary, one per day she was with the user
+```
+
+- `summary.md` has the sections `## About you`, `## What you've asked of me`,
+  `## Open threads` and `## Our history`. The last one holds pointers to
+  `sessions/` files, each with one sentence saying when it matters.
+- An index table (SQLite) keeps, per `sessions/` file: its source session,
+  when it was generated, `uses` and `lastUsed`.
+- Diary and chat are what the user may export (SPEC §5). The notebook and the
+  summary are hers in the story but readable on the device (ADR-0007).
+
+### 4.9 Trace view
+
+A development and showcase screen. Per turn it shows:
+
+- the size of each context layer, and cached against uncached input tokens;
+- every sampling request;
+- tool calls with their arguments and outputs;
+- room versions created;
+- the reasoning summary, labelled as the model's;
+- latency and an estimated cost.
+
+It reads the session log only. It never shows the key.
+
+### 4.10 Demo mode
+
+- **Without a key**, the settings offer a demo. It starts a fresh demo
+  profile: rooms, records and memory separate from the user's.
+- It plays a recorded session. The user taps to send each scripted user
+  line. A replay model client returns the recorded model streams in order.
+  Tools run for real, so rooms change, animate and can be undone live.
+- A recording is a session log plus the raw model streams, shipped with the
+  app. A user line that is not in the script gets a fixed localized reply
+  pointing to the settings.
+
+### 4.11 Her own wakes
+
+She may set wakes for herself. A wake is a mechanism; when to set one, and
+what to do on waking, is hers (PRINCIPLES §2).
+
+```ts
+interface Wake {
+  id: string
+  note: string                    // why: shown to her on waking, and in the trace
+  when:
+    | { at: string }                                        // a local time
+    | { trigger: 'room-opened'; room: string }
+    | { trigger: 'record-changed'; type: TypeName; id?: string }
+    | { trigger: 'idle'; hours: number }                    // the user hasn't written for this long
+  repeat?: 'daily'                // time wakes only
+  notify?: string                 // time wakes only: a notification she writes now, shown if the app is closed
+  expires?: string                // default: 7 days after it was set
+}
+```
+
+**Limits.** These are platform floors; she is told about them in the manual.
+
+| Limit | Default |
+|---|---|
+| Self-started turns per local day (wakes plus greetings, §4.12) | 6 |
+| Pending wakes | 10 |
+| Minimum gap between two self-started turns | 30 minutes |
+| Repeating wakes | 3 |
+
+A `wake.set` that would break a limit is refused with the limit's name.
+A wake that fires after the daily limit is reached is dropped. She sees it in
+the next turn's moment block ("a wake I set was skipped: …").
+
+**Firing.**
+
+- **Triggers** are checked against passive perceptions while the app is
+  running. `idle` is also checked when the app opens. A trigger wake fires
+  once, then is removed.
+- **A time wake due while the app is open** fires at its time.
+- **A time wake due while the app is closed:**
+  - If it has `notify`, the OS shows that text as a local notification at
+    the time. Its tap opens the app, and the wake turn runs.
+  - On the next open, a wake that is still unfired and less than 12 hours
+    late fires once.
+  - A wake more than 12 hours late is dropped and reported to her as
+    skipped.
+- **A firing starts a turn.** It runs with
+  `Perception { kind: 'wake' }`. The user item tells her the wake's note.
+  She may then say something, act quietly, or do nothing.
+
+The `notify` notification needs the local-notification module (§8). Until
+that module exists, `notify` is refused and time wakes fire only while the
+app is open or on catch-up.
+
+### 4.12 Models and effort
+
+A **model profile** names an adapter, a base URL, a key and two models:
+`main` and `aux`. Each purpose uses one of the two:
+
+| Purpose | Model | Effort |
+|---|---|---|
+| Chat and work turns, message, consent and wake turns | `main` | `low`; raised by the work level, below |
+| The first-open-of-the-day greeting | `aux` | `low` |
+| Compaction (§5.4) | `aux` | `low` |
+| Memory phase 1 (§5.6) | `aux` | `low` |
+| Memory phase 2 and the diary (§5.6) | `main` | `low` |
+
+The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
+`aux = gpt-6.1-terra`. Other providers ship as unverified profile templates
+(§4.3.2), and the user fills in the key and model ids.
+
+- **Work level.** A turn starts at `low`. After her first `room.view`,
+  `room.change` or `manual.read` in a turn, the rest of that turn's requests
+  use `medium`. After a `room.change` the checker refuses, they use `high`.
+  The level never goes down within a turn. It changes only the request's
+  effort, so the prompt prefix and its cache are unaffected.
+- `gpt-6.2-sol` does not accept effort `none`; `low` is its floor. A model
+  without effort levels ignores the work level.
+- **Greeting.** On the first `app-opened` of a local day, a greeting turn
+  runs, if the setting is on (§5.7). It counts as a self-started turn
+  (§4.11). It sees the persona, the summary and the moment block, and it has
+  no tools. The `app-opened` perception still also reaches the next turn
+  as usual.
+- Model ids and their effort levels are settings with these defaults, so a
+  renamed or retired model needs no code change.
+
+## 5. Runtime / Lifecycle Semantics
+
+### 5.1 Startup
+
+1. Load settings and the key (§5.7). With no key, the status is `needs-key`,
+   or `demo` once a demo is running.
+2. Load `summary.md` and the persona.
+3. If the last session is still open (§4.7), rebuild its history from the
+   log: the items after its last compaction.
+4. Send `app-opened` to the memory pipeline (§5.6). The app does not wait
+   for it.
+
+### 5.2 A turn
+
+1. The runner takes the next turn-starting perception: `message`,
+   `consent`, `wake`, or the daily greeting (§4.12). Only one turn runs at a
+   time. Passive perceptions are only collected (§4.1).
+2. The crisis floor checks a `message` (§5.8).
+3. Open a new session if the last one has ended (§4.7). A new session's
+   history starts with:
+   - a `summary` item holding the previous session's recap (its phase-1
+     output when ready, otherwise the last compaction summary);
+   - the last 6 messages that are not deleted, verbatim (§4.7).
+4. Append the user item: the perception, rendered, plus the moment block.
+5. Check compaction (§5.4).
+6. Sample (§4.3). Stream the text out.
+7. If the response holds tool calls, run them one by one in order, append
+   each output, and go to 5. If it holds none, the turn is `done`.
+8. **Caps.** A turn may make at most 12 sampling requests and 24 tool calls.
+   When either is reached, one last request runs with `tool_choice: "none"`,
+   so she can tell the user where she got to. The turn then ends with
+   `step-cap`.
+9. **Daily budget** (optional, §5.7). When the estimated spend for the day
+   reaches the cap, the turn ends with `budget` and a `budget-reached`
+   notice.
+10. Write `turn-end`. Run the post-turn compaction check.
+
+A `message` that arrives during a turn is appended as a user item before the
+next sampling request of that turn, like Codex's pending input. If the turn
+has no further request, the message starts the next turn.
+
+### 5.3 Interruption and resume
+
+- `interrupt()` cancels the stream. Every pending call gets a synthesized
+  output, `ok: false, "aborted"`, and the turn ends `interrupted`.
+- **When the app is backgrounded mid-turn**, the stream may die. On resume:
+  - items already in the log stand;
+  - a tool call with no output is re-run. `room.change` first looks up its
+    request id and returns an already committed result unchanged.
+    `records.write` is idempotent by its key (§4.5). Neither re-checks
+    against a head it has already moved;
+  - the sampling request is sent again from the logged history.
+- There is no background execution. Work left when the app is closed waits
+  for the next open.
+
+### 5.4 Compaction
+
+- **When.** Before a sampling request, if the estimated input exceeds 70% of
+  the model's context window or the configured cap (default 60k tokens,
+  whichever is lower). After a turn, by the same test.
+- **How** (Codex local compaction):
+  1. One request: the current history plus the compaction prompt. The
+     prompt asks for what was talked about; what the user said about
+     themselves, their plans and requests; what she did (room versions,
+     records); her promises and open threads; and the tone.
+  2. Build the replacement history: user messages, newest first, verbatim,
+     up to 4k tokens in total, restored to their original order; then one
+     `summary` item.
+  3. Encrypted reasoning items are dropped. A tool call and its output are
+     never separated.
+- **Atomic.** The replacement is written to the log as one `compaction`
+  record and takes effect at once. Earlier lines stay in the log.
+- **If compaction fails**, drop the oldest whole turns until the input fits,
+  keeping the prefix layers.
+
+### 5.5 Session end
+
+When a session ends (§4.7), it is queued for phase 1 (§5.6).
+
+### 5.6 Memory pipeline
+
+This is Codex's two phases, run in the foreground app.
+
+**Trigger.** It runs on `app-opened`, and after a turn that opened a new
+session. At most one run at a time, and at most once per hour. It runs
+alongside chat and never blocks a turn.
+
+**Phase 1: per session.** For each ended session with no `sessions/` file
+yet, one request gets the session's messages that are not deleted, each
+with its message id, and her tool calls. It returns structured output:
+`{ account, recap, claims: { text, messages: string[] }[] }`. Every claim
+lists the ids of the messages it rests on. The extraction prompt follows Codex's
+rules, recast for a companion:
+
+- keep the user's own words apart from her guesses and suggestions;
+- keep a stated preference only as broad as the user stated it;
+- record promises and open threads;
+- never invent;
+- leave out anything said about a third party that the user asked to keep
+  private.
+
+The output is written to `sessions/<session>.md` and indexed. The claims
+and their message ids also go to a claims table.
+
+**Phase 2: consolidation.** When new `sessions/` files exist, or some were
+deleted, one request gets:
+
+- the current `summary.md`;
+- the new phase-1 outputs;
+- the claims that lost all their messages to deletion, quoted. Claims that
+  keep some messages are not listed: they still stand;
+- the index ranks.
+
+It returns the new `summary.md`, at most 8 KB, with these rules:
+
+- ground every claim in a source;
+- later corrections win;
+- remove the quoted claims and anything that rests only on them;
+- never restore a corrected or deleted claim.
+
+The previous version is kept as `summary.<n>.md`, the last 5 versions.
+
+**Selection, a crude forgetting.** Phase-2 input is ranked by `uses`, then by
+`lastUsed` or the generation time. Files unused for 90 days and older than
+90 days are left out of consolidation. They stay on disk and in the chat
+index.
+
+**Deletion.** When the user deletes chat messages (§4.7):
+
+1. Claims whose messages are now all deleted are marked lost in the claims
+   table.
+2. The affected sessions' phase-1 files are regenerated from what remains. A
+   session with nothing left loses its file. A compaction or recap made
+   from the deleted messages is regenerated the same way.
+3. Phase 2 runs with the lost claims quoted, so impressions distilled from
+   deleted chat disappear (SPEC §5).
+
+This works the same for one message as for a whole session.
+
+**Diary.** On the first app open of a day that follows a day with sessions,
+one request in her persona writes `diary/<that day>.md`. It works from that
+day's recaps and her notebook.
+
+### 5.7 Settings
+
+| Setting | Default |
+|---|---|
+| API key | none. Stored in the OS secure store. On web, where there is no secure store, it is kept in memory for the session only |
+| Model profile | the verified OpenAI profile (§4.12); others can be added |
+| Base URL | per profile; the provider's default |
+| Daily greeting | on |
+| Daily spending cap | off |
+| Character | chosen at first launch from the four shipped characters |
+
+- **Characters.** Four ship: a woman and a man, each in a calm and a lively
+  version. Each is a persona file: name, sex, temperament, voice, example
+  exchanges, and pacing (characters per second while typing, and the pause
+  between bubbles). The character is fixed for an install's profile.
+  Choosing another one starts a separate profile, with its own memory,
+  session log and wakes. The user's records and rooms are shared.
+
+### 5.8 Crisis floor
+
+This floor runs independently of the turn runner (SPEC §8, §11.8).
+
+1. Each `message` goes through local rules (multilingual patterns) and,
+   when the profile's provider offers one (OpenAI does), its moderation
+   endpoint, in parallel with the turn. Otherwise the rules alone apply.
+2. If either flags self-harm, two things happen:
+   - a developer note joins that turn's user item, asking her to comfort
+     briefly, give the helpline in her own words and not keep the user
+     talking;
+   - when the turn ends, if her messages lack a helpline from the region
+     table, the system adds a helpline card. It is styled as the system, not
+     as her, and comes with a `helpline` notice.
+3. **A late result still counts.** The check is keyed by the message id. If
+   moderation flags a message after the turn that answered it has ended (or
+   was interrupted), the card is added at once, under that message, unless a
+   helpline from the region table already followed it. The next turn's user
+   item carries the developer note. A message gets at most one card.
+4. The region comes from the device locale. The table covers a few regions
+   plus an international directory as a fallback.
+
+Romantic and sexual content is handled by the constitution only in this
+build. No classifier is used (§8).
+
+## 6. Invariants
+
+1. **Single writer.** One turn at a time. All writes to history, the log, the
+   memory files and the tools happen inside the runner or the memory
+   pipeline. The pipeline writes only `sessions/`, `summary*.md`, `diary/`
+   and the index.
+2. **History is append-only between compactions.** A compaction replaces it
+   atomically, and the log keeps everything before it.
+3. **Every tool call has exactly one output** before the next sampling
+   request. Synthesized outputs cover aborts. Orphan outputs are removed.
+4. **Tool failures go back to the model** as `ok: false` outputs. A failure
+   never ends a turn by itself.
+5. **She acts only through owners' interfaces:**
+   - rooms through `RoomHistory.change` with `actor: 'her'`, after the
+     checker;
+   - records through the data layer;
+   - her body through `HerBody.move`.
+6. **A consented call runs only from a user's tap.** It runs exactly as
+   stored, and at most once. The model never re-sends it.
+7. **The key appears nowhere** but the secure store and the request header.
+   That excludes log lines, trace screens, history items, error messages and
+   crash reports. Requests go only to the configured base URL.
+8. **No mechanism signs its work.** No injected text says that a summary,
+   recap or memory came from another model, assistant or system. Codex's
+   summary prefix ("another language model…") is replaced by first-person
+   framing ("what I remember of our conversation so far"). Epistemic sources
+   are kept ("you said", "I noted").
+9. **The user's message is never lost.** It is in the log before the first
+   sampling request. If the turn fails, it stays, and the next successful
+   turn answers it.
+10. **The summary is grounded.** Every claim in `summary.md` has a source in
+    `sessions/`. After a source is deleted, the next consolidation removes
+    claims that only it supported.
+11. **The helpline follows every flagged message**, whether the flag came
+    before, during or after the turn that answered it (§5.8).
+12. **No server.** The agent talks only to the configured model and
+    moderation endpoints.
+13. **Self-started turns stay within the limits of §4.11**, whatever she
+    asks for. Only `message`, `consent`, `wake` and the daily greeting start
+    a turn.
+
+## 7. Failure Modes and Validation
+
+| Failure | Behaviour |
+|---|---|
+| No key | Status `needs-key`. Her figure and the dialog show a `no-key` notice in the system's voice that links to settings. Rooms, records and undo keep working (SPEC §7, floor 5) |
+| 401 or 403 | `bad-key` notice. The message is kept, and the next turn retries it |
+| Network down, or 5xx after retries | `unreachable` notice and status `offline`. The message is kept, and a retry action is offered. No reply is invented |
+| 429 after retries | `rate-limited` notice. Same as above |
+| The model returns no text for a `message` turn | One retry. Then a `reply-failed` notice |
+| Tool arguments fail the schema | `ok: false` with the schema error. Counts toward the caps |
+| `room.change` stale, pinned or refused by the checker | Returned to her with details (§4.5) |
+| Context too long | Compact, then retry once (§4.3, §5.4) |
+| Compaction fails | Drop the oldest turns (§5.4) |
+| Memory pipeline fails | Retried at the next trigger. Never surfaced in chat |
+| Malformed log line | Skipped, with a warning in the trace. Never a crash |
+| Daily cap reached | The turn ends `budget`, with a `budget-reached` notice |
+
+**Validation** runs with the replay model client, so no network is needed:
+
+- **The loop:** it ends on a text-only response; it follows up after tool
+  calls; it enforces the caps; pending messages join at the next request.
+- **Pairing:** every call has an output, after interrupts and resumes too.
+- **Resume:** `room.change` replayed after a simulated background kill
+  returns the committed version. No double versions.
+- **Consent:** the stored call runs once on Allow, never on Decline, and
+  never after expiry. A stale base returns `stale`.
+- **Wakes:** the daily limit, the minimum gap and the pending limit hold. A
+  wake that is more than 12 hours late is dropped and reported. Passive
+  perceptions never start a turn.
+- **Work level:** effort rises after a building tool and never falls within
+  the turn.
+- **Compaction:** the replacement holds the summary plus recent user messages
+  within budget, and no call or output is split.
+- **The key:** a test scans the logs, traces and history for the test key.
+- **Crisis:** a flagged message always ends with a helpline present. Replay
+  covers flags before the reply, during it, after the turn ended, and after
+  an interrupt. Each gets exactly one card when her reply lacks the
+  helpline.
+- **The memory pipeline:** deleting a session's chat removes claims supported
+  only by it, using a fixed recorded consolidation.
+- **Deleting one message:** delete one stated preference, then restart, page
+  back with `loadEarlier`, open a new session and regenerate the summary.
+  The message appears nowhere, and the preference is gone from
+  `summary.md`. Claims resting on other messages stay.
+- **Record rights:**
+  - in a `message` turn, updating a user's task is direct, and its notice's
+    Undo restores the previous values;
+  - in wake and consent turns, the same update needs consent;
+  - deleting a user's task needs consent in every turn;
+  - her own records are always direct;
+  - Undo is refused once the record has changed again.
+- **Resume after commit:** simulate an exit between the room-history commit
+  and the tool output reaching the log. The re-run returns the committed
+  version as success, and no second version is made.
+- **Scenarios:** recorded real sessions replay to the same room versions and
+  records.
+
+## 8. Deferred Scope
+
+- **A local-notification module**, shared by reminders for the user's
+  records (SPEC §11.1) and by her wakes' `notify` (§4.11). It waits for its
+  own design.
+- **Her view, the checker and its size classifier** are specified in
+  [design_her_view.md](design_her_view.md), which `room.view` and
+  `room.change` depend on. It has no code yet.
+- **More of her building.** Source patches and data-schema patches, her undo
+  of her own changes, and blueprints.
+- **Live verification of the non-OpenAI adapters.** Until then they are
+  fixture-tested only (§4.3.2).
+- Web search; images in chat.
+- Proactive messages and any background work.
+- A content classifier for romantic and sexual content.
+- **The closed mind** replacing this agent behind `Mind`. Moving the user's
+  history to it is out of scope for the showcase.
+
+## 9. Changelog
+
+Full history: [General Agent Changelog](changelog/design_agent.md).

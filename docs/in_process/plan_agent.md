@@ -1,0 +1,182 @@
+# Showcase Agent: Implementation Plan
+
+**Type:** New Feat
+**Status:** In progress
+**Priority:** High
+**Date:** 2026-11-28
+**Owner:** fullstack
+**Related work:** `docs/decisions/ADR-0007-showcase-general-agent.md`, `docs/design_agent.md`, `docs/design_her_view.md`, `docs/design_building_system.md` §11–§15, `docs/ui/design_navigation.md` §4.7, §4.8, `docs/design_data_layer.md` §5.8, `docs/design_isolated_engine.md` §4.3, `docs/design_patch_log.md` §4.4, §4.6
+---
+## Part I — Requester Intent and Use Cases
+
+Source: the author, in conversation on 2026-11-28.
+
+- **Why now.** Her real AI system (the mind) is hard and slow to build. The
+  author wants a general agent now, in the style of Codex or Claude Code,
+  using their memory and execution approach, so that the app's whole flow
+  runs end to end.
+- **What the build is for.** The early version will be open source. It is
+  for interviews and an early showcase only. There is no billing and no
+  official release, so much of what a launch needs can be skipped.
+- **Open and closed.** The author does not want the mind system open source.
+  The general agent is open source, integrated into the local app. A user
+  enters their own API key in the app and gets the full experience without
+  any cloud service.
+- **Provider and architecture.** The agent system follows the open-source
+  Codex code closely. Providers stay open: at least GPT, Claude, Gemini and
+  open models such as Kimi, behind one unified interface. Only a GPT key is
+  provided for verification. The others need only their formats supported.
+- **Models.** GPT Sol 6.2 is the main model and gpt-6.1-terra is the helper.
+  The default reasoning effort is low, or none if that can be set. Effort
+  rises to medium or high when she works.
+- **When she runs.** For now she is called only when the user talks to her.
+  This is a compromise with the cost of LLMs. One exception: a cheap model
+  may greet the user, for example on the first app open of the day. She can
+  also wake herself, with timers or trigger conditions, under a total limit.
+- **Feel.** Latency is not a problem. The goal is a real conversation:
+  messages arrive one at a time, which stands in for typing and thinking
+  time.
+- **What she can build.** In the showcase she can place and adjust official
+  blueprints, and draw her own art from blocks.
+- **Characters.** All four characters ship: a woman and a man, each calm or
+  lively. Their names and personas follow the author-approved drafts
+  (Juni, Rowan, Bree, Tay).
+- **Checking.** The rendered-layout checks (layer 3) are in the showcase.
+  The showcase runs everything on the phone. Removing or hiding something the
+  user placed is a major change, and so is changing more than half a page.
+- **Release.** The product name is BerryCubby. The code is Apache-2.0, and
+  the art assets are all rights reserved.
+---
+## Part II — Plan Author Analysis and Proposed Design
+
+This part is the plan author's (Claude's) proposal. It has not been approved
+by the author except where it cites Part I.
+
+### 1. Contracts this plan builds
+
+- [design_agent.md](../design_agent.md): the `Mind` interface, the turn loop,
+  the model adapters, context, tools, consent, wakes, memory, demo mode, the
+  trace view and the crisis floor.
+- [design_her_view.md](../design_her_view.md): the trial render, her view,
+  the checker and the size classifier.
+
+Both docs are `Approved for implementation` (2026-11-28).
+
+### 2. Open requests to other docs
+
+Each must be settled before the step that needs it.
+
+| Doc | Change | Needed by |
+|---|---|---|
+| design_navigation §4.7 | `Conversation` and `Message` gain streaming state, bubble pacing, notices, consent chips and the helpline card | W2 |
+| design_data_layer §5.8 | Her write path (`owner: 'me'`, actor `her`), a caller idempotency key for creates, and reading a record's stored `owner` before a write | W6 |
+| design_isolated_engine §4.3 | A trial expansion turn: expand a candidate document for a page instance against current state, return JSON render nodes and the state revision, change nothing | W4 |
+| design_patch_log §4.6 | A committed-result lookup by request id, so a re-run after resume returns the committed version before any check | W6 |
+| a new local-notification design | Scheduled local notifications, shared by reminders and her wakes' `notify` | W7 |
+
+### 3. Foundations, from the first step
+
+Three things must exist from the first step, because tests, replay and the
+demo all depend on them:
+
+- **An injectable clock.** No module reads the system time directly.
+- **Seeded randomness.**
+- **Model record and replay.** Every adapter call can be recorded, and
+  replayed by a replay client. Tests, the demo mode and scenario tests run on
+  replay.
+
+### 4. Work units
+
+| Unit | Builds | Depends on | Done when |
+|---|---|---|---|
+| **W1** Model layer | `ModelRequest`/`ModelEvent`/`ModelAdapter`; the `openai-responses` adapter; capability records; the replay client and recorder; local schema validation; retries | design_agent approved | A live streamed call with tools works on the author's key. Conformance fixtures pass. A key-leak scan passes |
+| **W2** She talks | Session log; turn runner with caps; context layers 1–6; the four English personas moved from `local_notes/` into the app; the `Mind` binding behind `Conversation`; bubble pacing; settings with model profiles and the key in secure store | W1, navigation §4.7 | The author chats with each character on Android and web. Messages survive a restart. A backgrounded turn resumes |
+| **W3** She remembers | Compaction; chat index and `chat.search`; memory files and tools; phase 1 with claim-to-message ids, phase 2 and the diary; message deletion with one read filter | W2 | Replay tests: compaction keeps pairs. Delete one stated preference, then restart, `loadEarlier`, open a new session and regenerate the summary: it appears nowhere. A simulated week on the injected clock produces sensible summaries and diaries |
+| **W4** Trial render and her view | Measure host; the engine's trial expansion; trial render in two variants; the view's six parts; the render cache keyed by state revision | design_her_view approved, engine §4.3 | Measure-parity and trial-expansion parity (params, script-function expressions) pass on Android and web. Updating a task on the same head shows in the next view. View snapshots of the bundled rooms are reviewed |
+| **W5** Checker | Layers 2 and 3; findings and their format; the size classifier; **arrange mode's commit path** (`app/src/shell/arrangeRoom.ts`) routed through the checker | W4 | Fixtures: one per finding code, both variants. The classifier table passes. Pins: the same item moves for the user and is refused to her. From the real drag gesture, an illegal drop shows its finding and leaves the head unchanged, and a legal one commits exactly once. Budget measured on a mid-range Android phone |
+| **W6** She builds | `room.view` (with `page` and `node`), `room.change` (with the committed-result lookup), `records.*` with owner-based rights, `me.move`; the consent flow and its chips | W2, W5, data layer §5.8, patch_log lookup | She places a note, draws art and is refused with fixable findings. She asks before a major change. In a turn the user's message started, she updates a user's record directly, and Undo restores it. In wake turns she asks first. She always asks before deleting a user's record. She edits her own records directly. An exit between commit and tool output resumes to success, with no second version. Undo works on everything she did |
+| **W7** She wakes | Wakes, triggers and limits; the daily greeting; `notify` | W2, the notification design | Limit tests pass. A time wake fires on open and from a notification tap |
+| **W8** Safety and trace | The crisis floor (rules, plus moderation where offered, keyed by message id); the trace view | W2 | Replay: flags before, during and after the turn, and after an interrupt, each end with exactly one helpline when her reply lacks it. The trace shows layers, cache, tools, versions and cost without the key |
+| **W9** Demo mode | Demo profile; recorded scripted session; replay | W6 | The demo plays end to end with no key, and rooms change live |
+| **W10** Other adapters | `anthropic-messages`, `gemini`, `openai-chat` | W1 | Conformance fixtures pass. The settings label them unverified |
+| **W11** Open-source release | `LICENSE` (Apache-2.0), `NOTICE` crediting Codex, asset notices (all rights reserved), a git-history audit, README, a demo video | W9 | The repo can be published |
+
+### 5. Order and parallelism
+
+- **The talking path:** W1 → W2 → W3. This is the shortest way to show
+  her alive.
+- **The building path:** W4 → W5 can run in parallel with W2–W3. It touches
+  different files (`app/src/view/`, `app/src/checker/`) and depends only on
+  design_her_view and the engine request.
+- **Then** W6, then W7, W8 and W9. W10 can happen any time after W1.
+
+### 6. Docs after each unit
+
+At the end of each unit, on command (CLAUDE.md rule 5):
+
+- the owning design doc's status moves to `Partially built`;
+- its `> **Code:**` line claims the new paths;
+- its changelog records what was built.
+
+### 7. Risks
+
+- **Measure parity (W4).** If offscreen text sizes don't match the screen,
+  layer 3 is wrong. Measure this first in W4, before any rule is written.
+- **Model behaviour with blocks (W6).** Whether she draws good art and fixes
+  findings is the least known part. A small set of recorded attempts early in
+  W6 shows whether the findings format or the manual needs work.
+- **Cost per turn.** Measure it in W2 with the trace (cached and uncached
+  tokens), before memory adds calls.
+
+### 8. Not in scope
+
+- The closed mind.
+- Billing and quotas.
+- Background execution.
+- Source patches.
+- Live verification of non-OpenAI providers.
+---
+## Track
+
+### Plan created
+**Date:** 2026-11-28
+**Author:** Claude
+**Change:** Wrote the plan from the author's decisions of 2026-11-28, ADR-0007 (accepted) and the two design docs: design_agent 0.3.1 and design_her_view 0.1.0, both in review.
+**Result:** Eleven work units, two parallel paths, and four open requests to other docs.
+**Next:** The author reviews design_agent and design_her_view. Then W1 starts.
+---
+### Review fixes (GPT review of the three docs)
+**Date:** 2026-11-28
+**Author:** Claude
+**Change:** The author asked for all nine review findings to be applied. Nothing was disputed.
+- design_agent 0.4.0:
+  - she updates or deletes a user's record only with consent, judged by the stored `owner`, in every kind of turn;
+  - a committed-result lookup runs before any check on `room.change`;
+  - messages have stable ids, deletions are recorded per message, and every read path uses one filter; phase-1 claims carry message ids;
+  - a late moderation flag still adds the helpline card;
+  - `room.view` takes `page` and `node`.
+- design_her_view 0.2.0:
+  - pages are expanded by a trial turn inside the isolated engine, not from a bindings snapshot;
+  - the render cache is keyed by page instance and state revision;
+  - pins bind only her, as patch_log already does;
+  - arrange mode's commit path goes through the checker.
+- This plan: W5 now covers arrange mode; the open requests and acceptance criteria are updated.
+**Result:** Both design docs stay In Review until the author approves.
+**Next:** The author reviews. Claude's alternative was not adopted: let user-message turns update the user's records without consent. Consent is required everywhere for now.
+---
+### Record rights by what started the turn
+**Date:** 2026-11-28
+**Author:** Claude
+**Change:** The author adopted Claude's alternative, which supersedes the "consent required everywhere" note in the previous entry.
+- In a turn the user's message started, she may update the user's records directly, with an undo notice.
+- In wake, consent and greeting turns, updating them needs consent.
+- Deleting them always needs consent.
+**Result:** design_agent 0.4.1; W6 acceptance updated.
+**Next:** The author reviews both design docs for approval.
+---
+### Approved; W1 started
+**Date:** 2026-11-28
+**Author:** Claude
+**Change:** The author approved design_agent (0.4.2) and design_her_view (0.2.1) and asked to start W1.
+**Result:** W1 is in progress.
+**Next:** Settle navigation §4.7 before W2 and the engine trial expansion before W4.

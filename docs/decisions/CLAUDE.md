@@ -22,5 +22,6 @@ docs/decisions/
 |-- ADR-0003-storage-follows-ownership.md # user's data on the device, her mind on the server; rejected: all local, all cloud
 |-- ADR-0004-pixel-block-art-direction.md # official 3pt blocks with materials; rejected: hand-drawn components, image generation, her colours
 |-- ADR-0005-skia-block-canvas.md   # Skia draws the block canvas, nearest-neighbour; rejected: RN Image, native per platform
-`-- ADR-0006-room-history-snapshots.md # rooms keep linear content-addressed snapshots; rejected: operation log replay, full snapshots, undo stack, CRDT
+|-- ADR-0006-room-history-snapshots.md # rooms keep linear content-addressed snapshots; rejected: operation log replay, full snapshots, undo stack, CRDT
+`-- ADR-0007-showcase-general-agent.md # open-source showcase: on-device BYOK agent ported from Codex; rejected: wait for the mind, server agent, from scratch
 ```
