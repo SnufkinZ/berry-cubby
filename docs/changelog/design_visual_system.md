@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.4
+
+- §4.3: `Input` gains `kind: 'secret'`: masked, with no autocorrect, capitalization or autofill (used for API keys).
+
 ## 0.3.3
 
 - §4.3: `Button` gains `checked`; when set, it is announced as a radio

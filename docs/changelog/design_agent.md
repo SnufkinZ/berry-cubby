@@ -2,6 +2,12 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.5.0
+
+- Built: the model layer (`ModelRequest`, `ModelEvent`, `ModelAdapter`), the `openai-responses` adapter, capability records, retries, local argument validation, record and replay, the injectable clock and seeded randomness; the key store and the settings key field with a connection test.
+- §4.3.4: strict schemas send optional properties as nullable, and their nulls are dropped before validation; tool names are mapped to a wire-safe form; unknown models get conservative capabilities; retries happen only before a request's first event, never past a 60 s `retry-after` or an exhausted quota; the key travels only in the header and provider errors are redacted; calls are recorded at the interface, one line per call.
+- §5.7: the key is readable only while the device is unlocked and is not migrated; settings offer a connection test.
+
 ## 0.4.2
 
 - Approved for implementation by the author (2026-11-28).

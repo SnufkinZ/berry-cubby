@@ -1,14 +1,14 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.4.2
-> **Status:** Approved for implementation
+> **Version:** 0.5.0
+> **Status:** Partially built (model layer, OpenAI adapter, record and replay, key settings; runner, context, tools, memory and the rest pending)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
+> **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`
 
-No code exists yet. When it is built, this doc will claim the agent's code
-directory (`app/src/agent/`) and the binding that replaces the placeholder
-reply in the interim conversation store (design_navigation §4.7).
+The binding that replaces the placeholder reply in the interim conversation
+store (design_navigation §4.7) belongs to this doc.
 
 ---
 
@@ -289,6 +289,15 @@ conservative defaults.
 - **Tool arguments are validated locally** against the tool's JSON Schema,
   whether or not the provider enforced it. A failure becomes an `ok: false`
   output (§6.4).
+- **Strict schemas.** Where a model takes strict schemas, every property is
+  sent as required and the optional ones as nullable. A `null` for an
+  optional property means "absent" and is dropped before local validation.
+- **Tool names.** Our names are dotted (`room.view`). Providers accept only
+  letters, digits, `_` and `-`, so each request maps names to a wire-safe
+  form and maps returned calls back exactly.
+- **Unknown models** get the adapter's conservative capability record: no
+  effort and no reasoning replay, so a model without reasoning is not
+  refused.
 - **One call at a time.** If a model returns several calls in one response
   anyway, they run one by one in order.
 - **Reasoning is replayed only to the same adapter and model** that produced
@@ -297,9 +306,22 @@ conservative defaults.
 - **Retries.** Network errors, rate limits and overload are retried up to 4
   times with exponential backoff (1, 2, 4, 8 s), following `retry-after`
   when given.
+  - A request is retried only before its first event. Once text has
+    reached her bubble, a restart would repeat it, so a later failure ends
+    the request.
+  - A `retry-after` longer than 60 s, and an exhausted quota, are not
+    retried.
   - `auth` is not retried: the status becomes `needs-key`, with a `bad-key`
     notice.
   - `context-too-long` triggers one compaction (§5.4) and one retry.
+- **The key** is sent only in the request header. It is read from the key
+  store at call time and never placed in a `ModelRequest`. Error text from
+  a provider is redacted, including masked key fragments, before it is kept
+  or shown.
+- **Record and replay.** Every call can be recorded at this interface: the
+  `ModelRequest` and its `ModelEvent`s, or its typed error, one JSON line
+  per call, after retries. A replay client returns recorded calls in order
+  and can fail a test when a live request drifts from the recorded one.
 - **Usage.** Every request records usage in the session log (§4.7). Cost
   estimates use a price table per model, editable in settings.
 - **Conformance.** Each adapter has fixture tests:
@@ -740,13 +762,17 @@ day's recaps and her notebook.
 
 | Setting | Default |
 |---|---|
-| API key | none. Stored in the OS secure store. On web, where there is no secure store, it is kept in memory for the session only |
+| API key | none. Stored in the OS secure store, readable only while the device is unlocked and never migrated to another device. On web, where there is no secure store, it is kept in memory for the session only |
 | Model profile | the verified OpenAI profile (§4.12); others can be added |
 | Base URL | per profile; the provider's default |
 | Daily greeting | on |
 | Daily spending cap | off |
 | Character | chosen at first launch from the four shipped characters |
 
+- **Connection test.** Once a key is saved, settings offer a test: one
+  streamed request in which the model calls a test tool, gets its output
+  and replies. The result names the model and the time taken, or the
+  failure kind (§7). It is the live check of the verified adapter.
 - **Characters.** Four ship: a woman and a man, each in a calm and a lively
   version. Each is a persona file: name, sex, temperament, voice, example
   exchanges, and pacing (characters per second while typing, and the pause

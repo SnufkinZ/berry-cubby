@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.5.2
+
+- §4.1 route table: settings also hold her model settings (design_agent §5.7).
+
 ## 0.5.1
 
 - §5.9 says the product name (BerryCubby), formerly "the codename", is never

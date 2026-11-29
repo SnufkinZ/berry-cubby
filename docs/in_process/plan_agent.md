@@ -180,3 +180,10 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** The author approved design_agent (0.4.2) and design_her_view (0.2.1) and asked to start W1.
 **Result:** W1 is in progress.
 **Next:** Settle navigation §4.7 before W2 and the engine trial expansion before W4.
+---
+### W1 built
+**Date:** 2026-11-29
+**Author:** Claude
+**Change:** Built the model layer in `app/src/agent/`: the provider-neutral interface, the `openai-responses` adapter, capability records, retries, local argument validation, interface-level record and replay, the injectable clock and seeded randomness, conformance fixtures and a key-leak scan. At the author's request, the key field and a connection test moved forward from W2 into settings (`expo-secure-store` on native, memory on web).
+**Result:** The author ran the connection test on web: `gpt-6.2-sol` called the test tool and streamed its reply in 3.3 s. design_agent is Partially built (0.5.0).
+**Next:** On-device checks (secure store, `expo/fetch` streaming) move to W2, which also needs the navigation §4.7 amendment first.

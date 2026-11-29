@@ -1,7 +1,7 @@
 # Visual System (Design Tokens and Base Components)
 
 > **Scope:** The app's design tokens (color, type, spacing, radius, shadow, motion) and themes, the readability and quota rules every room is checked against, how much each room type exposes, and the defaults and token mapping of the first base components.
-> **Version:** 0.3.3
+> **Version:** 0.3.4
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §5, §6, §13; [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_visual_system.md`
@@ -197,7 +197,7 @@ interface TextProps     { role?: TextRole; color?: InkColor; maxLines?: number; 
 interface ButtonProps   { tone?: 'primary' | 'soft' | 'ghost'; size?: 'default' | 'small'; disabled?: boolean;
                           checked?: boolean;   // set: one choice of a group, announced as a radio button
                           onPress?: () => void; children: string }
-interface InputProps    { label: string; placeholder?: string; error?: string; kind?: 'text' | 'number' | 'money'; disabled?: boolean;
+interface InputProps    { label: string; placeholder?: string; error?: string; kind?: 'text' | 'number' | 'money' | 'secret'; disabled?: boolean;
                           value?: string; onChangeText?: (v: string) => void; onSubmit?: () => void }   // onSubmit: the keyboard's submit key
 interface CheckboxProps { label: string; checked: boolean; disabled?: boolean; onChange?: (checked: boolean) => void }
 interface SwitchProps   { label: string; on: boolean; disabled?: boolean; onChange?: (on: boolean) => void }
@@ -213,7 +213,7 @@ A `Tint` used as a text color means that tint's `ink`.
 | `card` | no `color` → `surface-raised`; radius `l`; padding `m`; gap `s`; shadow `s` | bg: `surface-raised` or tint `bg`; tinted cards have no shadow by default |
 | `text` | role `body`; color inherited (below); align `start` | role → type tokens of the current script; with `maxLines`, the text is a button at least 44 tall that toggles the full text |
 | `button` | tone `soft`; size `default` (min height 48); `small` min height 44 | primary: `action-primary` + `ink-on-accent`; soft: `action-soft` + `action-soft-ink`; ghost: transparent + `action-soft-ink`; pressed: primary and soft use their `-pressed` tokens, ghost raises `action-soft` at 60%; scale 0.97; disabled: `surface-sunken` + `ink-disabled`; radius `full`; never wider than its container, a long label wraps |
-| `input` | kind `text` | bg `surface-sunken`; 1.5px `control-border`; placeholder `ink-muted`; focus: `focus` border, bg `surface-raised`; error: `status-danger` border, `status-danger-soft` bg, message in `status-danger` `caption`; disabled: `ink-disabled` |
+| `input` | kind `text` | bg `surface-sunken`; 1.5px `control-border`; placeholder `ink-muted`; focus: `focus` border, bg `surface-raised`; error: `status-danger` border, `status-danger-soft` bg, message in `status-danger` `caption`; disabled: `ink-disabled`; `secret`: masked, no autocorrect, capitalization or autofill |
 | `checkbox` | — | off: `surface-raised` + 2px `control-border`; on: `action-primary` fill, white check |
 | `switch` | — | off: `surface-sunken` track + `control-border` outline; on: `action-primary` track; white knob |
 | `progress` | kind `bar` | track `surface-sunken`; fill `action-primary` |
