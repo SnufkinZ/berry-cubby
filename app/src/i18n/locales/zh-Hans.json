@@ -242,6 +242,9 @@
     "character_title": "住在这里的是",
     "character_note": "每个角色有各自的记忆和聊天记录，你的房间和记录是共用的。",
     "character_calm": "安静",
-    "character_lively": "活泼"
+    "character_lively": "活泼",
+    "model_main": "主模型",
+    "model_aux": "辅助模型",
+    "model_ids_save": "保存模型"
   }
 }

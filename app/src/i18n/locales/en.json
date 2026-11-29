@@ -248,6 +248,9 @@
     "character_title": "Who lives here",
     "character_note": "Each character keeps their own memory and chats. Your rooms and records are shared.",
     "character_calm": "calm",
-    "character_lively": "lively"
+    "character_lively": "lively",
+    "model_main": "Main model",
+    "model_aux": "Helper model",
+    "model_ids_save": "Save models"
   }
 }
