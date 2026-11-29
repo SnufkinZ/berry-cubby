@@ -1,0 +1,60 @@
+{
+  "model": "gpt-6.2-sol",
+  "instructions": "You are her. The constitution.",
+  "input": [
+    { "type": "message", "role": "developer", "content": [{ "type": "input_text", "text": "You are Juni." }] },
+    { "type": "message", "role": "developer", "content": [{ "type": "input_text", "text": "Manual index." }] },
+    { "type": "message", "role": "developer", "content": [{ "type": "input_text", "text": "What I know about you." }] },
+    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Earlier, as I remember it: we set up the planner together." }] },
+    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Can you look at my planner?" }] },
+    { "type": "reasoning", "summary": [{ "type": "summary_text", "text": "Look first." }], "encrypted_content": "enc-from-sol" },
+    { "type": "function_call", "call_id": "call_1", "name": "room_view", "arguments": "{\"room\":\"planner\",\"parts\":[\"units\"]}" },
+    { "type": "function_call_output", "call_id": "call_1", "output": "version 7\nunits: today, week" },
+    { "type": "function_call", "call_id": "call_2", "name": "memory_write", "arguments": "{\"path\":\"../x\",\"content\":\"hi\",\"mode\":\"append\"}" },
+    { "type": "function_call_output", "call_id": "call_2", "output": "Error: path must stay inside notebook/" },
+    { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "It has a today list and a week view." }] },
+    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "Thanks!" }] }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "room_view",
+      "description": "Look at a room.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room": { "type": "string" },
+          "page": { "type": ["string", "null"] },
+          "parts": { "type": "array", "items": { "type": "string", "enum": ["units", "map", "relations", "data", "blocks", "history"] } }
+        },
+        "required": ["room", "page", "parts"],
+        "additionalProperties": false
+      },
+      "strict": true
+    },
+    {
+      "type": "function",
+      "name": "memory_write",
+      "description": "Write a note.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "content": { "type": "string" },
+          "mode": { "type": "string", "enum": ["replace", "append"] }
+        },
+        "required": ["path", "content", "mode"],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
+  ],
+  "tool_choice": "auto",
+  "store": false,
+  "stream": true,
+  "prompt_cache_key": "profile-openai",
+  "max_output_tokens": 4096,
+  "parallel_tool_calls": false,
+  "reasoning": { "effort": "low", "summary": "auto" },
+  "include": ["reasoning.encrypted_content"]
+}

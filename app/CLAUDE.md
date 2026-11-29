@@ -30,6 +30,7 @@ app/
     |-- template/      # build-time room compiler: template -> component tree, expression subset
     |-- logic/         # shared evaluation and expansion; the interim reference is a test fixture
     |-- render/        # renderer: RoomView, node store, adapter, vocabulary, registry, layout/ (column, canvas)
+    |-- agent/         # showcase brain (design_agent): foundation/ (clock, seeded random), model/ (provider-neutral interface, OpenAI adapter, retries, record/replay, arg validation)
     `-- dev/           # development-only: component gallery, RoomsDemo, rooms/*.room (+ generated/)
 ...
 ```
