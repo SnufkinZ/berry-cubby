@@ -202,3 +202,10 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** The author chose to build the whole plan first and test on a phone once at the end. A new unit, WD, collects every native check (secure store, `expo/fetch` streaming, file appends, background resume, notifications, measure parity on device) before W11. Until then each unit is accepted on web and by its tests; the Android and iOS parts of each unit's criteria move to WD.
 **Result:** W2 and later units proceed web-first.
 **Next:** Finish W2 (model id settings), write its docs, then W3.
+---
+### W2 built (web)
+**Date:** 2026-11-29
+**Author:** Claude
+**Change:** Built the turn runner, the moment block, the session log with its read filter, the constitution and the four personas, the mind-backed conversation with paced bubbles and notices, the character picker and model id settings. design_agent 0.7.0.
+**Result:** On web, a message without a key shows the no-key notice with Open settings and Retry, and the conversation survives a reload. The runner's behaviour (tools, caps, cancel and resample, withdrawn words, restart, session boundaries, deletions) is covered by replay tests. A chat with a real key and the Android criteria move to WD. Left open: the first-launch character choice.
+**Next:** W3.

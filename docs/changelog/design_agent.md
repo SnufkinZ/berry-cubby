@@ -2,6 +2,14 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.7.0
+
+- Built: the turn runner (caps, pending messages, cancel and resample, withdrawn bubbles, resume after a restart, session boundaries with carry-over), the moment block, the session log with the read filter, the constitution and the four personas, the conversation binding, the character picker and the model id settings.
+- §4.1: `say` carries its turn; a failure `notice` carries `replyTo`. The binding also uses `start`, `messages`, `earlier`, `retry` and `deleteMessages`.
+- §4.4: prompts are versioned modules (constitution, shared rules, one card per character); the moment block's contents and its `[moment]` marker; queued messages become one user item each.
+- §4.7: one log directory per character, with a session index; on web each log file is one browser-storage value; `perceived`, withdrawn and deletion lines; malformed lines are skipped.
+- §4.12: model ids are saved per profile and read on every request. §5.7: the character picker; the first character until the first-launch choice exists.
+
 ## 0.6.0
 
 - §4.1, §5.2: she stops when the user writes. Bubbles not yet shown are withdrawn and passed with the message as `withdrawn`; a request still streaming is cancelled and sampled again. History stays append-only: the moment block tells her which words were not sent, and the read filter treats them as never said.

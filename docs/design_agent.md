@@ -1,8 +1,8 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.6.0
-> **Status:** Partially built (model layer, OpenAI adapter, record and replay, key settings; runner, context, tools, memory and the rest pending)
+> **Version:** 0.7.0
+> **Status:** Partially built (model layer, settings, turn runner, context, session log, personas and the conversation binding; tools, compaction, memory, consent, wakes, crisis floor, demo and trace pending)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
 > **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`
@@ -196,6 +196,14 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   are counted, not listed. They also feed her trigger wakes (§4.11).
 - `perceive` returns at once. A `message` perception is written durably to
   the session log before anything else happens (§6.9).
+- `say` carries its turn, and a failure `notice` names the user message it
+  is about (`replyTo`), so the shell can offer Retry.
+- **What the shell binding uses besides `Mind`.** This agent also offers
+  `start()` (load the open session and resume, §5.1), `messages()` (the
+  current session through the read filter, §4.7), `earlier()` (the
+  previous session's messages, one session per call, for `loadEarlier`),
+  `retry(message)` (answer a kept message again after a failure, with no
+  new user item) and `deleteMessages(ids)` (§4.7).
 - Which `room-changed` entries are delivered is the shell's choice. The
   agent receives only the ones that changed something of hers.
 
@@ -362,8 +370,17 @@ prefix cache covers as much as possible:
   the cache.
 - Room views are not injected. She asks for them with `room.view`, so the
   context grows only when she needs to look.
-- The prompt texts live as versioned files with the agent's code. Their
+- The prompt texts live as versioned modules with the agent's code: the
+  constitution, the rules every character shares, and one card per
+  character. Layer 2 is the shared rules followed by the card. Their
   version ids are written in the session log's meta line (§4.7).
+- The moment block lists the local time and weekday, the time since her
+  last message, the room and page the user is looking at, the passive
+  perceptions since the last turn, and her words that were not sent
+  (§4.1). It is marked `[moment]`, and the constitution tells her to treat
+  it as what she notices, never as text to quote.
+- Several messages queued for one request become one user item each; the
+  last one carries the moment block.
 - The prompts are written in English. She answers in the user's language
   (SPEC: the design must work for any language).
 
@@ -464,12 +481,17 @@ A session is one continuous history window. It ends when the next perception
 arrives after 3 hours of idleness, or after the local 04:00 day boundary.
 
 - **Log.** One append-only JSONL file per session:
-  `agent/sessions/YYYY/MM/DD/<session>.jsonl` in the app's documents
-  directory.
+  `agent/<character>/sessions/YYYY/MM/DD/<session>.jsonl` in the app's
+  documents directory, listed in `agent/<character>/sessions.jsonl`. On
+  web, which has no documents directory, each file is one value in the
+  browser's storage under the same path.
   - The first line is meta: session id, character, model, prompt versions,
     app version.
-  - The following lines are items (§4.2) and records: turn start and end with
-    the reason, usage, consent issued and used, compaction, notices.
+  - The following lines are items (§4.2) and records: each `message`
+    perception as it arrives (`perceived`), turn start and end with the
+    reason, usage, withdrawn bubbles, deletions, consent issued and used,
+    compaction, notices.
+  - A malformed line is skipped and counted, never fatal.
   - Lines are written as each item completes, and flushed at turn end.
 - **The log is the single source** for resuming a session (§5.1), for the
   memory pipeline (§5.6), for demo recordings (§4.10) and for the trace view
@@ -625,7 +647,8 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
   no tools. The `app-opened` perception still also reaches the next turn
   as usual.
 - Model ids and their effort levels are settings with these defaults, so a
-  renamed or retired model needs no code change.
+  renamed or retired model needs no code change. The ids are saved on the
+  device per profile, and every request reads the current ones.
 
 ## 5. Runtime / Lifecycle Semantics
 
@@ -802,6 +825,9 @@ day's recaps and her notebook.
   between bubbles). The character is fixed for an install's profile.
   Choosing another one starts a separate profile, with its own memory,
   session log and wakes. The user's records and rooms are shared.
+  Settings list the four; her name in the UI is the chosen character's,
+  in the UI language. Until the first-launch choice is built, the first
+  character is used.
 
 ### 5.8 Crisis floor
 
