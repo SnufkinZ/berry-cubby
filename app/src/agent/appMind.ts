@@ -14,6 +14,10 @@ import { SessionLog } from './log/sessionLog';
 import { currentProfile, loadProfile } from './profiles';
 import { CHARACTERS, characterById, type Character } from './prompts';
 import { AgentMind } from './runner/agentMind';
+import { ChatIndex } from './memory/chatIndex';
+import { MemoryPipeline } from './memory/pipeline';
+import { MemoryStore } from './memory/store';
+import { memoryTools } from './tools/memoryTools';
 
 const files = serialized(appFiles());
 const ids = seededRandom(freshSeed());
@@ -24,24 +28,51 @@ const minds = new Map<string, AgentMind>();
 
 export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
-  if (!mind) {
-    void loadProfile();
-    const profile = currentProfile();
-    mind = new AgentMind({
-      client: appModelClient(profile),
-      profile: currentProfile,
-      character,
-      log: new SessionLog(files, `agent/${character.id}`, systemClock),
-      clock: systemClock,
-      random: seededRandom(freshSeed()),
-      hasKey: async () => !!(await keyStore.get(profile.id)),
-      locale,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
-    keyStore.subscribe(() => void mind!.refreshKey());
-    minds.set(character.id, mind);
-  }
+  if (mind) return mind;
+  void loadProfile();
+  const client = appModelClient(currentProfile());
+  const log = new SessionLog(files, `agent/${character.id}`, systemClock);
+  const store = new MemoryStore(files, `agent/${character.id}/memory`, systemClock);
+  let summary = '';
+  void store.summary().then((text) => (summary = text));
+  const chat = new ChatIndex(log, () => mind?.currentSession() ?? null);
+  const pipeline = new MemoryPipeline({
+    log,
+    store,
+    client,
+    profile: currentProfile,
+    character,
+    clock: systemClock,
+    currentSession: () => mind?.currentSession() ?? null,
+    onSummary: (text) => (summary = text),
+  });
+  mind = new AgentMind({
+    client,
+    profile: currentProfile,
+    character,
+    log,
+    clock: systemClock,
+    random: seededRandom(freshSeed()),
+    hasKey: async () => !!(await keyStore.get(currentProfile().id)),
+    tools: memoryTools(store, chat),
+    known: () => summary,
+    locale,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    onAppOpened: () => void runIfKeyed(pipeline),
+    onSessionOpened: () => void runIfKeyed(pipeline),
+    onDeleted: (ids, ref) => {
+      chat.invalidate(ref.session);
+      void pipeline.deleted(ids, ref);
+    },
+  });
+  keyStore.subscribe(() => void mind!.refreshKey());
+  minds.set(character.id, mind);
   return mind;
+}
+
+/** The pipeline calls the model, so it waits for a key. */
+async function runIfKeyed(pipeline: MemoryPipeline) {
+  if (await keyStore.get(currentProfile().id)) await pipeline.trigger();
 }
 
 // ─── the chosen character ──────────────────────────────────────────────────

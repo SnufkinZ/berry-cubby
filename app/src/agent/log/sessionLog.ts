@@ -20,7 +20,9 @@ export type LogLine =
   | { t: 'usage'; turn: string; at: string; model: string; input: number; cachedInput: number; output: number; reasoning: number }
   | { t: 'withdrawn'; at: string; withdrawn: Withdrawn[] }
   | { t: 'deleted'; at: string; ids: string[] }
-  | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string };
+  | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string }
+  /** The history from here on is `items`, then later item lines (§5.4). */
+  | { t: 'compaction'; at: string; items: Item[] };
 
 export interface SessionRef {
   session: string;
@@ -106,8 +108,9 @@ export class SessionLog {
   }
 }
 
-/** The time of a line, for idle checks. */
+/** The time of a line, for idle checks. A deletion is not activity in the session. */
 export function lineAt(line: LogLine): string | undefined {
+  if (line.t === 'deleted') return undefined;
   return line.t === 'item' ? line.item.meta.at : 'at' in line ? line.at : undefined;
 }
 
@@ -143,9 +146,36 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
   return out;
 }
 
-/** The model history of a session: its items (compaction arrives in W3). */
-export function readHistory(lines: LogLine[]): Item[] {
-  return lines.flatMap((line) => (line.t === 'item' ? [line.item] : []));
+/**
+ * The model history of a session: the last compaction's items, then the
+ * item lines after it, with deleted messages left out (§4.7). With
+ * `ignoreCompaction`, every item line is returned, for compacting again
+ * after a deletion.
+ */
+export function readHistory(lines: LogLine[], options: { ignoreCompaction?: boolean } = {}): Item[] {
+  const deleted = new Set(lines.flatMap((line) => (line.t === 'deleted' ? line.ids : [])));
+  let start = 0;
+  let history: Item[] = [];
+  if (!options.ignoreCompaction) {
+    const last = lines.map((line) => line.t).lastIndexOf('compaction');
+    if (last >= 0) {
+      history = [...(lines[last] as Extract<LogLine, { t: 'compaction' }>).items];
+      start = last + 1;
+    }
+  }
+  for (const line of lines.slice(start)) if (line.t === 'item') history.push(line.item);
+  return history.filter((item) => !isDeleted(item, deleted));
+}
+
+function isDeleted(item: Item, deleted: Set<string>): boolean {
+  if (item.type !== 'message') return false;
+  const id = item.role === 'user' ? item.meta.perception ?? item.meta.message : item.meta.message;
+  return !!id && (deleted.has(id) || deleted.has(id.split('#')[0]));
+}
+
+/** Whether the session has been compacted. */
+export function hasCompaction(lines: LogLine[]): boolean {
+  return lines.some((line) => line.t === 'compaction');
 }
 
 /** Whether the session's last turn started and never ended (an interrupted run, §5.3). */

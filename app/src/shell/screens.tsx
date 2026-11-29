@@ -5,7 +5,7 @@
 import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt } from '../blocks/grid';
@@ -157,6 +157,7 @@ export function ChatScreen() {
   const s = useTheme().semantic;
   const scroll = useRef<ScrollViewInstance>(null);
   const [more, setMore] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ paddingTop: safe.top }}>
@@ -167,13 +168,29 @@ export function ChatScreen() {
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
         contentContainerStyle={{ padding: space.m, gap: space.s, flexGrow: 1, justifyContent: 'flex-end' }}
       >
-        {messages.length && more ? (
+        {more ? (
           <Button tone="ghost" size="small" onPress={() => void shell.conversation.loadEarlier().then(setMore)}>
             {t('shell.chat_load_earlier')}
           </Button>
         ) : null}
         {messages.length ? (
-          messages.map((m) => <MessageBubble key={m.id} m={m} />)
+          messages.map((m) => (
+            <View key={m.id} style={{ gap: space.xs }}>
+              <Pressable
+                onLongPress={m.from === 'system' ? undefined : () => setSelected(m.id)}
+                accessibilityActions={m.from === 'system' ? undefined : [{ name: 'delete', label: t('shell.chat_delete') }]}
+                onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && setSelected(m.id)}
+              >
+                <MessageBubble m={m} />
+              </Pressable>
+              {selected === m.id ? (
+                <View style={{ flexDirection: 'row', gap: space.s, alignSelf: m.from === 'user' ? 'flex-end' : 'flex-start' }}>
+                  <Button size="small" tone="soft" onPress={() => { setSelected(null); void shell.conversation.delete([m.id]); }}>{t('shell.chat_delete')}</Button>
+                  <Button size="small" tone="ghost" onPress={() => setSelected(null)}>{t('shell.chat_delete_cancel')}</Button>
+                </View>
+              ) : null}
+            </View>
+          ))
         ) : (
           <View style={{ alignItems: 'center', gap: space.s }}>
             <Me size="m" />

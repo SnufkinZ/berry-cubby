@@ -7,7 +7,9 @@
  */
 import { isAbortError, type Clock } from '../foundation/clock';
 import type { Random } from '../foundation/random';
-import { lineAt, readHistory, readMessages, sessionEnded, unfinishedTurn, untakenMessages, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
+import { hasCompaction, lineAt, readHistory, readMessages, sessionEnded, unfinishedTurn, untakenMessages, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
+import { capabilityFor } from '../model/capabilities';
+import { compact, compactionThreshold, dropOldestTurns, requestTokens } from './compaction';
 import type { Mind, MindEvent, MindStatus, NoticeCode, Perception, TurnEndReason, Withdrawn } from '../mind';
 import type { ModelProfile } from '../model/client';
 import { ModelError } from '../model/errors';
@@ -33,9 +35,17 @@ export interface AgentMindOptions {
   tools?: Tool[];
   locale?: () => string;
   timeZone?: string;
-  /** Layer 4, `summary.md` (W3). */
+  /** Layer 4, `summary.md` (§4.8). */
   known?: () => string;
   maxOutputTokens?: number;
+  /** The compaction cap in tokens (§5.4; default 60k). */
+  compactionCap?: number;
+  /** A new session opened; `previous` has ended (memory pipeline trigger, §5.6). */
+  onSessionOpened?: (previous: SessionRef | null) => void;
+  /** Messages were deleted from `session` (§5.6 "Deletion"). */
+  onDeleted?: (ids: string[], session: SessionRef) => void;
+  /** The app was opened (memory pipeline trigger, §5.6). */
+  onAppOpened?: () => void;
 }
 
 type MessagePerception = Extract<Perception, { kind: 'message' }>;
@@ -63,6 +73,9 @@ export class AgentMind implements Mind {
   private currentStatus: MindStatus = 'ready';
   private started: Promise<void> | null = null;
   private earlierCursor: number | undefined;
+  /** A deletion touched a compacted session: compact again from the filtered log. */
+  private recompact = false;
+  private compactedForError = false;
   /** Serializes log writes made outside the turn loop. */
   private writes: Promise<void> = Promise.resolve();
 
@@ -117,6 +130,12 @@ export class AgentMind implements Mind {
     return [];
   }
 
+  /** The session the conversation is in, if one is open and has not ended (§4.7). */
+  currentSession(): string | null {
+    if (!this.ref || sessionEnded(this.lastActivity, this.o.clock.now())) return null;
+    return this.ref.session;
+  }
+
   /** Re-checks the key, e.g. after it was saved in settings. */
   async refreshKey(): Promise<void> {
     const has = await this.o.hasKey();
@@ -133,10 +152,27 @@ export class AgentMind implements Mind {
     });
   }
 
-  /** Records message deletions (§4.7). */
+  /** Records message deletions in the log of each session they belong to (§4.7). */
   async deleteMessages(ids: string[]): Promise<void> {
     await this.start();
-    if (this.ref) await this.write({ t: 'deleted', at: this.nowIso(), ids });
+    const wanted = new Set(ids);
+    for (const ref of [...(await this.o.log.sessions())].reverse()) {
+      if (!wanted.size) break;
+      const lines = await this.o.log.read(ref);
+      const here = readMessages(lines).map((m) => m.id).filter((id) => wanted.has(id));
+      if (!here.length) continue;
+      here.forEach((id) => wanted.delete(id));
+      const line: LogLine = { t: 'deleted', at: this.nowIso(), ids: here };
+      if (this.ref && ref.session === this.ref.session) {
+        await this.write(line);
+        const after = await this.o.log.read(ref);
+        this.history = readHistory(after);
+        if (hasCompaction(after)) this.recompact = true;
+      } else {
+        await this.o.log.append(ref, line);
+      }
+      this.o.onDeleted?.(here, ref);
+    }
   }
 
   // ─── startup ───────────────────────────────────────────────────────────
@@ -175,6 +211,8 @@ export class AgentMind implements Mind {
     this.history = [];
     for (const item of carried) await this.appendItem(item);
     this.lastActivity = now;
+    this.recompact = false;
+    this.o.onSessionOpened?.(previous);
   }
 
   /** The last 6 messages of the previous session, through the read filter (§5.2). */
@@ -211,6 +249,7 @@ export class AgentMind implements Mind {
       }
       void this.pump();
     } else if (p.kind === 'app-opened') {
+      this.o.onAppOpened?.();
       this.passive.push(`They opened the app (${clockTime(p.at)}).`);
     } else if (p.kind === 'room-opened') {
       this.passive.push(`They opened room "${p.room}" (${clockTime(p.at)}).`);
@@ -236,10 +275,12 @@ export class AgentMind implements Mind {
     await this.ensureSession();
     await this.write({ t: 'turn-start', turn, at: this.nowIso(), cause });
     this.emit({ kind: 'turn-start', turn });
+    this.compactedForError = false;
     const reason = await this.loop(turn).catch((error) => {
       console.warn('[agent] turn failed', error);
       return 'failed' as const;
     });
+    if (reason === 'done') await this.maybeCompact(turn).catch((error) => console.warn('[agent] compaction failed', error));
     await this.write({ t: 'turn-end', turn, at: this.nowIso(), reason });
     this.running = false;
     this.request = null;
@@ -264,7 +305,13 @@ export class AgentMind implements Mind {
     for (;;) {
       const capped = samples >= MAX_SAMPLES || toolCalls >= MAX_TOOL_CALLS;
       samples++;
+      await this.maybeCompact(turn);
       const result = await this.sample(turn, capped ? 'none' : 'auto');
+      if (result.kind === 'too-long') {
+        await this.compactNow(turn, true);
+        samples--;
+        continue;
+      }
       if (result.kind === 'cancelled') {
         await this.takeQueued(turn);
         if (samples > MAX_SAMPLES) return 'step-cap';
@@ -342,6 +389,11 @@ export class AgentMind implements Mind {
       if (controller.signal.aborted || isAbortError(error)) {
         if (this.cancelledForMessage) return { kind: 'cancelled' as const };
         return { kind: 'interrupted' as const };
+      }
+      if (error instanceof ModelError && error.kind === 'context-too-long' && !this.compactedForError) {
+        // Compact, then retry once (§4.3.4).
+        this.compactedForError = true;
+        return { kind: 'too-long' as const };
       }
       await this.failed(error);
       return { kind: 'failed' as const };
@@ -442,6 +494,36 @@ export class AgentMind implements Mind {
     if (error.kind === 'auth') this.setStatus('needs-key');
     else if (code === 'unreachable') this.setStatus('offline');
     await this.notice(code, replyTo);
+  }
+
+  // ─── compaction (§5.4) ─────────────────────────────────────────────────
+
+  private threshold(model: string) {
+    return compactionThreshold(capabilityFor(this.o.client.kind, model).contextWindow, this.o.compactionCap);
+  }
+
+  private async maybeCompact(turn: string) {
+    const req = this.requestFor('auto');
+    if (this.recompact || requestTokens(req) > this.threshold(req.model)) await this.compactNow(turn);
+  }
+
+  private async compactNow(turn: string, force = false) {
+    if (!this.ref) return;
+    const source = this.recompact ? readHistory(await this.o.log.read(this.ref), { ignoreCompaction: true }) : this.history;
+    const main = this.requestFor('none');
+    const threshold = this.threshold(main.model);
+    if (!force && !this.recompact && requestTokens({ ...main, history: source }) <= threshold) return;
+    const base = { ...main, model: this.profile().aux, history: source };
+    let items: Item[];
+    try {
+      items = await compact(base, this.o.client, this.meta(turn, 'system'), new AbortController().signal);
+    } catch (error) {
+      console.warn('[agent] compaction failed; dropping the oldest turns', error);
+      items = dropOldestTurns(source, (history) => requestTokens({ ...main, history }) <= threshold);
+    }
+    this.history = items;
+    this.recompact = false;
+    await this.write({ t: 'compaction', at: this.nowIso(), items });
   }
 
   // ─── helpers ───────────────────────────────────────────────────────────
