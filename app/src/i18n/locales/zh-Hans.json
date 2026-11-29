@@ -206,6 +206,27 @@
     "navigation_pixel": "像素",
     "navigation_smooth": "圆滑",
     "settings_dev": "组件展示页（开发用）",
-    "room_failed": "这个房间打不开。"
+    "room_failed": "这个房间打不开。",
+    "model_title": "她的大脑（AI 模型）",
+    "model_key_where": "使用你自己的 API key。它保存在这台手机的安全存储里，只会发送给模型提供商。",
+    "model_key_where_web": "使用你自己的 API key。在浏览器里它只保存在内存中，关闭页面即清除，只会发送给模型提供商。",
+    "model_key_label": "{{provider}} API key",
+    "model_key_save": "保存",
+    "model_key_empty": "请先粘贴 key。",
+    "model_key_save_failed": "无法在这台设备上保存 key。",
+    "model_key_saved": "已保存 key（末尾 {{hint}}）。",
+    "model_key_saved_short": "已保存 key。",
+    "model_key_clear": "移除 key",
+    "model_test": "测试连接",
+    "model_testing": "正在测试…",
+    "model_test_ok": "已连接 {{model}}，用时 {{seconds}} 秒。",
+    "model_test_failed_auth": "提供商拒绝了这个 key。",
+    "model_test_failed_rate_limit": "提供商在限制请求，或账户余额不足。",
+    "model_test_failed_overloaded": "提供商繁忙，请稍后再试。",
+    "model_test_failed_network": "连不上提供商，请检查网络。",
+    "model_test_failed_bad_request": "提供商拒绝了请求。请确认这个 key 能使用 {{model}}。",
+    "model_test_failed_context_too_long": "请求超出了 {{model}} 的长度上限。",
+    "model_test_failed_no_tool_call": "{{model}} 回复了，但没有调用工具。",
+    "model_test_failed_no_reply": "{{model}} 没有流式返回回复。"
   }
 }

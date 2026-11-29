@@ -212,6 +212,27 @@
     "navigation_pixel": "Pixel",
     "navigation_smooth": "Smooth",
     "settings_dev": "Component gallery (development)",
-    "room_failed": "This room couldn't open."
+    "room_failed": "This room couldn't open.",
+    "model_title": "Her brain (AI model)",
+    "model_key_where": "Your own API key. It is kept in this phone's secure storage and sent only to the provider.",
+    "model_key_where_web": "Your own API key. In the browser it is kept in memory only, until you close the page, and sent only to the provider.",
+    "model_key_label": "{{provider}} API key",
+    "model_key_save": "Save key",
+    "model_key_empty": "Paste a key first.",
+    "model_key_save_failed": "The key couldn't be saved on this device.",
+    "model_key_saved": "Key saved (ends in {{hint}}).",
+    "model_key_saved_short": "Key saved.",
+    "model_key_clear": "Remove key",
+    "model_test": "Test connection",
+    "model_testing": "Testing…",
+    "model_test_ok": "Connected to {{model}} in {{seconds}} s.",
+    "model_test_failed_auth": "The provider refused this key.",
+    "model_test_failed_rate_limit": "The provider is limiting requests, or the account is out of credit.",
+    "model_test_failed_overloaded": "The provider is busy. Try again in a moment.",
+    "model_test_failed_network": "Couldn't reach the provider. Check the connection.",
+    "model_test_failed_bad_request": "The provider rejected the request. Check that {{model}} is available to this key.",
+    "model_test_failed_context_too_long": "The request was too long for {{model}}.",
+    "model_test_failed_no_tool_call": "{{model}} answered but didn't use tools.",
+    "model_test_failed_no_reply": "{{model}} didn't stream a reply."
   }
 }
