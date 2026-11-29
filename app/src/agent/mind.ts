@@ -1,0 +1,63 @@
+/**
+ * The `Mind` interface the app talks to (design_agent §4.1). This agent is
+ * one implementation; the closed mind will be another.
+ */
+export type Perception =
+  // these start a turn (§5.2)
+  | {
+      kind: 'message';
+      id: string;
+      text: string;
+      at: string;
+      context: { room: string; page: string };
+      /** Her bubbles the user wrote over (§4.1). */
+      withdrawn?: Withdrawn[];
+    }
+  | { kind: 'consent'; request: string; granted: boolean; at: string; outcome?: string }
+  | { kind: 'wake'; wake: string; at: string }
+  // these never start a turn; they wait for the next one
+  | { kind: 'app-opened'; at: string }
+  | { kind: 'room-opened'; room: string; at: string };
+
+/** Bubbles of one `say`, from index `from` on, that were never shown. */
+export interface Withdrawn {
+  message: string;
+  from: number;
+  text: string;
+}
+
+export type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budget-reached' | 'helpline' | 'reply-failed';
+
+export type TurnEndReason = 'done' | 'interrupted' | 'failed' | 'step-cap' | 'budget';
+
+export type MindEvent =
+  | { kind: 'turn-start'; turn: string }
+  | { kind: 'say-delta'; message: string; text: string }
+  | { kind: 'say'; message: string; text: string; turn: string }
+  | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
+  | { kind: 'consent-request'; request: string; question: string; tool: string }
+  | { kind: 'model-reasoning'; text: string }
+  /** `replyTo`: the user message a failure is about; `retry` is offered for it. */
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; replyTo?: string }
+  | { kind: 'turn-end'; turn: string; reason: TurnEndReason };
+
+export type MindStatus = 'ready' | 'thinking' | 'needs-key' | 'offline' | 'demo';
+
+export interface Mind {
+  /** Queue a perception. Events for the turn it joins or starts are streamed to subscribers. */
+  perceive(p: Perception): void;
+  subscribe(listener: (e: MindEvent) => void): () => void;
+  /** Abort the running turn at the next safe point (§5.3). */
+  interrupt(): void;
+  status(): MindStatus;
+}
+
+/** Splits her `say` into bubbles at blank lines (navigation §4.7). */
+export function bubbles(text: string): string[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+export const bubbleId = (message: string, index: number) => `${message}#${index}`;

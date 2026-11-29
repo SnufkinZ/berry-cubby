@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Bubble, Me, Text } from '../design/components';
+import { Bubble, Button, Me, Text } from '../design/components';
 import { Icon } from '../design/icons';
 import { NATIVE, usePop, useReducedMotion, useTransition } from '../design/motion';
 import { useTheme, useTypography } from '../design/theme';
@@ -32,7 +32,7 @@ import { BodyGestureArea } from './BodyGestureArea';
 import { HEADER_ROW, useBottomInset } from './chrome';
 import { atPointer, bodyBox, PEEK_WIDTH, stepBody, type BodyAction, type Point } from './body';
 import { ROOMS, WORLD } from './config';
-import { useMessages, type Message } from './conversation';
+import { useMessages, useTyping, type Message } from './conversation';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
 
@@ -200,6 +200,7 @@ function MovableBody({ room }: { room: string }) {
 export function MessageBubble({ m }: { m: Message }) {
   const s = useTheme().semantic;
   const type = useTypography('body');
+  if (m.from === 'system') return <SystemRow m={m} />;
   if (m.from === 'her') {
     return (
       <View style={{ alignSelf: 'flex-start', maxWidth: '85%' }}>
@@ -222,6 +223,45 @@ export function MessageBubble({ m }: { m: Message }) {
       }}
     >
       <RNText style={{ ...type, color: s['ink-on-accent'] }}>{m.text}</RNText>
+    </View>
+  );
+}
+
+/** A system item, styled as the system and never as her (navigation §4.7). */
+function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
+  const shell = useShell();
+  const t = useT();
+  const s = useTheme().semantic;
+  if (m.item.kind !== 'notice') return null;
+  const { code, retry } = m.item;
+  const toSettings = code === 'no-key' || code === 'bad-key';
+  return (
+    <View
+      role="status"
+      style={{ alignSelf: 'center', maxWidth: '92%', gap: space.xs, alignItems: 'center', paddingVertical: space.xs, paddingHorizontal: space.m, borderRadius: radius.m, backgroundColor: s['surface-sunken'] }}
+    >
+      <Text role="caption" color="muted" align="center">{t(`shell.notice_${code.replace(/-/g, '_')}`, { name: shell.herName })}</Text>
+      {toSettings || retry ? (
+        <View style={{ flexDirection: 'row', gap: space.s }}>
+          {toSettings ? <Button size="small" tone="soft" onPress={shell.openSettings}>{t('shell.notice_open_settings')}</Button> : null}
+          {retry ? <Button size="small" tone="ghost" onPress={() => shell.conversation.retry(retry)}>{t('shell.notice_retry')}</Button> : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Her typing indicator: three dots in a bubble while a reply is on its way. */
+export function TypingBubble() {
+  const shell = useShell();
+  const typing = useTyping(shell.conversation);
+  const t = useT();
+  if (!typing) return null;
+  return (
+    <View style={{ alignSelf: 'flex-start' }} aria-label={t('shell.typing', { name: shell.herName })} role="status">
+      <Bubble>
+        <Text color="muted">•••</Text>
+      </Bubble>
     </View>
   );
 }
@@ -387,6 +427,7 @@ function DialogBody() {
                   <Text>{t('shell.chat_empty')}</Text>
                 </Bubble>
               )}
+              <TypingBubble />
             </Animated.ScrollView>
           </View>
           <Me size="l" />

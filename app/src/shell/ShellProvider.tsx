@@ -12,13 +12,16 @@ import { blockPt } from '../blocks/grid';
 
 import { createEngine } from '../engine/host/layer';
 import { platform } from '../engine/platform';
-import { useT } from '../i18n';
+import { useLocale, useT } from '../i18n';
 import type { NavigateRequest, Problem } from '../protocol/index.ts';
 import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
 import { DEFAULT_BODY, ROOMS, ROOM_PACKAGES, WORLD, type Text } from './config';
-import { createConversation } from './conversation';
+import { currentCharacter, loadCharacter, mindFor, newMessageId, subscribeCharacter } from '../agent/appMind';
+import { pacingFor } from '../agent/prompts';
+import { getState as getI18nState } from '../i18n/store';
+import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
 import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
@@ -51,11 +54,12 @@ interface ShellValue {
   dockTap(target: string): void;
   back(): void;
   openProfile(): void;
+  openSettings(): void;
   openChat(): void;
   dialogOpen: boolean;
   showDialog(): void;
   hideDialog(): void;
-  conversation: ReturnType<typeof createConversation>;
+  conversation: Conversation;
   herName: string;
   text(t: Text): string;
   scrolling: boolean;
@@ -118,8 +122,22 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [body] = useState(() => new RoomBodies((room) => ROOMS[room]?.body ?? DEFAULT_BODY));
   const [headerHeight, setHeaderHeight] = useState(0);
   const [barPreference, setBarPreference] = useState<BarPreference>('pack');
-  const herName = t('companion.placeholder_name');
-  const [conversation] = useState(() => createConversation(() => t('shell.placeholder_reply')));
+  const character = useSyncExternalStore(subscribeCharacter, currentCharacter, currentCharacter);
+  useEffect(() => void loadCharacter(), []);
+  const localeTag = useLocale().tag;
+  const herName = character.name[localeTag.startsWith('zh') ? 'zh-Hans' : 'en'];
+  const conversation = useMemo(() => {
+    const locale = () => getI18nState().locale.tag;
+    return createMindConversation({
+      mind: mindFor(character, locale),
+      pacing: () => pacingFor(character, locale()),
+      newId: newMessageId,
+    });
+  }, [character]);
+  useEffect(() => () => conversation.dispose(), [conversation]);
+  useEffect(() => {
+    mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+  }, [character]);
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
   const [dialogFor, setDialogFor] = useState<string | null>(null);
   const [scrollingFor, setScrollingFor] = useState<string | null>(null);
@@ -274,6 +292,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         else apply('', systemBack(entries, WORLD), 'back');
       },
       openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
+      openSettings: () => {
+        setDialogFor(null);
+        execute({ type: 'push', entry: { kind: 'screen', name: 'settings' } });
+      },
       openChat: () => apply('', openChat(entries), 'chat'),
       dialogOpen,
       showDialog: () => {

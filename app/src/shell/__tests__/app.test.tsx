@@ -185,18 +185,18 @@ describe('navigation shell (design_navigation §5)', () => {
 
   it('keeps a dock room’s state when switching away and back, and shows no figure in her room', async () => {
     const r = await launch();
-    expect(screen.getAllByRole('button', { name: 'Talk to Momo' }).length).toBeGreaterThan(0);
-    await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+    expect(screen.getAllByRole('button', { name: 'Talk to Juni' }).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/me'), { timeout: 15000 });
     await see('Watered 0 times');
     await activate(screen.getByRole('button', { name: 'Water the plant' }));
     await see('Watered 1 time');
     // Only her own `me` in the scene; the peeking figure is not shown in her room.
-    expect(screen.getAllByRole('button', { name: 'Talk to Momo' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Talk to Juni' })).toHaveLength(1);
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
-    await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
     await see('Watered 1 time');
   });
 
@@ -217,7 +217,7 @@ describe('navigation shell (design_navigation §5)', () => {
     };
 
     const r = await launch();
-    const [figure] = screen.getAllByRole('button', { name: 'Talk to Momo' });
+    const [figure] = screen.getAllByRole('button', { name: 'Talk to Juni' });
     await activate(figure);
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
 
@@ -228,7 +228,7 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(await pressBack()).toBe(false);
     spy.mockRestore();
 
-    await activate(screen.getAllByRole('button', { name: 'Talk to Momo' })[0]);
+    await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
     await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
     await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
     expect(dockShown()).toBe(false);
@@ -241,14 +241,14 @@ describe('navigation shell (design_navigation §5)', () => {
     await perform('start');
     await perform('down');
     await perform('pin');
-    expect(figure()).toHaveAccessibleName('Talk to Momo, pinned');
+    expect(figure()).toHaveAccessibleName('Talk to Juni, pinned');
     expect(figure().props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['unpin']);
-    await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
     await see('Watered 0 times');
     expect(screen.queryByTestId('companion-body')).toBeNull();
     await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
     await see('Morning walk');
-    expect(figure()).toHaveAccessibleName('Talk to Momo, pinned');
+    expect(figure()).toHaveAccessibleName('Talk to Juni, pinned');
     await perform('unpin');
     await fireEvent.press(figure());
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
@@ -313,7 +313,7 @@ it('starts the title at the actual position when the remembered offset cannot be
   } });
   const opacity = () => StyleSheet.flatten(screen.getByTestId('block-title-motion').props.style).opacity;
   expect(opacity()).toBe(0);
-  await fireEvent.press(screen.getByRole('tab', { name: "Momo's room" }));
+  await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
   await see('Watered 0 times');
   await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
   await see('Morning walk');

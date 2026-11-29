@@ -1,57 +1,321 @@
 /**
- * Interim conversation store (docs/ui/design_navigation.md §4.7): one
- * conversation shared by the floating dialog and Chat, kept in memory for the
- * session. She answers with a fixed placeholder line until the chat design
- * exists.
+ * The conversation shared by the floating dialog and Chat
+ * (docs/ui/design_navigation.md §4.7). Her mind drives it
+ * (`createMindConversation`); a build without the agent uses the interim
+ * placeholder store (`createConversation`).
+ *
+ * Her replies are paced: each `say` is split into bubbles that are
+ * delivered one at a time while her typing indicator shows. A message sent
+ * while bubbles wait withdraws them, and she answers again.
  */
 import { useSyncExternalStore } from 'react';
 
-export interface Message {
-  id: string;
-  from: 'user' | 'her';
-  text: string;
-  at: Date;
-  /** Where the user was when they sent it, so she knows what they were looking at. */
-  context?: { room: string; page: string };
-}
+import type { Mind, MindEvent, MindStatus, NoticeCode, Withdrawn } from '../agent/mind';
+import { bubbleId, bubbles } from '../agent/mind';
+import type { LoggedMessage } from '../agent/log/sessionLog';
+import type { Pacing } from '../agent/prompts';
+
+export type SystemItem =
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
+  | { kind: 'consent'; request: string; question: string; state: 'open' | 'allowed' | 'declined' | 'expired' }
+  | { kind: 'undo'; notice: string; summary: string; state: 'open' | 'undone' | 'expired' }
+  | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] };
+
+export type Message =
+  | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string } }
+  | { id: string; from: 'her'; text: string; at: Date; turn: string }
+  | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem };
 
 export interface Conversation {
-  messages: Message[];
-  loadEarlier(): Promise<void>;
+  /** Oldest first. Only delivered bubbles; deleted messages are left out. */
+  readonly messages: Message[];
+  /** Her typing indicator. */
+  readonly typing: boolean;
+  readonly status: MindStatus;
+  loadEarlier(): Promise<boolean>;
   send(text: string, context: { room: string; page: string }): void;
+  answer(request: string, granted: boolean): void;
+  undo(notice: string): void;
+  retry(message: string): void;
+  delete(ids: string[]): Promise<void>;
+  subscribe(listener: () => void): () => void;
 }
+
+/** Notices that offer Retry for the message they are about. */
+const RETRYABLE: NoticeCode[] = ['unreachable', 'rate-limited', 'reply-failed', 'bad-key', 'no-key'];
+
+// ─── the interim store ────────────────────────────────────────────────────
 
 /** How long her placeholder answer takes. */
 export const REPLY_DELAY_MS = 700;
 
-export function createConversation(placeholderReply: () => string): Conversation & { subscribe(l: () => void): () => void } {
-  let messages: Message[] = [];
+/** In memory for the session; she answers with a fixed placeholder line. */
+export function createConversation(placeholderReply: () => string): Conversation {
+  const store = new Store();
   let n = 0;
-  const listeners = new Set<() => void>();
-  const add = (m: Omit<Message, 'id' | 'at'>) => {
-    messages = [...messages, { ...m, id: `m${++n}`, at: new Date() }];
-    listeners.forEach((l) => l());
-  };
-  return {
-    get messages() {
-      return messages;
-    },
-    async loadEarlier() {
-      // Everything is in memory; there is nothing earlier to load yet.
-    },
-    send(text, context) {
+  return Object.assign(store.readers(), {
+    loadEarlier: async () => false,
+    send(text: string, context: { room: string; page: string }) {
       const trimmed = text.trim();
       if (!trimmed) return;
-      add({ from: 'user', text: trimmed, context });
-      setTimeout(() => add({ from: 'her', text: placeholderReply() }), REPLY_DELAY_MS);
+      store.add({ id: `m${++n}`, from: 'user', text: trimmed, at: new Date(), context });
+      setTimeout(() => store.add({ id: `m${++n}`, from: 'her', text: placeholderReply(), at: new Date(), turn: 'placeholder' }), REPLY_DELAY_MS);
     },
-    subscribe(l) {
-      listeners.add(l);
-      return () => listeners.delete(l);
+    answer: () => {},
+    undo: () => {},
+    retry: () => {},
+    delete: async (ids: string[]) => store.remove(ids),
+  });
+}
+
+// ─── the mind-backed store ────────────────────────────────────────────────
+
+/** What the binding needs from the agent beyond `Mind` (agent/runner/agentMind.ts). */
+export interface MindBinding extends Mind {
+  start(): Promise<void>;
+  messages(): Promise<LoggedMessage[]>;
+  earlier?(before: string): Promise<LoggedMessage[]>;
+  retry(message: string): void;
+  deleteMessages(ids: string[]): Promise<void>;
+}
+
+export interface Timers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+const realTimers: Timers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** How long a bubble "is being typed" (navigation §4.7). */
+export function typingMs(text: string, pacing: Pacing): number {
+  return Math.min(6000, Math.max(600, (Array.from(text).length / pacing.charsPerSecond) * 1000));
+}
+
+interface Queued {
+  id: string;
+  message: string;
+  index: number;
+  text: string;
+  turn: string;
+}
+
+export function createMindConversation(options: {
+  mind: MindBinding;
+  pacing: () => Pacing;
+  newId: () => string;
+  now?: () => Date;
+  timers?: Timers;
+}): Conversation & { dispose(): void } {
+  const { mind, pacing, newId } = options;
+  const now = options.now ?? (() => new Date());
+  const timers = options.timers ?? realTimers;
+  const store = new Store();
+  let queue: Queued[] = [];
+  let timer: unknown = null;
+  let turnRunning = false;
+  let deliveredInRun = false;
+
+  const sync = () => {
+    store.setTyping(queue.length > 0 || turnRunning);
+    store.setStatus(mind.status());
+  };
+
+  const schedule = () => {
+    if (timer !== null || queue.length === 0) return;
+    const next = queue[0];
+    const delay = typingMs(next.text, pacing()) + (deliveredInRun ? pacing().pauseMs : 0);
+    timer = timers.set(() => {
+      timer = null;
+      const bubble = queue.shift();
+      if (bubble) {
+        deliveredInRun = true;
+        store.add({ id: bubble.id, from: 'her', text: bubble.text, at: now(), turn: bubble.turn });
+      }
+      if (queue.length === 0) deliveredInRun = false;
+      sync();
+      schedule();
+    }, delay);
+  };
+
+  const onEvent = (event: MindEvent) => {
+    switch (event.kind) {
+      case 'turn-start':
+        turnRunning = true;
+        break;
+      case 'turn-end':
+        turnRunning = false;
+        break;
+      case 'say':
+        bubbles(event.text).forEach((text, index) => {
+          queue.push({ id: bubbleId(event.message, index), message: event.message, index, text, turn: event.turn });
+        });
+        schedule();
+        break;
+      case 'notice':
+        store.add({
+          id: newId(),
+          from: 'system',
+          at: now(),
+          replyTo: event.replyTo,
+          item: { kind: 'notice', level: event.level, code: event.code, ...(event.replyTo && RETRYABLE.includes(event.code) ? { retry: event.replyTo } : {}) },
+        });
+        break;
+      default:
+        break;
+    }
+    sync();
+  };
+  const unsubscribe = mind.subscribe(onEvent);
+
+  // Restore the current session after a restart (navigation §4.7, "Persistence").
+  void mind.start().then(async () => {
+    const restored = (await mind.messages()).map(fromLog);
+    store.prepend(restored.filter((m) => !store.has(m.id)));
+    sync();
+  });
+
+  /** Withdraws every queued bubble, grouped by the `say` it came from. */
+  const withdraw = (): Withdrawn[] => {
+    if (timer !== null) timers.clear(timer);
+    timer = null;
+    deliveredInRun = false;
+    const out: Withdrawn[] = [];
+    for (const bubble of queue) {
+      const last = out.at(-1);
+      if (last && last.message === bubble.message) last.text += `\n\n${bubble.text}`;
+      else out.push({ message: bubble.message, from: bubble.index, text: bubble.text });
+    }
+    queue = [];
+    return out;
+  };
+
+  let oldest: string | null = null;
+  return Object.assign(store.readers(), {
+    async loadEarlier() {
+      if (!mind.earlier) return false;
+      const before = oldest ?? store.messages[0]?.id ?? '';
+      const earlier = (await mind.earlier(before)).map(fromLog);
+      if (!earlier.length) return false;
+      oldest = earlier[0].id;
+      store.prepend(earlier.filter((m) => !store.has(m.id)));
+      return true;
     },
+    send(text: string, context: { room: string; page: string }) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const withdrawn = withdraw();
+      const id = newId();
+      const at = now();
+      store.add({ id, from: 'user', text: trimmed, at, context });
+      turnRunning = true;
+      sync();
+      mind.perceive({ kind: 'message', id, text: trimmed, at: at.toISOString(), context, ...(withdrawn.length ? { withdrawn } : {}) });
+    },
+    // Consent chips and undo notices arrive with her building tools (W6).
+    answer: () => {},
+    undo: () => {},
+    retry(message: string) {
+      store.update((m) => (m.from === 'system' && m.item.kind === 'notice' && m.item.retry === message ? { ...m, item: { ...m.item, retry: undefined } } : m));
+      turnRunning = true;
+      sync();
+      mind.retry(message);
+    },
+    async delete(ids: string[]) {
+      store.remove(ids);
+      await mind.deleteMessages(ids);
+    },
+    dispose() {
+      unsubscribe();
+      if (timer !== null) timers.clear(timer);
+    },
+  });
+}
+
+function fromLog(m: LoggedMessage): Message {
+  const at = new Date(m.at);
+  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context };
+  if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn };
+  return {
+    id: m.id,
+    from: 'system',
+    at,
+    replyTo: m.replyTo,
+    item: { kind: 'notice', level: m.code === 'no-key' ? 'info' : 'warning', code: m.code },
   };
 }
 
-export function useMessages(c: { messages: Message[]; subscribe(l: () => void): () => void }): Message[] {
+// ─── shared state ─────────────────────────────────────────────────────────
+
+class Store {
+  messages: Message[] = [];
+  typing = false;
+  status: MindStatus = 'ready';
+  private readonly listeners = new Set<() => void>();
+
+  readers() {
+    // Getters read live state; extend this object with Object.assign, never a spread.
+    const self = this;
+    return {
+      get messages() {
+        return self.messages;
+      },
+      get typing() {
+        return self.typing;
+      },
+      get status() {
+        return self.status;
+      },
+      subscribe: (listener: () => void) => {
+        self.listeners.add(listener);
+        return () => {
+          self.listeners.delete(listener);
+        };
+      },
+    };
+  }
+  has(id: string) {
+    return this.messages.some((m) => m.id === id);
+  }
+  add(message: Message) {
+    this.messages = [...this.messages, message];
+    this.changed();
+  }
+  prepend(messages: Message[]) {
+    if (!messages.length) return;
+    this.messages = [...messages, ...this.messages];
+    this.changed();
+  }
+  update(fn: (m: Message) => Message) {
+    this.messages = this.messages.map(fn);
+    this.changed();
+  }
+  remove(ids: string[]) {
+    const gone = new Set(ids);
+    this.messages = this.messages.filter((m) => !gone.has(m.id) && !(m.from === 'system' && m.replyTo && gone.has(m.replyTo)));
+    this.changed();
+  }
+  setTyping(typing: boolean) {
+    if (typing === this.typing) return;
+    this.typing = typing;
+    this.changed();
+  }
+  setStatus(status: MindStatus) {
+    if (status === this.status) return;
+    this.status = status;
+    this.changed();
+  }
+  private changed() {
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+export function useMessages(c: Pick<Conversation, 'messages' | 'subscribe'>): Message[] {
   return useSyncExternalStore(c.subscribe, () => c.messages);
+}
+
+export function useTyping(c: Pick<Conversation, 'typing' | 'subscribe'>): boolean {
+  return useSyncExternalStore(c.subscribe, () => c.typing);
 }

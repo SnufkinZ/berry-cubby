@@ -18,6 +18,8 @@ export interface Meta {
   source: 'user' | 'her' | 'tool' | 'system';
   /** Id of the perception a user item came from. */
   perception?: string;
+  /** Her `say` id, on her message items (design_agent §4.7). */
+  message?: string;
 }
 
 export type Item =

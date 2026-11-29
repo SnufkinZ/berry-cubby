@@ -4,8 +4,8 @@
  */
 import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt } from '../blocks/grid';
@@ -26,8 +26,9 @@ import { BlockTopBand } from './BlockTopBand';
 import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
 import { ROOMS, WORLD } from './config';
 import { useMessages } from './conversation';
-import { Composer, MessageBubble } from './her';
+import { Composer, MessageBubble, TypingBubble } from './her';
 import { entryFromRoute } from './routes';
+import { CharacterSettingsCard } from './characterSettings';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
 
@@ -154,12 +155,23 @@ export function ChatScreen() {
   const isBase = shell.onBase && shell.top?.key === route.key;
   const bottom = useBottomInset(isBase);
   const s = useTheme().semantic;
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [more, setMore] = useState(true);
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ paddingTop: safe.top }}>
         <HeaderRow title={t('shell.chat')} profile={isBase} reserveBack={!isBase} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: space.m, gap: space.s, flexGrow: 1, justifyContent: 'flex-end' }}>
+      <ScrollView
+        ref={scroll}
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+        contentContainerStyle={{ padding: space.m, gap: space.s, flexGrow: 1, justifyContent: 'flex-end' }}
+      >
+        {messages.length && more ? (
+          <Button tone="ghost" size="small" onPress={() => void shell.conversation.loadEarlier().then(setMore)}>
+            {t('shell.chat_load_earlier')}
+          </Button>
+        ) : null}
         {messages.length ? (
           messages.map((m) => <MessageBubble key={m.id} m={m} />)
         ) : (
@@ -170,6 +182,7 @@ export function ChatScreen() {
             </Text>
           </View>
         )}
+        <TypingBubble />
       </ScrollView>
       <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: bottom }}>
         <Composer onSend={(text) => shell.conversation.send(text, { room: 'chat', page: '' })} />
@@ -200,6 +213,7 @@ export function SettingsScreen() {
   const t = useT();
   return (
     <ScreenFrame title={t('shell.settings_title')}>
+      <CharacterSettingsCard />
       <ModelSettingsCard />
       {__DEV__ ? (
         <>

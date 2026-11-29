@@ -1,0 +1,135 @@
+import type { LoggedMessage } from '../../agent/log/sessionLog';
+import type { MindEvent, MindStatus, Perception } from '../../agent/mind';
+import { createMindConversation, typingMs, type MindBinding, type Timers } from '../conversation';
+
+function fakeMind(restored: LoggedMessage[] = []) {
+  const listeners = new Set<(e: MindEvent) => void>();
+  const perceived: Perception[] = [];
+  const retried: string[] = [];
+  const deleted: string[][] = [];
+  const mind: MindBinding & { emit(e: MindEvent): void } = {
+    perceive: (p) => void perceived.push(p),
+    subscribe: (l) => (listeners.add(l), () => listeners.delete(l)),
+    interrupt: () => {},
+    status: (): MindStatus => 'ready',
+    start: async () => {},
+    messages: async () => restored,
+    retry: (m) => void retried.push(m),
+    deleteMessages: async (ids) => void deleted.push(ids),
+    emit: (e) => listeners.forEach((l) => l(e)),
+  };
+  return { mind, perceived, retried, deleted };
+}
+
+/** Timers advanced by hand. */
+function fakeTimers() {
+  let now = 0;
+  let pending: { at: number; fn: () => void; id: number }[] = [];
+  let next = 0;
+  const timers: Timers = {
+    set: (fn, ms) => {
+      const id = ++next;
+      pending.push({ at: now + ms, fn, id });
+      return id;
+    },
+    clear: (id) => {
+      pending = pending.filter((p) => p.id !== id);
+    },
+  };
+  const advance = (ms: number) => {
+    const until = now + ms;
+    for (;;) {
+      pending.sort((a, b) => a.at - b.at);
+      const due = pending[0];
+      if (!due || due.at > until) break;
+      pending.shift();
+      now = due.at;
+      due.fn();
+    }
+    now = until;
+  };
+  return { timers, advance };
+}
+
+const pacing = { charsPerSecond: 10, pauseMs: 1000 };
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function setup(restored?: LoggedMessage[]) {
+  const f = fakeMind(restored);
+  const t = fakeTimers();
+  let n = 0;
+  const c = createMindConversation({ mind: f.mind, pacing: () => pacing, newId: () => `id${++n}`, timers: t.timers, now: () => new Date(0) });
+  return { ...f, ...t, c };
+}
+
+describe('mind conversation', () => {
+  it('paces her reply into bubbles, one at a time, with the typing indicator', async () => {
+    const s = setup();
+    await flush();
+    s.c.send('hi', { room: 'today', page: 'main' });
+    expect(s.c.typing).toBe(true);
+    s.mind.emit({ kind: 'turn-start', turn: 't1' });
+    s.mind.emit({ kind: 'say', message: 'm1', text: 'Hello there.\n\nHow was it?', turn: 't1' });
+    s.mind.emit({ kind: 'turn-end', turn: 't1', reason: 'done' });
+    const texts = () => s.c.messages.filter((m) => m.from === 'her').map((m) => (m as { text: string }).text);
+    expect(texts()).toEqual([]);
+    s.advance(typingMs('Hello there.', pacing));
+    expect(texts()).toEqual(['Hello there.']);
+    expect(s.c.typing).toBe(true);
+    s.advance(typingMs('How was it?', pacing) + pacing.pauseMs - 1);
+    expect(texts()).toEqual(['Hello there.']);
+    s.advance(1);
+    expect(texts()).toEqual(['Hello there.', 'How was it?']);
+    expect(s.c.typing).toBe(false);
+    expect(s.c.messages.map((m) => m.id)).toEqual(['id1', 'm1#0', 'm1#1']);
+  });
+
+  it('clamps typing time between 0.6 and 6 seconds', () => {
+    expect(typingMs('ok', pacing)).toBe(600);
+    expect(typingMs('x'.repeat(500), pacing)).toBe(6000);
+  });
+
+  it('withdraws queued bubbles when the user writes, and passes them to her', async () => {
+    const s = setup();
+    await flush();
+    s.mind.emit({ kind: 'say', message: 'm1', text: 'One.\n\nTwo.\n\nThree.', turn: 't1' });
+    s.advance(typingMs('One.', pacing));
+    s.c.send('wait', { room: 'today', page: 'main' });
+    s.advance(60_000);
+    expect(s.c.messages.filter((m) => m.from === 'her').map((m) => (m as { text: string }).text)).toEqual(['One.']);
+    expect(s.perceived.at(-1)).toMatchObject({ kind: 'message', text: 'wait', withdrawn: [{ message: 'm1', from: 1, text: 'Two.\n\nThree.' }] });
+    expect(s.c.typing).toBe(true);
+  });
+
+  it('shows notices as system items and retries the kept message', async () => {
+    const s = setup();
+    await flush();
+    s.c.send('hi', { room: 'chat', page: '' });
+    s.mind.emit({ kind: 'notice', level: 'warning', code: 'unreachable', replyTo: 'id1' });
+    s.mind.emit({ kind: 'turn-end', turn: 't', reason: 'failed' });
+    const notice = s.c.messages.at(-1)!;
+    expect(notice).toMatchObject({ from: 'system', replyTo: 'id1', item: { kind: 'notice', code: 'unreachable', retry: 'id1' } });
+    s.c.retry('id1');
+    expect(s.retried).toEqual(['id1']);
+    expect(s.c.messages.at(-1)).toMatchObject({ item: { retry: undefined } });
+  });
+
+  it('restores the session after a restart', async () => {
+    const s = setup([
+      { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z' },
+      { id: 'm1#0', from: 'her', text: 'Hello.', at: '2026-11-28T09:00:01.000Z', turn: 't1', message: 'm1', index: 0 },
+    ]);
+    await flush();
+    await flush();
+    expect(s.c.messages.map((m) => m.id)).toEqual(['u1', 'm1#0']);
+  });
+
+  it('deletes messages from view and from her log', async () => {
+    const s = setup();
+    await flush();
+    s.c.send('secret', { room: 'chat', page: '' });
+    await s.c.delete(['id1']);
+    expect(s.c.messages).toEqual([]);
+    expect(s.deleted).toEqual([['id1']]);
+  });
+});

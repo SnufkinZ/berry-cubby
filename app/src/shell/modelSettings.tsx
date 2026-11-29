@@ -14,6 +14,7 @@ import { testConnection, type ConnectionResult } from '../agent/model/connection
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useT } from '../i18n';
+import { useShell } from './ShellProvider';
 
 const profile = OPENAI_PROFILE;
 
@@ -22,6 +23,7 @@ type Test = { state: 'idle' } | { state: 'running' } | { state: 'done'; result: 
 
 export function ModelSettingsCard() {
   const t = useT();
+  const { herName } = useShell();
   const [saved, setSaved] = useState<Saved>({ state: 'loading' });
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -80,7 +82,7 @@ export function ModelSettingsCard() {
   return (
     <Card padding="m" gap="m">
       <View style={{ gap: space.xs }}>
-        <Text role="label">{t('shell.model_title')}</Text>
+        <Text role="label">{t('shell.model_title', { name: herName })}</Text>
         <Text role="caption" color="muted">
           {t(keyStore.persistent ? 'shell.model_key_where' : 'shell.model_key_where_web')}
         </Text>

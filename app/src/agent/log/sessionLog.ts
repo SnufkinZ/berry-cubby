@@ -1,0 +1,165 @@
+/**
+ * The session log (design_agent §4.7): one append-only JSONL file per
+ * session, the single source for resume, the conversation's history and
+ * (later) memory, demo and trace. Lines are never rewritten; deletions and
+ * withdrawals are appended records, and every read goes through
+ * `readMessages`, the one read filter.
+ */
+import type { Clock } from '../foundation/clock';
+import { bubbleId, bubbles, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
+import type { Item } from '../model/types';
+import type { Files } from './files';
+
+export type LogLine =
+  | { t: 'meta'; session: string; character: string; model: string; prompts: Record<string, string>; at: string }
+  /** A message perception, written before anything else happens (§6.9). */
+  | { t: 'perceived'; at: string; perception: Extract<Perception, { kind: 'message' }> }
+  | { t: 'item'; item: Item }
+  | { t: 'turn-start'; turn: string; at: string; cause: string }
+  | { t: 'turn-end'; turn: string; at: string; reason: TurnEndReason }
+  | { t: 'usage'; turn: string; at: string; model: string; input: number; cachedInput: number; output: number; reasoning: number }
+  | { t: 'withdrawn'; at: string; withdrawn: Withdrawn[] }
+  | { t: 'deleted'; at: string; ids: string[] }
+  | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string };
+
+export interface SessionRef {
+  session: string;
+  path: string;
+  startedAt: string;
+}
+
+/** A message as the user sees it, after the read filter. */
+export type LoggedMessage =
+  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string } }
+  | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
+  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string };
+
+/** A session ends after 3 hours idle, or at the local 04:00 day boundary (§4.7). */
+export const IDLE_MS = 3 * 60 * 60 * 1000;
+const DAY_START_HOUR = 4;
+
+export function sessionEnded(lastAt: number, now: number): boolean {
+  if (now - lastAt >= IDLE_MS) return true;
+  const day = (ms: number) => {
+    const d = new Date(ms - DAY_START_HOUR * 60 * 60 * 1000);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  };
+  return day(lastAt) !== day(now);
+}
+
+export class SessionLog {
+  /** Malformed lines skipped while reading; shown in the trace later (§7). */
+  skipped = 0;
+
+  constructor(
+    private readonly files: Files,
+    /** e.g. `agent/juni`: one directory per character profile (§5.7). */
+    private readonly dir: string,
+    private readonly clock: Clock,
+  ) {}
+
+  private get indexPath() {
+    return `${this.dir}/sessions.jsonl`;
+  }
+
+  async sessions(): Promise<SessionRef[]> {
+    return this.parse<SessionRef>(await this.files.read(this.indexPath));
+  }
+
+  async open(meta: Extract<LogLine, { t: 'meta' }>): Promise<SessionRef> {
+    const d = new Date(Date.parse(meta.at));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const ref: SessionRef = {
+      session: meta.session,
+      path: `${this.dir}/sessions/${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${meta.session}.jsonl`,
+      startedAt: meta.at,
+    };
+    await this.files.append(ref.path, JSON.stringify(meta) + '\n');
+    await this.files.append(this.indexPath, JSON.stringify(ref) + '\n');
+    return ref;
+  }
+
+  append(ref: SessionRef, ...lines: LogLine[]): Promise<void> {
+    return this.files.append(ref.path, lines.map((line) => JSON.stringify(line) + '\n').join(''));
+  }
+
+  async read(ref: SessionRef): Promise<LogLine[]> {
+    return this.parse<LogLine>(await this.files.read(ref.path));
+  }
+
+  now(): string {
+    return new Date(this.clock.now()).toISOString();
+  }
+
+  private parse<T>(text: string | null): T[] {
+    if (!text) return [];
+    const out: T[] = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        out.push(JSON.parse(line) as T);
+      } catch {
+        this.skipped++;
+      }
+    }
+    return out;
+  }
+}
+
+/** The time of a line, for idle checks. */
+export function lineAt(line: LogLine): string | undefined {
+  return line.t === 'item' ? line.item.meta.at : 'at' in line ? line.at : undefined;
+}
+
+/**
+ * The one read filter (§4.7): the messages of a session as the user sees
+ * them, with deleted messages and withdrawn bubbles left out.
+ */
+export function readMessages(lines: LogLine[]): LoggedMessage[] {
+  const deleted = new Set<string>();
+  const withdrawnFrom = new Map<string, number>();
+  for (const line of lines) {
+    if (line.t === 'deleted') line.ids.forEach((id) => deleted.add(id));
+    if (line.t === 'withdrawn') {
+      for (const w of line.withdrawn) withdrawnFrom.set(w.message, Math.min(w.from, withdrawnFrom.get(w.message) ?? Infinity));
+    }
+  }
+  const out: LoggedMessage[] = [];
+  for (const line of lines) {
+    if (line.t === 'perceived') {
+      const p = line.perception;
+      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context });
+    } else if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'assistant' && line.item.meta.message) {
+      const { message, turn, at } = line.item.meta;
+      const cut = withdrawnFrom.get(message) ?? Infinity;
+      bubbles(line.item.text).forEach((text, index) => {
+        const id = bubbleId(message, index);
+        if (index < cut && !deleted.has(id) && !deleted.has(message)) out.push({ id, from: 'her', text, at, turn, message, index });
+      });
+    } else if (line.t === 'notice' && !(line.replyTo && deleted.has(line.replyTo))) {
+      out.push({ id: `notice:${line.at}:${line.code}`, from: 'system', at: line.at, code: line.code, replyTo: line.replyTo });
+    }
+  }
+  return out;
+}
+
+/** The model history of a session: its items (compaction arrives in W3). */
+export function readHistory(lines: LogLine[]): Item[] {
+  return lines.flatMap((line) => (line.t === 'item' ? [line.item] : []));
+}
+
+/** Whether the session's last turn started and never ended (an interrupted run, §5.3). */
+export function unfinishedTurn(lines: LogLine[]): string | null {
+  let open: string | null = null;
+  for (const line of lines) {
+    if (line.t === 'turn-start') open = line.turn;
+    if (line.t === 'turn-end' && line.turn === open) open = null;
+  }
+  return open;
+}
+
+/** Message perceptions logged but never taken into a turn (no user item carries their id). */
+export function untakenMessages(lines: LogLine[]): Extract<Perception, { kind: 'message' }>[] {
+  const taken = new Set(lines.flatMap((line) => (line.t === 'item' && line.item.meta.perception ? [line.item.meta.perception] : [])));
+  return lines.flatMap((line) => (line.t === 'perceived' && !taken.has(line.perception.id) ? [line.perception] : []));
+}
