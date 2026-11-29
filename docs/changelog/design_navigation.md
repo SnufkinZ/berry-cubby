@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.6.0
+
+- §4.7: `Conversation` is driven by her mind (design_agent §4.1). It gains `typing`, `status`, `answer` (consent chips), `undo`, `retry` and `delete`; `loadEarlier` reports whether anything was found. `Message` gains system items: notices, consent chips, undo notices and the helpline card. Her replies are paced into bubbles by the shell, using the persona's typing speed. A message sent while she is typing withdraws her undelivered bubbles, and she answers again. The interim placeholder store remains for builds without the agent.
+
 ## 0.5.2
 
 - §4.1 route table: settings also hold her model settings (design_agent §5.7).

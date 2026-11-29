@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.5.0
+> **Version:** 0.6.0
 > **Status:** Partially built (model layer, OpenAI adapter, record and replay, key settings; runner, context, tools, memory and the rest pending)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -143,7 +143,8 @@ interface Mind {
 type Perception =
   // these start a turn (§5.2)
   | { kind: 'message'; id: string; text: string; at: string
-      context: { room: string; page: string } }
+      context: { room: string; page: string }
+      withdrawn?: Withdrawn[] }                             // her bubbles the user wrote over (below)
   | { kind: 'consent'; request: string; granted: boolean; at: string
       outcome?: string }                                    // the stored call's result, when granted (§4.6)
   | { kind: 'wake'; wake: string; at: string }              // one of her own wakes fired (§4.11)
@@ -166,6 +167,9 @@ type MindEvent =
   | { kind: 'turn-end'; turn: string
       reason: 'done' | 'interrupted' | 'failed' | 'step-cap' | 'budget' }
 
+/** Bubbles of one `say`, from index `from` on, that were never shown. */
+interface Withdrawn { message: string; from: number; text: string }
+
 type MindStatus = 'ready' | 'thinking' | 'needs-key' | 'offline' | 'demo'
 type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budget-reached'
                 | 'helpline' | 'reply-failed'
@@ -178,6 +182,14 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   depends on the bubble's length and on the persona's pacing (§5.7), with a
   pause between bubbles. `say-delta` only drives the indicator; live text is
   not shown. Pacing is the shell's job, so the runner never waits for it.
+- **She stops when the user writes.** A message sent while bubbles wait in
+  the shell's queue withdraws them (navigation §4.7) and carries them as
+  `withdrawn`. History stays append-only: her `message` item keeps its
+  full text, and the new user item's moment block says which of her words
+  were not sent, because the user wrote first. She may say them again, or
+  not. The log records a `withdrawn` line, and the read filter (§4.7)
+  treats withdrawn bubbles as never said: they are left out of
+  `loadEarlier`, the carried-over messages, the chat index and phase 1.
 - Passive perceptions (`app-opened`, `body`, `room-changed`, `room-opened`,
   `record-changed`) are collected. They appear in the next turn's moment
   block as "since we last spoke…" lines, newest last, at most 20; older ones
@@ -306,9 +318,9 @@ conservative defaults.
 - **Retries.** Network errors, rate limits and overload are retried up to 4
   times with exponential backoff (1, 2, 4, 8 s), following `retry-after`
   when given.
-  - A request is retried only before its first event. Once text has
-    reached her bubble, a restart would repeat it, so a later failure ends
-    the request.
+  - A request is retried only before its first event. Once events have
+    reached the runner, a restart would repeat them, so a later failure
+    ends the request.
   - A `retry-after` longer than 60 s, and an exhausted quota, are not
     retried.
   - `auth` is not retried: the status becomes `needs-key`, with a `bad-key`
@@ -472,7 +484,7 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   deletion table. The log is never rewritten.
 - **One read filter.** Every path that reads messages back drops deleted
   ids, through the same filter:
-  - resuming a session (§5.1);
+  - resuming a session (§5.1), which also drops withdrawn bubbles (§4.1);
   - `loadEarlier`;
   - the 6 messages a new session carries over (§5.2);
   - compaction input (§5.4);
@@ -655,6 +667,17 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 A `message` that arrives during a turn is appended as a user item before the
 next sampling request of that turn, like Codex's pending input. If the turn
 has no further request, the message starts the next turn.
+
+- **A request still streaming is cancelled** when such a message arrives.
+  Its text is withdrawn, its calls never run and its items are not
+  appended. The message is appended and the turn samples again; the
+  cancelled request counts toward the caps.
+- **A tool that is running finishes first.** Then the message is appended
+  before the next request, as above, and her bubbles still waiting in the
+  shell are withdrawn.
+- A message that arrives after the turn has ended, while her bubbles are
+  still being delivered, starts the next turn with those bubbles
+  `withdrawn` (§4.1).
 
 ### 5.3 Interruption and resume
 

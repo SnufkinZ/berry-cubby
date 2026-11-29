@@ -2,6 +2,11 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.6.0
+
+- §4.1, §5.2: she stops when the user writes. Bubbles not yet shown are withdrawn and passed with the message as `withdrawn`; a request still streaming is cancelled and sampled again. History stays append-only: the moment block tells her which words were not sent, and the read filter treats them as never said.
+- §4.3.4: retries stop once events have reached the runner (wording).
+
 ## 0.5.0
 
 - Built: the model layer (`ModelRequest`, `ModelEvent`, `ModelAdapter`), the `openai-responses` adapter, capability records, retries, local argument validation, record and replay, the injectable clock and seeded randomness; the key store and the settings key field with a connection test.

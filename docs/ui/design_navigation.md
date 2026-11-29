@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.5.2
+> **Version:** 0.6.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -279,17 +279,74 @@ dock.
 
 ```ts
 interface Conversation {
-  messages: Message[]            // oldest first; the dialog reads the latest
-  loadEarlier(): Promise<void>
+  /** Oldest first. Only delivered bubbles; deleted messages are left out. */
+  messages: Message[]
+  /** Her typing indicator: on while a bubble is being "typed" (below). */
+  typing: boolean
+  status: MindStatus             // design_agent §4.1
+  /** Prepends earlier messages; resolves false when there are none. */
+  loadEarlier(): Promise<boolean>
   send(text: string, context: { room: string; page: string }): void
+  /** A consent chip was tapped (design_agent §4.6). */
+  answer(request: string, granted: boolean): void
+  /** An undo notice's Undo was tapped (design_agent §4.5). */
+  undo(notice: string): void
+  /** Sends a kept message again after a failure notice. */
+  retry(message: string): void
+  delete(ids: string[]): Promise<void>
+  subscribe(listener: () => void): () => void
 }
-interface Message { id: string; from: 'user' | 'her'; text: string; at: Date }
+
+type Message =
+  | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string } }
+  | { id: string; from: 'her'; text: string; at: Date; turn: string }      // one bubble
+  | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem }
+
+type SystemItem =
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }   // retry: the kept message's id
+  | { kind: 'consent'; request: string; question: string
+      state: 'open' | 'allowed' | 'declined' | 'expired' }
+  | { kind: 'undo'; notice: string; summary: string; state: 'open' | 'undone' | 'expired' }
+  | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] }
 ```
 
 The dialog and Chat show the **same** conversation. `context` tells her what
-the user was looking at. Until the chat design exists, an in-memory interim
-store holds messages for the session, and she answers with a fixed
-placeholder line.
+the user was looking at.
+
+- **Her side.** A `Mind` (design_agent §4.1) drives the conversation. `send`
+  becomes a `message` perception, `answer` a `consent` perception after the
+  platform has run or dropped the stored call. `status` mirrors the mind's.
+- **Bubbles.** Her `say` is split at blank lines; each part is one bubble
+  with its own id. Bubbles are delivered one at a time from a queue. While a
+  bubble waits, `typing` is on for `clamp(length / cps, 0.6 s, 6 s)`, where
+  `cps` is the persona's typing speed for the UI language; the persona's
+  pause separates bubbles. `say-delta` only turns `typing` on; live text is
+  never shown. When the queue is empty and no turn runs, `typing` is off.
+- **A message sent while she is typing stops her.** It is shown at once.
+  The bubble being typed and every queued one are withdrawn and never
+  shown; `typing` stays on while she thinks again. The withdrawn text goes
+  to her with the message, and she answers with both in mind, as a person
+  who stops mid-sentence and starts over (design_agent §4.1, §5.2).
+  Bubbles already delivered stay, and so do system items.
+- **System items** are styled as the system, never as her, and sit after the
+  message they belong to (`replyTo`), or at the end:
+  - a **notice** (`no-key`, `bad-key`, `unreachable`, `rate-limited`,
+    `budget-reached`, `reply-failed`) in the system's voice. `no-key` and
+    `bad-key` link to settings. A notice with `retry` offers Retry, which
+    resends that message;
+  - **consent** chips, Allow and Decline, under her question. An answered
+    chip shows its answer; an expired one is disabled;
+  - an **undo** notice under her message, naming the record and the change.
+    Its Undo is offered while `state` is `open`;
+  - the **helpline card**, at most one per user message.
+- **Persistence.** After a restart, `messages` holds the current session's
+  messages; `loadEarlier` reads earlier sessions (design_agent §4.7).
+  Deleted messages never reappear.
+- **The dialog** shows the latest of her bubbles and any open consent or
+  undo item; Chat shows everything.
+- Without a mind binding (a build without the agent), an interim in-memory
+  store answers with a fixed placeholder line and supports only `messages`,
+  `loadEarlier` and `send`.
 
 ### 4.8 Her body
 

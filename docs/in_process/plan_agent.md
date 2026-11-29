@@ -68,7 +68,7 @@ Each must be settled before the step that needs it.
 
 | Doc | Change | Needed by |
 |---|---|---|
-| design_navigation §4.7 | `Conversation` and `Message` gain streaming state, bubble pacing, notices, consent chips and the helpline card | W2 |
+| design_navigation §4.7 | `Conversation` and `Message` gain streaming state, bubble pacing, notices, consent chips and the helpline card. **Settled in navigation 0.6.0** | W2 |
 | design_data_layer §5.8 | Her write path (`owner: 'me'`, actor `her`), a caller idempotency key for creates, and reading a record's stored `owner` before a write | W6 |
 | design_isolated_engine §4.3 | A trial expansion turn: expand a candidate document for a page instance against current state, return JSON render nodes and the state revision, change nothing | W4 |
 | design_patch_log §4.6 | A committed-result lookup by request id, so a re-run after resume returns the committed version before any check | W6 |
@@ -187,3 +187,10 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** Built the model layer in `app/src/agent/`: the provider-neutral interface, the `openai-responses` adapter, capability records, retries, local argument validation, interface-level record and replay, the injectable clock and seeded randomness, conformance fixtures and a key-leak scan. At the author's request, the key field and a connection test moved forward from W2 into settings (`expo-secure-store` on native, memory on web).
 **Result:** The author ran the connection test on web: `gpt-6.2-sol` called the test tool and streamed its reply in 3.3 s. design_agent is Partially built (0.5.0).
 **Next:** On-device checks (secure store, `expo/fetch` streaming) move to W2, which also needs the navigation §4.7 amendment first.
+---
+### Conversation interface settled; W2 started
+**Date:** 2026-11-29
+**Author:** Claude
+**Change:** The author approved navigation §4.7 (0.6.0), adding that she stops when the user writes: undelivered bubbles are withdrawn and she answers again (design_agent 0.6.0, §4.1, §5.2).
+**Result:** W2 can start.
+**Next:** W2.
