@@ -213,7 +213,7 @@
     "navigation_smooth": "Smooth",
     "settings_dev": "Component gallery (development)",
     "room_failed": "This room couldn't open.",
-    "model_title": "Her brain (AI model)",
+    "model_title": "{{name}}'s brain (AI model)",
     "model_key_where": "Your own API key. It is kept in this phone's secure storage and sent only to the provider.",
     "model_key_where_web": "Your own API key. In the browser it is kept in memory only, until you close the page, and sent only to the provider.",
     "model_key_label": "{{provider}} API key",
@@ -233,6 +233,21 @@
     "model_test_failed_bad_request": "The provider rejected the request. Check that {{model}} is available to this key.",
     "model_test_failed_context_too_long": "The request was too long for {{model}}.",
     "model_test_failed_no_tool_call": "{{model}} answered but didn't use tools.",
-    "model_test_failed_no_reply": "{{model}} didn't stream a reply."
+    "model_test_failed_no_reply": "{{model}} didn't stream a reply.",
+    "notice_no_key": "{{name}} needs an API key to answer. Add one in settings.",
+    "notice_bad_key": "The provider refused the API key. Check it in settings.",
+    "notice_unreachable": "Couldn't reach the model. Your message is kept.",
+    "notice_rate_limited": "The provider is limiting requests right now. Your message is kept.",
+    "notice_budget_reached": "Today's spending cap is reached.",
+    "notice_helpline": "If you're struggling, you can talk to someone now.",
+    "notice_reply_failed": "No reply came back. Your message is kept.",
+    "notice_open_settings": "Open settings",
+    "notice_retry": "Retry",
+    "typing": "{{name}} is typing",
+    "chat_load_earlier": "Earlier messages",
+    "character_title": "Who lives here",
+    "character_note": "Each character keeps their own memory and chats. Your rooms and records are shared.",
+    "character_calm": "calm",
+    "character_lively": "lively"
   }
 }

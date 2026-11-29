@@ -207,7 +207,7 @@
     "navigation_smooth": "圆滑",
     "settings_dev": "组件展示页（开发用）",
     "room_failed": "这个房间打不开。",
-    "model_title": "她的大脑（AI 模型）",
+    "model_title": "{{name}} 的大脑（AI 模型）",
     "model_key_where": "使用你自己的 API key。它保存在这台手机的安全存储里，只会发送给模型提供商。",
     "model_key_where_web": "使用你自己的 API key。在浏览器里它只保存在内存中，关闭页面即清除，只会发送给模型提供商。",
     "model_key_label": "{{provider}} API key",
@@ -227,6 +227,21 @@
     "model_test_failed_bad_request": "提供商拒绝了请求。请确认这个 key 能使用 {{model}}。",
     "model_test_failed_context_too_long": "请求超出了 {{model}} 的长度上限。",
     "model_test_failed_no_tool_call": "{{model}} 回复了，但没有调用工具。",
-    "model_test_failed_no_reply": "{{model}} 没有流式返回回复。"
+    "model_test_failed_no_reply": "{{model}} 没有流式返回回复。",
+    "notice_no_key": "{{name}} 需要 API key 才能回复。请在设置里添加。",
+    "notice_bad_key": "提供商拒绝了 API key。请在设置里检查。",
+    "notice_unreachable": "连不上模型。你的消息已保留。",
+    "notice_rate_limited": "提供商正在限制请求。你的消息已保留。",
+    "notice_budget_reached": "今天的花费上限已到。",
+    "notice_helpline": "如果你现在很难受，可以马上找人聊聊。",
+    "notice_reply_failed": "没有收到回复。你的消息已保留。",
+    "notice_open_settings": "打开设置",
+    "notice_retry": "重试",
+    "typing": "{{name}} 正在输入",
+    "chat_load_earlier": "更早的消息",
+    "character_title": "住在这里的是",
+    "character_note": "每个角色有各自的记忆和聊天记录，你的房间和记录是共用的。",
+    "character_calm": "安静",
+    "character_lively": "活泼"
   }
 }
