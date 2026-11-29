@@ -251,6 +251,8 @@
     "character_lively": "lively",
     "model_main": "Main model",
     "model_aux": "Helper model",
-    "model_ids_save": "Save models"
+    "model_ids_save": "Save models",
+    "chat_delete": "Delete message",
+    "chat_delete_cancel": "Cancel"
   }
 }

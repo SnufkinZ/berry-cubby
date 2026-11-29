@@ -245,6 +245,8 @@
     "character_lively": "活泼",
     "model_main": "主模型",
     "model_aux": "辅助模型",
-    "model_ids_save": "保存模型"
+    "model_ids_save": "保存模型",
+    "chat_delete": "删除消息",
+    "chat_delete_cancel": "取消"
   }
 }
