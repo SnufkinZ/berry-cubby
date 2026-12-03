@@ -27,14 +27,17 @@ export function wakeTools(wakes: Wakes, noteLine?: (w: Wake) => Promise<string>)
             },
             repeat: { type: 'string', enum: ['daily'] },
             notify: { type: 'string', minLength: 1, maxLength: 200, description: 'time wakes only: a notification to the user at that time if the app is closed. Written now, shown as it is; others may see it on their screen' },
+            asked: { type: 'boolean', description: 'time wakes only: true when the user asked to be told at this time. It then comes on time, whatever the gap. Not for times of your own choosing' },
             expires: { type: 'string', description: 'default: 7 days from now' },
           },
           required: ['note', 'when'],
           additionalProperties: false,
         },
       },
-      async run(args) {
-        const r = await wakes.set(args as WakeRequest);
+      async run(args, _signal, ctx) {
+        const request = args as WakeRequest;
+        if (request.asked && !ctx.byMessage) return { ok: false, output: 'Not set. asked: the user did not write to you in this turn.' };
+        const r = await wakes.set(request);
         if (!r.ok) return { ok: false, output: `Not set. ${r.limit}.` };
         const wake = (await wakes.list()).find((w) => w.id === r.id);
         const line = wake?.notify !== undefined && noteLine ? ` ${await noteLine(wake)}` : '';

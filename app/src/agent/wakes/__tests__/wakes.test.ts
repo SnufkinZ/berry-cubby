@@ -329,6 +329,48 @@ describe('a turn she starts', () => {
   });
 });
 
+describe('a time the user asked for', () => {
+  it('comes on time soon after a greeting; her own times are refused with the earliest', async () => {
+    const t = setup({ greeting: true });
+    await t.open();
+    expect(t.notes()).toEqual(['greeting']);
+    const own = await t.at(2 * MIN);
+    expect(own).toEqual({ ok: false, limit: expect.stringContaining('the earliest time is 2026-12-04 09:30') });
+    expect((await t.at(2 * MIN, { asked: true })).ok).toBe(true);
+    expect((await t.at(5 * MIN, { asked: true })).ok).toBe(true);
+    expect(t.world.timer!.ms).toBe(2 * MIN);
+    t.clock.advance(2 * MIN);
+    await t.wakes.tick();
+    expect(t.notes()).toEqual(['greeting', '+2']);
+    expect(t.world.timer!.ms).toBe(3 * MIN);
+    t.clock.advance(3 * MIN);
+    await t.wakes.tick();
+    expect(t.notes()).toEqual(['greeting', '+2', '+5']);
+  });
+
+  it('does not lift the daily limit, nor the gap for others', async () => {
+    const t = setup();
+    await t.at(HOUR);
+    await t.at(HOUR + 5 * MIN, { asked: true });
+    t.clock.advance(HOUR + 5 * MIN);
+    await t.wakes.tick();
+    await t.wakes.tick();
+    expect(t.notes()).toEqual(['+60', '+65']);
+    t.world.perDay = 2;
+    expect((await t.at(HOUR, { asked: true })).ok).toBe(false);
+    expect((await t.wakes.set({ note: 'n', asked: true, when: { trigger: 'idle', hours: 2 } })).ok).toBe(false);
+  });
+
+  it('only counts in a turn of the user’s message', async () => {
+    const t = setup();
+    const set = wakeTools(t.wakes)[0];
+    const args = { note: 'n', when: { at: local(NINE + HOUR) }, asked: true };
+    const ctx = { turn: 't', key: 'k' };
+    expect((await set.run(args, new AbortController().signal, { ...ctx, byMessage: false })).ok).toBe(false);
+    expect((await set.run(args, new AbortController().signal, { ...ctx, byMessage: true })).ok).toBe(true);
+  });
+});
+
 describe('notifications', () => {
   const only = async (t: ReturnType<typeof setup>) => (await t.wakes.list())[0];
 

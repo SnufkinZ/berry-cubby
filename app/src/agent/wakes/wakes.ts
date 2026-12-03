@@ -20,6 +20,8 @@ export interface WakeRequest {
   note: string;
   when: When;
   repeat?: 'daily';
+  /** Time wakes: the user asked for this time, so the minimum gap does not hold it back. */
+  asked?: boolean;
   /** Time wakes: the text of a notification, written now (design_notifications). */
   notify?: string;
   expires?: string;
@@ -111,6 +113,7 @@ export class Wakes {
       const { wakes, started } = this.state;
       const { perDay, gapMs } = this.limits;
       if (wakes.length >= LIMITS.pending) return refuse(`pending wakes: at most ${LIMITS.pending}`);
+      if (r.asked && !('at' in r.when)) return refuse('only a time can be asked for');
       if (r.notify !== undefined && !('at' in r.when)) return refuse('only time wakes notify');
       if (r.repeat && !('at' in r.when)) return refuse('only time wakes repeat');
       if (r.repeat && wakes.filter((w) => w.repeat).length >= LIMITS.repeating) return refuse(`repeating wakes: at most ${LIMITS.repeating}`);
@@ -128,8 +131,9 @@ export class Wakes {
           const apart = Math.abs(w.due - due) % DAY;
           return Math.min(apart, DAY - apart) < gapMs && (!!w.repeat && w.due <= due || !!r.repeat && due <= w.due);
         };
-        const other = wakes.find(clash);
+        const other = r.asked ? undefined : wakes.find(clash);
         if (other) return refuse(`minimum gap: ${gapMs / 60_000} minutes between wakes (${other.id} is at ${stamp(other.due!)})`);
+        if (!r.asked && !r.repeat && due < this.gapEnd()) return refuse(`minimum gap: ${gapMs / 60_000} minutes after your last self-started turn; the earliest time is ${stamp(Math.ceil(this.gapEnd() / 60_000) * 60_000)}`);
         const day = localDay(due);
         const planned = wakes.filter((w) => w.due !== undefined && (localDay(w.due) === day || (w.repeat && w.due <= due && w.expiresAt >= due))).length;
         const had = started.filter((at) => localDay(at) === day).length;
@@ -256,8 +260,10 @@ export class Wakes {
         this.skip(w, 'no self-started turns were left that day');
         this.passed(w, now);
       }
-    } else if (ready.length && this.gapEnd() <= now) {
-      const { w, at } = ready[0];
+    }
+    const next = this.left(now) === 0 ? undefined : this.gapEnd() <= now ? ready[0] : ready.find(({ w }) => w.asked);
+    if (next) {
+      const { w, at } = next;
       fired = { kind: 'wake', wake: `${w.id}:${at}`, note: w.note, at: new Date(now).toISOString() };
       this.passed(w, now);
     }
@@ -346,14 +352,14 @@ export class Wakes {
   private schedule(idleSince?: number) {
     this.stop();
     const now = this.s.clock.now();
+    const gap = this.gapEnd();
     const times = this.state.wakes.flatMap((w) => {
-      if (w.due !== undefined) return [w.due];
-      if (w.came !== undefined) return [w.came];
-      return 'trigger' in w.when && w.when.trigger === 'idle' ? [(idleSince ?? w.setAt) + w.when.hours * HOUR] : [];
+      if (w.due !== undefined) return [w.asked ? w.due : Math.max(w.due, gap)];
+      if (w.came !== undefined) return [Math.max(w.came, gap)];
+      return 'trigger' in w.when && w.when.trigger === 'idle' ? [Math.max((idleSince ?? w.setAt) + w.when.hours * HOUR, gap)] : [];
     });
     if (!times.length) return;
-    const gap = this.gapEnd();
-    const next = Math.max(Math.min(...times), gap > now ? gap : 0);
+    const next = Math.min(...times);
     this.timer = this.timers.set(() => {
       this.timer = null;
       void this.tick();
