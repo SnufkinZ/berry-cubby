@@ -114,6 +114,8 @@ export class DataStore {
   private sessionId?: string;
   private turnNumber = 0;
   readonly listeners = new Set<(types: Set<TypeName>) => void>();
+  /** Records the user wrote through a room, once committed. */
+  readonly recordListeners = new Set<(w: { type: TypeName; id: string }) => void>();
   constructor(private open: () => SqlConnection, readonly prepare?: () => Promise<void>) {}
   private db() {
     if (this.connection) return this.connection;
@@ -232,7 +234,7 @@ export class DataStore {
     if (new TextEncoder().encode(encoded).length > dataLimits.persistedBytes) throw new DataError('data_limit', 'Room state exceeds its size limit');
     const stateChanged = !previous || encoded !== persisted(previous);
     if (!stateChanged && !writes.length) return expectedRevision;
-    return available(() => {
+    const committed = available(() => {
       const db = this.db();
       return transaction(db, () => {
         const revision = db.getFirstSync<{ revision: number }>('SELECT revision FROM room_state WHERE room=?', pkg.id)?.revision ?? 0;
@@ -250,6 +252,14 @@ export class DataStore {
         return stateChanged ? revision + 1 : revision;
       });
     });
+    for (const { type, id } of writes) for (const listener of [...this.recordListeners]) {
+      try {
+        listener({ type, id });
+      } catch (error) {
+        console.error('Record listener failed', error);
+      }
+    }
+    return committed;
   }
 
   // ── her writes (docs/design_data_layer.md §5.8) ──────────────────────────

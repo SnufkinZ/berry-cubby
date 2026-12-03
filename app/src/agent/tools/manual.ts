@@ -2,6 +2,7 @@
 import { BLOCK_TYPES } from '../../blocks/catalog';
 import { BLOCK_VOCABULARY, type PropKind } from '../../render/vocabulary';
 import type { Tool } from '../runner/agentMind';
+import { LIMITS } from '../wakes/wakes';
 
 function kindText(k: PropKind): string {
   if (k.kind === 'enum' || k.kind === 'token') return k.values.join('|');
@@ -40,6 +41,13 @@ Pinned nodes are the user's to move. Big changes, and removing what the user mad
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
   components: { about: 'every component and its props', text: components },
+  wakes: {
+    about: 'how to wake yourself later, and the limits',
+    text: () => `wake.set wakes you at a local time ({"at":"2026-12-04T09:00"}), or when they open a room, change a record, or have not written for some hours. Triggers fire once. A time wake may repeat daily.
+Waking is a turn of your own. You may speak, act quietly, or do nothing. Changing the user's records then needs their yes.
+You wake only while the app is open. A time missed by less than 12 hours comes when it opens; later ones are skipped and you are told.
+Limits: ${LIMITS.perDay} self-started turns a day (the daily greeting counts), at least ${LIMITS.gapMs / 60_000} minutes apart, ${LIMITS.pending} pending wakes, ${LIMITS.repeating} repeating. A wake that comes too soon after the last turn of yours waits. Wakes are dropped after ${LIMITS.daysKept} days unless you say otherwise.`,
+  },
   blocks: { about: 'every block and its colours', text: blocks },
 };
 

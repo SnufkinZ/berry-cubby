@@ -6,12 +6,13 @@
  */
 import { useRootNavigationState, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, Keyboard, Platform, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockPt } from '../blocks/grid';
 
 import { useLocale, useT } from '../i18n';
 import type { NavigateRequest, Problem } from '../protocol/index.ts';
+import type { TypeName } from '../protocol/persistence';
 import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
@@ -26,6 +27,7 @@ import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
 import { onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
+import { deviceStore } from '../data/sqlite';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 
@@ -134,7 +136,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, [character]);
   useEffect(() => () => conversation.dispose(), [conversation]);
   useEffect(() => {
-    mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+    const opened = () => mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+    opened();
+    // Coming back from the background is opening it again (design_agent §4.11).
+    let away = false;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') away = true;
+      if (state === 'active' && away) {
+        away = false;
+        opened();
+      }
+    });
+    return () => sub.remove();
   }, [character]);
   // What she is told about her body and her work in rooms (design_agent §4.1).
   useEffect(() => {
@@ -144,9 +157,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     const offRooms = roomHistory.onChange((room, entry) => {
       if (entry.actor === 'user' && entry.affectsHers) mind.perceive({ kind: 'room-changed', room, entry, at: at() });
     });
+    const changed = ({ type, id }: { type: TypeName; id: string }) => mind.perceive({ kind: 'record-changed', type, id, by: 'user', at: at() });
+    deviceStore.recordListeners.add(changed);
     return () => {
       offBody();
       offRooms();
+      deviceStore.recordListeners.delete(changed);
     };
   }, [character, body]);
   const topEntry = stack[stack.length - 1]?.entry;
@@ -154,6 +170,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     const page = topEntry?.kind === 'room' ? pageOf(WORLD, topEntry) : undefined;
     setPresence({ body, ...(topEntry?.kind === 'room' && page && { here: { room: topEntry.room, page, params: topEntry.params ?? {} } }) });
   }, [topEntry, body]);
+  const openRoom = topEntry?.kind === 'room' ? topEntry.room : null;
+  useEffect(() => {
+    if (openRoom) mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'room-opened', room: openRoom, at: new Date().toISOString() });
+  }, [openRoom, character]);
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
   const [dialogFor, setDialogFor] = useState<string | null>(null);
   const [scrollingFor, setScrollingFor] = useState<string | null>(null);

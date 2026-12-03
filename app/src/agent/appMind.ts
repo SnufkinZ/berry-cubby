@@ -17,6 +17,10 @@ import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
 import { MemoryPipeline } from './memory/pipeline';
 import { MemoryStore } from './memory/store';
+import { deviceStore } from '../data/sqlite';
+import { greetingOn, loadGreeting } from './greeting';
+import { wakeTools } from './wakes/wakeTools';
+import { Wakes } from './wakes/wakes';
 import { buildingTools, deeds } from './tools/app';
 import { memoryTools } from './tools/memoryTools';
 import { presence } from './tools/presence';
@@ -48,6 +52,20 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     currentSession: () => mind?.currentSession() ?? null,
     onSummary: (text) => (summary = text),
   });
+  const wakes = new Wakes({
+    files,
+    path: `agent/${character.id}/wakes.json`,
+    clock: systemClock,
+    random: seededRandom(freshSeed()),
+    fire: (p) => mind!.perceive(p),
+    // Only the character who lives here wakes.
+    ready: async () => currentCharacter().id === character.id && !!(await keyStore.get(currentProfile().id)),
+    lastUserAt: () => mind!.lastUserAt(),
+    greeting: async () => {
+      await loadGreeting();
+      return greetingOn();
+    },
+  });
   mind = new AgentMind({
     client,
     profile: currentProfile,
@@ -56,8 +74,15 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     clock: systemClock,
     random: seededRandom(freshSeed()),
     hasKey: async () => !!(await keyStore.get(currentProfile().id)),
-    tools: [...memoryTools(store, chat), ...buildingTools],
+    tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes)],
     deeds,
+    wakes: () => wakes.moment(),
+    onPassive: (p) => void wakes.perceive(p),
+    here: presence.here,
+    recordTitle: (id) => {
+      const fields = deviceStore.record(id)?.fields;
+      return fields && String(fields.title ?? fields.body ?? '').slice(0, 60);
+    },
     // On a screen that is not a room (Chat, Settings) she stands nowhere.
     body: (room) => (presence.here()?.room === room ? presence.body(room) : undefined),
     known: () => summary,
@@ -70,7 +95,10 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
       void pipeline.deleted(ids, ref);
     },
   });
-  keyStore.subscribe(() => void mind!.refreshKey());
+  keyStore.subscribe(() => {
+    void mind!.refreshKey();
+    void wakes.tick();
+  });
   minds.set(character.id, mind);
   return mind;
 }

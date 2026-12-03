@@ -19,12 +19,15 @@ export type Perception =
       withdrawn?: Withdrawn[];
     }
   | { kind: 'consent'; request: string; granted: boolean; at: string; outcome?: string }
-  | { kind: 'wake'; wake: string; at: string }
+  | { kind: 'wake'; wake: string; note: string; at: string }
+  /** The first opening of a local day (§4.12). */
+  | { kind: 'greeting'; id: string; at: string }
   // these never start a turn; they wait for the next one
   | { kind: 'app-opened'; at: string }
   | { kind: 'body'; event: BodyEvent; at: string }
   | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
-  | { kind: 'room-opened'; room: string; at: string };
+  | { kind: 'room-opened'; room: string; at: string }
+  | { kind: 'record-changed'; type: TypeName; id: string; by: 'user' | 'room'; at: string };
 
 /** One thing she did or asks to do, as data; the shell words it in the UI language. */
 export type Deed =

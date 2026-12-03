@@ -231,7 +231,7 @@ describe('rooms', () => {
     const h = home();
     expect(await h.tool('me.move').run({ room: 'board', to: { x: 0.5, y: 0.5 } }, signal, ctx())).toEqual({ ok: true, output: 'true' });
     expect(h.moved).toEqual([['board', { x: 0.5, y: 0.5 }]]);
-    for (const chapter of ['rooms', 'components', 'blocks']) {
+    for (const chapter of ['rooms', 'components', 'wakes', 'blocks']) {
       expect(MANUAL_INDEX).toContain(chapter);
       const { output } = await manualTool.run({ chapter }, signal, ctx());
       expect([chapter, new TextEncoder().encode(output).length <= 4096]).toEqual([chapter, true]);

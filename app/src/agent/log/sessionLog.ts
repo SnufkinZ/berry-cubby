@@ -31,7 +31,7 @@ export type LogLine =
   /** The history from here on is `items`, then later item lines (§5.4). */
   | { t: 'compaction'; at: string; items: Item[] };
 
-export type TurnPerception = Extract<Perception, { kind: 'message' | 'consent' }>;
+export type TurnPerception = Extract<Perception, { kind: 'message' | 'consent' | 'wake' | 'greeting' }>;
 export type ConsentLine = Extract<LogLine, { t: 'consent' }>;
 export type UndoLine = Extract<LogLine, { t: 'undo' }>;
 
@@ -220,12 +220,21 @@ export function untakenMessages(lines: LogLine[]): TurnPerception[] {
   return lines.flatMap((line) => (line.t === 'perceived' && !taken.has(perceptionId(line.perception)) ? [line.perception] : []));
 }
 
-export const perceptionId = (p: TurnPerception) => (p.kind === 'message' ? p.id : p.request);
+export const perceptionId = (p: TurnPerception) => (p.kind === 'consent' ? p.request : p.kind === 'wake' ? `wake:${p.wake}` : p.id);
+
+/** A turn she started herself: it may end without a word, and its failures stay quiet. */
+export const selfStarted = (perception: string | undefined) => !!perception && /^(wake|greeting):/.test(perception);
 
 /** Granted consents whose outcome never reached her: the app closed while the call ran (§4.6). */
 export function unfinishedConsents(lines: LogLine[], perceived: ReadonlySet<string>): ConsentLine[] {
   const granted = new Set(lines.flatMap((l) => (l.t === 'consent-answer' && l.granted ? [l.request] : [])));
   return lines.flatMap((l) => (l.t === 'consent' && granted.has(l.request) && !perceived.has(l.request) ? [l] : []));
+}
+
+/** When the user last wrote in these lines. */
+export function lastMessageAt(lines: LogLine[]): number | undefined {
+  const last = lines.findLast((l) => l.t === 'perceived' && l.perception.kind === 'message');
+  return last?.t === 'perceived' ? Date.parse(last.at) : undefined;
 }
 
 /** Whether the turn has taken a message of the user's (§4.5). */

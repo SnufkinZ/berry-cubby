@@ -18,6 +18,8 @@ export interface MomentInput {
   /** Passive perceptions since the last turn, already rendered, oldest first. */
   since: string[];
   withdrawn?: Withdrawn[];
+  /** Wakes that were skipped, and the self-started turns left today (§4.11). */
+  wakes?: { skipped: string[]; left: number };
 }
 
 const MAX_SINCE = 20;
@@ -41,6 +43,8 @@ export function momentBlock(input: MomentInput): string {
     lines.push('Since you last spoke:' + (older ? ` (${older} earlier events not listed)` : ''));
     for (const line of shown) lines.push(`- ${line}`);
   }
+  for (const line of input.wakes?.skipped ?? []) lines.push(line);
+  if (input.wakes) lines.push(`Self-started turns left today: ${input.wakes.left}.`);
   for (const w of input.withdrawn ?? []) {
     lines.push(`Not sent, because they wrote first (they never saw it): "${w.text}"`);
   }
