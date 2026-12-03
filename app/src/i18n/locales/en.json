@@ -220,6 +220,7 @@
     "room_failed": "This room couldn't open.",
     "model_title": "{{name}}'s brain (AI model)",
     "model_key_where": "Your own API key. It is kept in this phone's secure storage and sent only to the provider.",
+    "model_key_where_tab": "Your own API key. This development build keeps it in this browser tab until you close the tab, and sends it only to the provider.",
     "model_key_where_web": "Your own API key. In the browser it is kept in memory only, until you close the page, and sent only to the provider.",
     "model_key_label": "{{provider}} API key",
     "model_key_save": "Save key",

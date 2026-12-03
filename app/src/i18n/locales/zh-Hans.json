@@ -214,6 +214,7 @@
     "room_failed": "这个房间打不开。",
     "model_title": "{{name}} 的大脑（AI 模型）",
     "model_key_where": "使用你自己的 API key。它保存在这台手机的安全存储里，只会发送给模型提供商。",
+    "model_key_where_tab": "使用你自己的 API key。这个开发版把它暂存在当前标签页里，关闭标签页后清除，只会发送给模型提供商。",
     "model_key_where_web": "使用你自己的 API key。在浏览器里它只保存在内存中，关闭页面即清除，只会发送给模型提供商。",
     "model_key_label": "{{provider}} API key",
     "model_key_save": "保存",
