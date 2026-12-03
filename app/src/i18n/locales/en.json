@@ -294,6 +294,8 @@
     "consent_decline": "Decline",
     "consent_allowed": "Allowed",
     "consent_declined": "Declined",
-    "consent_expired": "This request has expired."
+    "consent_expired": "This request has expired.",
+    "greeting": "Daily greeting",
+    "greeting_note": "Says hello the first time you open the app each day. Uses your API key."
   }
 }

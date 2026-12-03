@@ -288,6 +288,8 @@
     "consent_decline": "不允许",
     "consent_allowed": "已允许",
     "consent_declined": "已拒绝",
-    "consent_expired": "这个请求已过期。"
+    "consent_expired": "这个请求已过期。",
+    "greeting": "每日问候",
+    "greeting_note": "每天第一次打开应用时打个招呼。会用到你的 API 密钥。"
   }
 }
