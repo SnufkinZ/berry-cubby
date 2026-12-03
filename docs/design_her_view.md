@@ -279,6 +279,9 @@ If layer 1 fails, layers 2 and 3 do not run.
 |---|---|---|
 | `unknown-block` | Every `BlockRef` names an official type and colour. The fix lists the three nearest by name and hue | error |
 | `unknown-type` / `unknown-prop` / `bad-value` | Types and props exist in the vocabulary; values have the right kind and range (`checkValue`) | error |
+| `unknown-name` | Every name an expression or handler uses exists: in the script, a `v-for` around it, or the platform's | error |
+| `unknown-event` | The component has the event | error |
+| `bad-order` | `else` and `elseIf` follow a sibling with `if` or `elseIf` | error |
 | `bad-sheet` | Rows are rectangular and match `w`×`h`; every row character is in the legend or `.`; sizes are within the art limits (block world §7.3) | error |
 | `grain` | Her art is block grain | error |
 | `variant-missing` | Every state the node can enter, and every step its value can reach, resolves to sheets | error |

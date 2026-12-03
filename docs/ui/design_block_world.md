@@ -711,6 +711,7 @@ type PatchOp =
   | { op: 'move'; node: string; parent?: string; at: Place }  // a new cell also resizes
   | { op: 'set'; node: string; props: Record<string, Json | null> }  // incl. skin, art; null clears
   | { op: 'bind'; node: string; bind: Record<string, Expr | null> }  // incl. artValue; null clears
+  | { op: 'on'; node: string; on: Record<string, Handler | null> }  // null removes
   | { op: 'text'; node: string; text: TreeNode['text'] }
   | { op: 'hide'; node: string; hidden: boolean }             // arrange mode's Hide
   | { op: 'art.put'; name: string; art: Art }                  // add, or replace by name

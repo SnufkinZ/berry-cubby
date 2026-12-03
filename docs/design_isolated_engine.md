@@ -133,8 +133,9 @@ type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> }  // hash
   only redraws an art piece under the same name has a new hash.
 
 - `TreeNode` and the expression subset are renderer §4.1. Templates are
-  compiled and checked before they reach the phone; the app contains no
-  template or expression parser, and the engine does not parse templates.
+  compiled and checked before they reach the engine, which never parses
+  templates. The app parses the expressions she writes (design_agent §4.5) with
+  the compiler's own parser, outside the engine, loaded when first needed.
 - `script` is compiled by the engine inside the room's own runtime, never by
   the host.
 - A package is data. Loading one never runs code outside its runtime.

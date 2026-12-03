@@ -432,6 +432,11 @@ shows her exactly what she placed.
   writes the ops, so she names new nodes and arts `new.1`, `new.2`, …. The
   tool replaces them with `u.<patch id>.<n>` everywhere in the patch, and
   its output lists the names she got.
+- **Expressions are text.** In `room.change` she writes every expression as
+  template text: `bind`, `on`, `{{ }}` in text, and on a new node `if`,
+  `elseIf`, `else`, `for` with `key`, and `model`. The tool parses them into the
+  stored form. She sees them in the same form in `room.view`. Handlers name
+  functions the room already has.
 - **Record writes are idempotent too**, by a key derived from the tool call
   id (data layer §5.8). Every write is recorded with actor `her`.
 - **Who owns what she creates** (the author's decision, 2026-12-03). In a

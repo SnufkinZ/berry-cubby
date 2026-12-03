@@ -321,8 +321,8 @@ is accepted only if every syntax node in it belongs to the subset (§4.1).
 Unknown tags, unknown props or events, invalid static values, missing
 required props, unknown names, a `v-for` without `:key`, a misplaced
 `v-else`, text beside child components, and canvas children without a cell
-box that fits in 48 columns fail the build. The app itself contains no template or expression
-parser.
+box that fits in 48 columns fail the build. The app itself contains no template
+parser. It loads the expression parser only to read what she writes (design_agent §4.5).
 
 ## 5. Runtime / Lifecycle Semantics
 
