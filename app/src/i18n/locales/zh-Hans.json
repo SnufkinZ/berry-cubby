@@ -133,7 +133,7 @@
       "first": "返回第一页",
       "seed_words": "复习今天的单词",
       "seed_call": "给家里打电话",
-      "focus_body_other": "今天还剩 {{count}} 件事，一件一件来。"
+      "focus_body_other": "还剩 {{count}} 件事，一件一件来。"
     },
     "me": {
       "bubble": "这是我的房间，随便坐！",

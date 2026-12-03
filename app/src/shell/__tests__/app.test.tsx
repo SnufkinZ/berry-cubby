@@ -165,9 +165,9 @@ describe('navigation shell (design_navigation §5)', () => {
     const r = await launch();
     expect(r.getPathname()).toBe('/room/today');
     expect(screen.getByRole('tab', { name: 'Today', selected: true })).toBeOnTheScreen();
-    await see('1 thing left today. One at a time.');
+    await see('1 thing left. One at a time.');
     await activate(screen.getByRole('checkbox', { name: 'Morning walk' }));
-    await see('0 things left today. One at a time.');
+    await see('0 things left. One at a time.');
     expect(screen.getByRole('checkbox', { name: 'Morning walk' })).toBeChecked();
 
     await activate(screen.getByRole('button', { name: 'Add a task' }));
@@ -179,7 +179,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await activate(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
     await see('Call home');
-    await see('1 thing left today. One at a time.');
+    await see('1 thing left. One at a time.');
     await waitFor(() => expect(dockShown()).toBe(true));
   });
 
