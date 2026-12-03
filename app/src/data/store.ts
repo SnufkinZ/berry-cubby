@@ -160,6 +160,14 @@ export class DataStore {
       return { hash: row.hash, revision: row.revision, checkpoint: { state, dates, random } };
     });
   }
+  /** Changes whenever the room's committed state or any stored record changes (engine §4.3, trial expansion). */
+  revisionKey(room: string) {
+    return available(() => {
+      const row = this.db().getFirstSync<{ r: number | null; s: number | null }>(
+        "SELECT (SELECT revision FROM room_state WHERE room=?) AS r, (SELECT seq FROM sqlite_sequence WHERE name='change_log') AS s", room);
+      return `${row?.r ?? 0}.${row?.s ?? 0}`;
+    });
+  }
   query(pkg: StorageRoom, q: Query): Results[string] {
     grant(pkg.data, q.type, false);
     const { where, args, limit, order } = compileQuery(q);

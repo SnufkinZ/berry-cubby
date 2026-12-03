@@ -7,6 +7,11 @@ import type { TextFrame } from './BlockCanvas';
 
 export type Label = Omit<TextFrame, 'x' | 'y' | 'w' | 'h'>;
 
+/** A measured label in whole blocks; the screen and the trial render share it (design_her_view §6.1). */
+export function labelBlocks(width: number, height: number, B: number) {
+  return { w: Math.ceil(width / B - 1e-6), h: Math.ceil(height / B - 1e-6) };
+}
+
 export function formatProp(value: PropValue | undefined, format: SegmentFormatter) {
   return typeof value === 'string' || Array.isArray(value) ? format(value) : '';
 }

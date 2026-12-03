@@ -20,7 +20,7 @@ import { motionLinks } from './follow';
 import { sceneFor } from './pageScene';
 import { PageSettings } from './pageSettings';
 import { createStatusBand, type ReadLightness } from './statusBand';
-import { formatProp, pageLabel, type Label } from './pageText';
+import { formatProp, labelBlocks, pageLabel, type Label } from './pageText';
 
 export interface BlockPageProps {
   root: string;
@@ -270,7 +270,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
             maxWidth={maxWidth}
             onLayout={(e) => {
               const { width: actualWidth, height: actualHeight } = e.nativeEvent.layout;
-              const size = { w: Math.ceil(actualWidth / B - 1e-6), h: Math.ceil(actualHeight / B - 1e-6) };
+              const size = labelBlocks(actualWidth, actualHeight, B);
               setMetrics((old) => {
                 // Retain only labels that this layout still measures (including other pending probes).
                 const next = new Map([...old].filter(([key]) => layout.keys.has(key)));

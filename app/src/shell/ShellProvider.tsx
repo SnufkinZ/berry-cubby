@@ -10,14 +10,12 @@ import { BackHandler, Keyboard, Platform, useWindowDimensions } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockPt } from '../blocks/grid';
 
-import { createEngine } from '../engine/host/layer';
-import { platform } from '../engine/platform';
 import { useLocale, useT } from '../i18n';
 import type { NavigateRequest, Problem } from '../protocol/index.ts';
 import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
-import { DEFAULT_BODY, ROOMS, ROOM_PACKAGES, WORLD, type Text } from './config';
+import { DEFAULT_BODY, ROOMS, WORLD, type Text } from './config';
 import { currentCharacter, loadCharacter, mindFor, newMessageId, subscribeCharacter } from '../agent/appMind';
 import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
@@ -27,9 +25,8 @@ import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type D
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
-import { deviceStore } from '../data/sqlite';
-import { onCatalogChange, prepareRoomCatalog, roomSource, roomUsesBlocks } from './roomHistory';
-const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore, roomSource);
+import { onCatalogChange, prepareRoomCatalog, roomUsesBlocks } from './roomHistory';
+import { logic } from './engine';
 
 export type StackItem = HostedEntry;
 export type BarPreference = 'pack' | 'pixel' | 'smooth';

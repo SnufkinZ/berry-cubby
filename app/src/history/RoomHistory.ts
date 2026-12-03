@@ -372,6 +372,11 @@ export class RoomHistory {
       return { ok: true } as const;
     });
   }
+  pins(room: string): string[] {
+    return this.store.read((db) =>
+      db.getAllSync<{ node: string }>('SELECT node FROM pins WHERE room=? ORDER BY node', room).map((r) => r.node),
+    );
+  }
   layouts(room: string) {
     return this.store.read((db) =>
       db.getAllSync<Layout>('SELECT id,name,time,version FROM layouts WHERE room=? ORDER BY time,id', room),

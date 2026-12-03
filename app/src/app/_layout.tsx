@@ -10,6 +10,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useAppFonts } from '../design/fonts';
 import { DesignProvider } from '../design/theme';
 import { I18nProvider, useDirection } from '../i18n';
+import { MeasureHost } from '../view/MeasureHost';
+import '../view/app';
 import { Dock } from '../shell/chrome';
 import { CompanionBody, FloatingDialog } from '../shell/her';
 import { ROUTE } from '../shell/routes';
@@ -48,6 +50,7 @@ export default function RootLayout() {
               <CompanionBody />
               <Dock />
               <FloatingDialog />
+              <MeasureHost />
             </ShellRoot>
           </ShellProvider>
         </DesignProvider>

@@ -1,16 +1,16 @@
 import { validEventValue } from '../../protocol';
 import type { Art } from '../../blocks/types';
-import type { Json, LogicConnection, LogicLayer, LogicMessage, PageInstance, RenderMessage } from '../../protocol';
+import type { Json, LogicConnection, LogicLayer, LogicMessage, NodeId, PageInstance, RenderMessage, RenderNode } from '../../protocol';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
 import { guest } from '../generated/guest';
 import { dataLimits } from '../../protocol/persistence';
 import { limits } from '../limits';
-import type { Checkpoint, EngineCore, Result, RoomPackage, Turn } from '../types';
+import type { Checkpoint, EngineCore, Failure, Result, RoomPackage, Turn } from '../types';
 import { DataError, type TypeName } from '../../data/schema';
 import { StaleRoomState, type DataStore } from '../../data/store';
 import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader';
 import { skyAt } from '../../blocks/shaderBuffers';
-import { skyClock, type SkyClock } from '../../blocks/skyClock';
+import { skyClock, type SkyClock, type SkyReading } from '../../blocks/skyClock';
 import { pageUsesSky } from '../../template/skyBindings';
 import { Subscriptions } from './subscriptions';
 
@@ -493,14 +493,78 @@ class Connection implements LogicConnection {
   }
 }
 
+/** A page instance expanded from a candidate package (engine §4.3, trial expansion). */
+export type TrialResult =
+  | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string }
+  | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit'; detail: string };
+export type TrialInstance = Omit<PageInstance, 'instance'>;
+export interface TrialExpansion {
+  expand(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading }): Promise<TrialResult>;
+}
+
+/** Runs a scratch runtime: load from the committed checkpoint, open one page, settle its queries, discard. */
+async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: RoomPackage,
+  instance: TrialInstance, sky: SkyReading | undefined): Promise<TrialResult> {
+  const fail = (e: unknown): TrialResult => e instanceof Fault ? { ok: false, reason: e.reason as Failure, detail: e.message }
+    : e instanceof DataError ? { ok: false, reason: e.code === 'data_limit' ? 'data_limit' : 'data_unavailable', detail: e.message }
+    : { ok: false, reason: 'error', detail: e instanceof Error ? e.message : 'Trial expansion failed' };
+  let id: number | undefined;
+  try {
+    await store?.prepare?.();
+    const revision = store?.revisionKey(pkg.id) ?? '0.0';
+    const saved = store?.load(pkg.id);
+    const checkpoint = saved ? { ...saved.checkpoint, acks: {} } : undefined;
+    const subscriptions = store && new Subscriptions(store, pkg);
+    const run = async (turn: Turn) => {
+      const result: Result = JSON.parse(await core.run(id!, JSON.stringify(turn)));
+      if (!result.ok) {
+        if (result.reason === 'data_limit') throw new DataError('data_limit', result.detail);
+        throw new Fault(result.reason, result.detail);
+      }
+      if (!store && result.subscriptions?.length) throw new DataError('data_unavailable', 'No data store configured');
+      subscriptions?.validate(result.subscriptions);
+      subscriptions?.adopt(result.subscriptions);
+      return result;
+    };
+    const now = () => new Date().toISOString();
+    id = await core.create(limits);
+    await run({ kind: 'load', guest, pkg, props: {}, checkpoint, now: now(), seed: checkpoint?.random ?? 0, budgetMs: limits.loadMs });
+    const opened = await run({ kind: 'message', msg: { type: 'pages', open: [{ instance: TRIAL_INSTANCE, ...instance }] },
+      reconstructing: true, ...(sky && { sky }), data: subscriptions?.read(), now: now(), budgetMs: limits.messageMs });
+    const first = opened.out[0];
+    if (opened.out.length !== 1 || first.type !== 'snapshot') throw new Error('Missing trial snapshot');
+    let tree = snapshotTree(first);
+    for (let turns = 0; tree.ok && subscriptions?.pending; turns++) {
+      if (turns >= dataLimits.dataTurns) throw new DataError('data_limit', 'Queries kept changing during the trial');
+      const data = subscriptions.read();
+      if (!Object.keys(data).length) break;
+      const next = await run({ kind: 'data', data, now: now(), budgetMs: limits.messageMs });
+      const render = next.out[0];
+      if (render?.type === 'patch') tree = patchTree(tree.tree, render);
+    }
+    if (!tree.ok) throw new Error('Invalid trial render: ' + tree.reason);
+    const root = tree.tree.roots[TRIAL_INSTANCE];
+    if (root === undefined) throw new Error('Trial page has no root');
+    return { ok: true, root, nodes: tree.tree.nodes, revision };
+  } catch (e) {
+    return fail(e);
+  } finally {
+    if (id !== undefined) core.destroy(id);
+  }
+}
+const TRIAL_INSTANCE = 'trial';
+
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
   external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource,
-  clock: SkyClock = skyClock): LogicLayer {
+  clock: SkyClock = skyClock): LogicLayer & TrialExpansion {
   const open = new Set<Connection>();
   let tail = Promise.resolve();
   const schedule: Schedule = job => { tail = tail.then(job, job); };
   let unsubscribe: (() => void) | undefined;
   return {
+    expand({ pkg, instance, sky }) {
+      return new Promise<TrialResult>(resolve => schedule(async () => resolve(await expandTrial(core, store, pkg, instance, sky))));
+    },
     open(room, props = {}) {
       const pkg = Object.hasOwn(bundled, room.id) ? bundled[room.id] : external?.enabled() ? external.resolve(room.id) : undefined;
       if (!open.size) unsubscribe = core.onLoss?.(() => open.forEach(c => c.coreLost()));

@@ -40,10 +40,13 @@ function PhotoSize({
 export function MeasureLabel({
   label,
   maxWidth,
+  fontScale,
   onLayout,
 }: {
   label: Label;
   maxWidth: number;
+  /** A text scale other than the system's, for the checker's narrow variant (design_her_view §4.1). */
+  fontScale?: number;
   onLayout: (e: LayoutChangeEvent) => void;
 }) {
   if (label.photo) return <PhotoSize uri={label.photo.uri} width={maxWidth} onLayout={onLayout} />;
@@ -54,12 +57,13 @@ export function MeasureLabel({
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
       numberOfLines={label.maxLines}
+      allowFontScaling={fontScale === undefined}
       android_hyphenationFrequency="normal"
       style={{
         position: 'absolute',
         opacity: 0,
         maxWidth,
-        fontSize: label.size,
+        fontSize: label.size === undefined || fontScale === undefined ? label.size : label.size * fontScale,
         fontFamily: label.family,
         fontWeight: label.weight,
       }}
