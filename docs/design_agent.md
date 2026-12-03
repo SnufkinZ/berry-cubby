@@ -372,7 +372,7 @@ prefix cache covers as much as possible:
 | 3 | **Manual index**: one line per manual chapter (building system §15), read with `manual.read` | developer | app update |
 | 4 | **What I know**: `memory/summary.md` (§4.8), at most 8 KB | developer | consolidation runs (§5.6) |
 | 5 | **History**: items since the session started or since the last compaction | — | every turn, by appending |
-| 6 | **This moment**: a short block appended to the new user item. Local time and weekday; time since her last message; the room and page the user is looking at, with a one-line summary; where her body is; the passive perceptions collected since the last turn (§4.1); wakes skipped since then (§4.11); how many self-started turns are left today | user | every turn |
+| 6 | **This moment**: a short block appended to the new user item. Local time to the second, and weekday; time since her last message; the room and page the user is looking at, with a one-line summary; where her body is; the passive perceptions collected since the last turn (§4.1); wakes skipped since then (§4.11); how many self-started turns are left today | user | every turn |
 
 - The moment block stays in history as part of its user item. History is
   never rewritten between compactions, so earlier moment blocks never break
@@ -592,7 +592,7 @@ interface Wake {
   id: string
   note: string                    // why: shown to her on waking, and in the trace
   when:
-    | { at: string }                                        // a local time
+    | { at: string }                                        // a local time, to the second
     | { trigger: 'room-opened'; room: string }
     | { trigger: 'record-changed'; type: TypeName; id?: string }
     | { trigger: 'idle'; hours: number }                    // the user hasn't written for this long
@@ -836,7 +836,7 @@ day's recaps and her notebook.
 
 | Setting | Default |
 |---|---|
-| API key | none. Stored in the OS secure store, readable only while the device is unlocked and never migrated to another device. On web, where there is no secure store, it is kept in memory for the session only |
+| API key | none. Stored in the OS secure store, readable only while the device is unlocked and never migrated to another device. On web, where there is no secure store, it is kept in memory for the session only. A development build in the browser keeps it in the tab's session storage instead, so that a reload does not lose it (the author's decision, 2026-12-03) |
 | Model profile | the verified OpenAI profile (§4.12); others can be added |
 | Base URL | per profile; the provider's default |
 | Daily greeting | on |
@@ -901,7 +901,8 @@ build. No classifier is used (§8).
    - her body through `HerBody.move`.
 6. **A consented call runs only from a user's tap.** It runs exactly as
    stored, and at most once. The model never re-sends it.
-7. **The key appears nowhere** but the secure store and the request header.
+7. **The key appears nowhere** but the secure store and the request header,
+   and on web in memory or, in a development build, the tab's session storage.
    That excludes log lines, trace screens, history items, error messages and
    crash reports. Requests go only to the configured base URL.
 8. **No mechanism signs its work.** No injected text says that a summary,
