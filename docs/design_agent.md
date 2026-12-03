@@ -598,6 +598,7 @@ interface Wake {
     | { trigger: 'idle'; hours: number }                    // the user hasn't written for this long
   repeat?: 'daily'                // time wakes only
   notify?: string                 // time wakes only: a notification she writes now, shown if the app is closed
+  asked?: boolean                 // time wakes only: the user asked to be told at this time
   expires?: string                // default: 7 days after it was set
 }
 ```
@@ -612,6 +613,14 @@ interface Wake {
 | Repeating wakes | 3 |
 
 A `wake.set` that would break a limit is refused with the limit's name.
+This includes a one-time wake due too soon after the last self-started turn;
+the refusal gives the earliest time.
+
+**A time the user asked for is kept** (the author's decision, 2026-12-03).
+`asked` is accepted only in a turn the user's message started. The minimum
+gap does not hold such a wake back, neither when it is set nor when it fires.
+The other limits hold, and its turn counts towards them.
+
 A wake that fires after the daily limit is reached is dropped. She sees it in
 the next turn's moment block ("a wake I set was skipped: …").
 
