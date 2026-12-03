@@ -5,6 +5,7 @@ import { ScrollView, View } from 'react-native';
 
 import { traceLog } from '../agent/appMind';
 import { currentProfile } from '../agent/profiles';
+import { PRICES as LISTED } from '../agent/trace/prices';
 import { costOf, traceOf, type Price, type TraceTurn } from '../agent/trace/trace';
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
@@ -14,7 +15,7 @@ const PRICES = 'berrycubby.prices';
 export function TraceView() {
   const [back, setBack] = useState(0);
   const [data, setData] = useState<{ turns: TraceTurn[]; skipped: number; sessions: number } | null>(null);
-  const [prices, setPrices] = useState<Record<string, Price>>({});
+  const [prices, setPrices] = useState<Record<string, Price>>(LISTED);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let mounted = true;
@@ -28,7 +29,7 @@ export function TraceView() {
     return () => { mounted = false; };
   }, [back, round]);
   useEffect(() => {
-    void AsyncStorage.getItem(PRICES).then((saved) => saved && setPrices(JSON.parse(saved) as Record<string, Price>)).catch(() => undefined);
+    void AsyncStorage.getItem(PRICES).then((saved) => saved && setPrices({ ...LISTED, ...(JSON.parse(saved) as Record<string, Price>) })).catch(() => undefined);
   }, []);
   const save = (model: string, price: Price) => {
     const next = { ...prices, [model]: price };
