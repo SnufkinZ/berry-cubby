@@ -295,6 +295,8 @@ interface RoomHistory {
   layouts(room: string): { id: string; name: string; time: string; version: number }[]
   changedSince(room: string, base: number):  // ids and art names changed after base
     { nodes: string[]; arts: string[] }
+  committed(r: { room: string; patch: StructuralPatch }):
+    { version: number } | 'duplicate' | null // was this patch already committed?
   canUndo(room: string): number | null       // the version an undo would reverse
   canRedo(room: string): number | null
   onChange(listener: (room: string, entry: HistoryEntry) => void): () => void
@@ -316,6 +318,11 @@ interface Provenance {
 }
 ```
 
+- **`committed`** is read-only and looks up `patch.id`. `null` means nothing
+  is committed under it. The same patch returns its version; a different
+  patch, or another room, is `duplicate`. Her tool asks before any check, so
+  a call run again after a restart is never checked against a head it moved
+  itself (her_view §5.1).
 - **Her view** (building system §15) reads `history` for recent changes and
   `provenance` per node. A user's undo or removal of something she made has
   `actor: 'user'` and `affectsHers: true`.

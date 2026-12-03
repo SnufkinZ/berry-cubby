@@ -329,8 +329,8 @@ publication, the next launch shows the committed state.
 
 ### 5.5 Change log
 
-Each committed write appends: sequence number, time, actor (`user` in this
-version), room id and package hash, operation, type, record id, and the
+Each committed write appends: sequence number, time, actor (`user` or
+`her`), room id and package hash (none for a write outside a room, §5.8), operation, type, record id, and the
 fields it set (all fields for an insert, only the changed fields' new values
 for an update, `null` for a field actually cleared, none for a remove). The log is not a source of truth: the
 `records` table is. It feeds the room history's data entries later and lets
@@ -362,7 +362,7 @@ Results delivered to a room also count against its memory cap.
   A migration runs in one transaction at open; failure reports
   `data_unavailable` and leaves the file untouched. Migration 1 creates the
   records, room state and change log; 2 adds the room state revision; 3
-  adds the room history's tables. A version-3 file without `owners` gets it
+  adds the room history's tables; 4 adds the keys of her writes (§5.8). A version-3 file without `owners` gets it
   at open, filled from `versions`.
 - The database lives in the app's default data directory, which both
   platforms include in their app-data backup. The first version relies on
@@ -373,10 +373,49 @@ Results delivered to a room also count against its memory cap.
 ### 5.8 On whose behalf
 
 Only live `event` and `input` turns may write (§4.2). They act on the user's behalf. The host assigns `owner` as `user`
-for inserted records, and the change log's actor is `user`. Her writes and
-room-triggered writes (recurring tasks, durable events) will use the same
-commit path with a different actor and the rules of building system §10;
-the store already records the actor for every change.
+for inserted records, and the change log's actor is `user`. Room-triggered
+writes (recurring tasks, durable events) will use the same commit path with a
+different actor and the rules of building system §10.
+
+**Her writes.** Her tools (design_agent §4.5) write through the store, not
+through a room. They belong to no room, so no manifest applies:
+
+```ts
+interface RecordActs {
+  /** The stored record, deleted or not. Rights are decided from this, never from arguments. */
+  record(id: string): StoredRecord | null
+  /** One write by her, in one transaction with its change-log entry (actor `her`, no room). */
+  act(r: { key: string; write: HerWrite; expect?: string }): ActResult
+  /** The user takes one of her writes back (actor `user`). */
+  takeBack(r: { key: string; undo: RecordUndo }): { ok: true } | { ok: false; reason: 'changed' | 'refused' }
+}
+type HerWrite =
+  | { op: 'create'; type: TypeName; owner: 'user' | 'me'; fields: Fields }
+  | { op: 'update'; type: TypeName; id: string; fields: FieldPatch }
+  | { op: 'delete'; type: TypeName; id: string }
+type ActResult =
+  | { ok: true; id: string; title: string; undo?: RecordUndo; fields: FieldPatch }
+  | { ok: false; reason: 'changed' | 'duplicate' }
+/** Enough to take a write back. `updatedAt` is the record's value right after the write. */
+interface RecordUndo { op: 'create' | 'update' | 'delete'; type: TypeName; id: string
+                       updatedAt: string; before: FieldPatch }
+```
+
+- **Idempotency.** `key` is the caller's. The key, the write and its result
+  are stored in the same transaction (migration 4, table `acts`). The same
+  key with the same write returns the stored result and writes nothing. The
+  same key with another write is `duplicate`. Keys are kept for 30 days.
+- **`expect`** is the `updatedAt` the caller saw. If the record has changed
+  since, the result is `changed` and nothing is written.
+- **`updatedAt` always rises** when a record is written, even within one
+  millisecond, so it identifies a state of the record.
+- **Taking back** is a new recorded change, not time travel. Undo of an
+  update writes the previous values back; undo of a create removes the
+  record; undo of a delete restores it (change-log operation `restore`). It
+  is refused with `changed` when the record's `updatedAt` is no longer the
+  one in `undo`.
+- An update that changes no value writes nothing and has no `undo`.
+- Open rooms that read the type are refreshed, as after a room's write.
 
 ### 5.9 Determinism
 

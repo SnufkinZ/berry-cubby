@@ -161,11 +161,20 @@ type MindEvent =
   | { kind: 'say-delta'; message: string; text: string }   // streaming text of one message
   | { kind: 'say'; message: string; text: string }         // that message, final
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
-  | { kind: 'consent-request'; request: string; question: string; tool: string }
+  | { kind: 'consent-request'; request: string; question: string; tool: string; about: Deed }
+  | { kind: 'undo-offer'; notice: string; deed: Deed }
+  | { kind: 'item-state'; id: string; state: 'open' | 'allowed' | 'declined' | 'undone' | 'expired'
+      restore?: boolean }                                  // an open consent or undo item changed
   | { kind: 'model-reasoning'; text: string }               // reasoning summary, for the trace only
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode }
   | { kind: 'turn-end'; turn: string
       reason: 'done' | 'interrupted' | 'failed' | 'step-cap' | 'budget' }
+
+/** One thing she did or asks to do, as data; the shell words it in the UI language. */
+type Deed =
+  | { kind: 'room'; room: string; version?: number }        // version: the committed one
+  | { kind: 'record'; op: 'create' | 'update' | 'delete'; type: TypeName; id: string; title: string
+      changes: { field: string; from?: Json; to?: Json }[] }
 
 /** Bubbles of one `say`, from index `from` on, that were never shown. */
 interface Withdrawn { message: string; from: number; text: string }
@@ -394,7 +403,7 @@ Longer output is cut, and the cut is stated in the output.
 | `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
 | `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
 | `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
-| `records.write` | `create` \| `update` \| `delete`, with `type`, `id`, `fields` | data layer | the record id, or a consent request (§4.6) |
+| `records.write` | `op`: `create` \| `update` \| `delete`, with `type`, `id`, `fields`, `mine?` (create only), `reason` | data layer | the record id, or a consent request (§4.6) |
 | `memory.list` | — | her memory directory (§4.8) | paths with one-line descriptions |
 | `memory.read` | `path` | her memory directory | the file text; counts a use (§5.6) |
 | `memory.write` | `path`, `content`, `mode: 'replace' \| 'append'` | her memory directory: `notebook/` only | ok |
@@ -416,11 +425,15 @@ shows her exactly what she placed.
   without checking. Only a first execution is checked against the current
   head. A call repeated after a resume therefore never fails as `stale`, and
   never makes a second version (§5.3).
-- Her record writes need the data layer's "her" actor path, which data layer
-  §5.8 reserves but has not built yet. They also need a caller-supplied
-  idempotency key, so that a create repeated after a resume is not applied
-  twice. Both are open requests to that doc. So is reading a record's stored
-  `owner` before a write.
+- **New ids in `room.change`.** She does not know her patch id while she
+  writes the ops, so she names new nodes and arts `new.1`, `new.2`, …. The
+  tool replaces them with `u.<patch id>.<n>` everywhere in the patch, and
+  its output lists the names she got.
+- **Record writes are idempotent too**, by a key derived from the tool call
+  id (data layer §5.8). Every write is recorded with actor `her`.
+- **Who owns what she creates** (the author's decision, 2026-12-03). In a
+  turn a `message` started, a record she creates belongs to the user unless
+  she sets `mine`. In any other turn it is hers.
 - A `room.change` that returns `needs-consent` becomes a consent request.
   `stale` returns the new head, and she views again before retrying.
   `pinned` names the pinned nodes.
@@ -437,17 +450,22 @@ shows her exactly what she placed.
 
   | | `owner: 'me'` (hers) | `owner: 'user'`, in a turn a `message` started | `owner: 'user'`, in any other turn (`consent`, `wake`, greeting) |
   |---|---|---|---|
-  | `create` | direct | — (she creates only her own) | — |
-  | `update` | direct | **direct, with an undo notice** | consent (§4.6) |
+  | `create` | direct | direct | — (she creates only her own) |
+  | `update` | direct | direct | consent (§4.6) |
   | `delete` | direct | consent (§4.6) | consent (§4.6) |
 
-  - **The undo notice.** A direct update of a user's record emits `act` and
-    a notice under her message. It names the record and the fields she
-    changed, from what to what. Its Undo writes the previous values back as
-    a compensating update by the user (building system §11). That is not
-    time travel: it is one recorded change. Undo is offered while the record
-    has not changed since. After that, the notice says it can no longer be
-    undone.
+  - **The undo notice.** Everything she does to a record (create, update or
+    delete, hers or the user's, direct or consented) emits an `undo-offer`
+    and a notice under her message. It names the record and the fields she
+    changed, from what to what. Its Undo takes the write back as a recorded
+    change by the user (data layer §5.8, building system §11). Undo is
+    offered while the record has not changed since. After that, the notice
+    says it can no longer be undone.
+  - **Room changes** emit the same notice. Its Undo is `RoomHistory.undo`
+    with `expect` set to that version. When a later change is on top, the
+    notice instead offers to restore the version before hers, and warns that
+    later changes go with it (patch_log §4.6).
+  - She is told, in her next moment block, what the user took back.
   - A `message` turn means the user wrote to her in this turn. A message
     that joins a running turn (§5.2) makes the rest of that turn count as
     one too.
@@ -459,7 +477,8 @@ This is Codex's approval flow, reshaped for chat.
 1. **She asks.** The tool does not run. It stores the call (tool name and
    exact arguments) as a consent request and returns `ok: false` with the
    output `waiting for consent: <request>`. The agent emits
-   `consent-request` with a question built from the `reason` she gave.
+   `consent-request` with the `reason` she gave, and what exactly would
+   happen (the room, or the record and the fields) in the platform's words.
 2. **The shell shows the question** with Allow and Decline chips under her
    message. The turn goes on or ends as usual. Nothing waits.
 3. **Allow: the platform runs the stored call itself**, unchanged, against

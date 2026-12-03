@@ -304,9 +304,10 @@ type Message =
 
 type SystemItem =
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }   // retry: the kept message's id
-  | { kind: 'consent'; request: string; question: string
+  | { kind: 'consent'; request: string; question: string; about: Deed   // Deed: design_agent §4.1
       state: 'open' | 'allowed' | 'declined' | 'expired' }
-  | { kind: 'undo'; notice: string; summary: string; state: 'open' | 'undone' | 'expired' }
+  | { kind: 'undo'; notice: string; deed: Deed; state: 'open' | 'undone' | 'expired'
+      restore?: boolean }   // later changes are on top; Undo would restore the version before hers
   | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] }
 ```
 
