@@ -1,7 +1,8 @@
 /**
  * The API key (design_agent §5.7): kept in the OS secure store on
  * Android and iOS. On web, where there is no secure store, it lives in
- * memory for the session only. The key never enters the database, the
+ * memory for the session only; a development build keeps it in the tab's
+ * session storage, so that a reload does not lose it. The key never enters the database, the
  * session log, records or the trace; adapters read it at call time.
  */
 import { Platform } from 'react-native';
@@ -64,10 +65,46 @@ const secureBackend: KeyBackend = {
   remove: (name) => SecureStore.deleteItemAsync(name),
 };
 
+/** The tab's own storage. Without it (tests, a blocked browser) the key stays in memory. */
+export function tabBackend(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): KeyBackend {
+  const memory = memoryBackend();
+  const tried = <T>(work: () => T): T | null => {
+    try {
+      return work();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    get: async (name) => tried(() => storage.getItem(name)) ?? memory.get(name),
+    async set(name, value) {
+      await memory.set(name, value);
+      tried(() => storage.setItem(name, value));
+    },
+    async remove(name) {
+      await memory.remove(name);
+      tried(() => storage.removeItem(name));
+    },
+  };
+}
+
+function tabStorage(): Storage | null {
+  try {
+    return __DEV__ && Platform.OS === 'web' ? globalThis.sessionStorage ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
 const native = Platform.OS === 'android' || Platform.OS === 'ios';
 
+const tab = tabStorage();
+
 /** The app's key store. */
-export const keyStore: KeyStore = native ? createKeyStore(secureBackend, true) : createKeyStore(memoryBackend(), false);
+export const keyStore: KeyStore = native ? createKeyStore(secureBackend, true) : createKeyStore(tab ? tabBackend(tab) : memoryBackend(), false);
+
+/** Where the key is kept, for the settings' note. */
+export const keyPlace: 'device' | 'tab' | 'memory' = native ? 'device' : tab ? 'tab' : 'memory';
 
 /** The last four characters, for showing which key is saved. */
 export function keyHint(key: string): string {

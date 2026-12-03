@@ -8,7 +8,7 @@ import { View } from 'react-native';
 
 import { appModelClient } from '../agent/appClient';
 import { systemClock } from '../agent/foundation/clock';
-import { keyHint, keyStore } from '../agent/keys';
+import { keyPlace, keyHint, keyStore } from '../agent/keys';
 import { OPENAI_PROFILE } from '../agent/model/client';
 import { currentProfile, loadProfile, setModels, subscribeProfile } from '../agent/profiles';
 import { testConnection, type ConnectionResult } from '../agent/model/connectionTest';
@@ -86,7 +86,7 @@ export function ModelSettingsCard() {
       <View style={{ gap: space.xs }}>
         <Text role="label">{t('shell.model_title', { name: herName })}</Text>
         <Text role="caption" color="muted">
-          {t(keyStore.persistent ? 'shell.model_key_where' : 'shell.model_key_where_web')}
+          {t(keyPlace === 'device' ? 'shell.model_key_where' : keyPlace === 'tab' ? 'shell.model_key_where_tab' : 'shell.model_key_where_web')}
         </Text>
       </View>
 
