@@ -19,7 +19,7 @@ export function wakeTools(wakes: Wakes, noteLine?: (w: Wake) => Promise<string>)
             note: { type: 'string', minLength: 1, maxLength: 300, description: 'why, for yourself' },
             when: {
               anyOf: [
-                closed({ at: { type: 'string', description: 'local time, e.g. 2026-12-04T09:00' } }),
+                closed({ at: { type: 'string', description: 'local time, e.g. 2026-12-04T09:00, or 2026-12-04T09:00:30 to the second' } }),
                 closed({ trigger: only('room-opened'), room: { type: 'string' } }),
                 closed({ trigger: only('record-changed'), type: { type: 'string', enum: Object.keys(schema) }, id: { type: ['string', 'null'], description: 'null: any record of the type' } }),
                 closed({ trigger: only('idle'), hours: { type: 'number', minimum: 1 } }),

@@ -27,7 +27,7 @@ const MAX_SINCE = 20;
 export function momentBlock(input: MomentInput): string {
   const lines: string[] = [];
   const when = new Intl.DateTimeFormat(input.locale ?? 'en', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
     ...(input.timeZone ? { timeZone: input.timeZone } : {}),
   }).format(new Date(input.now));
   lines.push(`Local time: ${when}.`);

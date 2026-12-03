@@ -87,7 +87,7 @@ const nextDay = (ms: number) => {
 const stamp = (ms: number) => {
   const d = new Date(ms);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}${d.getSeconds() ? `:${p(d.getSeconds())}` : ''}`;
 };
 const cap = <T>(list: T[], n: number) => list.slice(-n);
 
@@ -324,7 +324,7 @@ export class Wakes {
         continue;
       }
       const due = new Date(w.due);
-      due.setHours(said.getHours(), said.getMinutes(), 0, 0);
+      due.setHours(said.getHours(), said.getMinutes(), said.getSeconds(), 0);
       w.due = due.getTime();
       if (w.due <= now) w.due = nextDay(w.due);
     }

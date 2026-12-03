@@ -92,7 +92,7 @@ describe('AgentMind turns', () => {
     const history = t.requests[0].history;
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({ type: 'message', role: 'user' });
-    expect((history[0] as { text: string }).text).toMatch(/^hi\n\n\[moment\]\nLocal time: /);
+    expect((history[0] as { text: string }).text).toMatch(/^hi\n\n\[moment\]\nLocal time: .*\d:\d\d:\d\d/);
     expect(t.requests[0].layers.persona).toContain('You are Juni');
     const shown = await t.mind.messages();
     expect(shown.map((m) => [m.from, 'text' in m ? m.text : ''])).toEqual([

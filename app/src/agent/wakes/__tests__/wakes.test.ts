@@ -9,7 +9,7 @@ import { closed } from '../../model/shared';
 import type { ModelAdapter, ModelEvent, ModelRequest } from '../../model/types';
 import { CHARACTERS } from '../../prompts';
 import { AgentMind } from '../../runner/agentMind';
-import { LIMITS, wakeNotes, Wakes, type WakeRequest } from '../wakes';
+import { LIMITS, wakeLine, wakeNotes, Wakes, type WakeRequest } from '../wakes';
 import { wakeTools } from '../wakeTools';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -359,6 +359,13 @@ describe('a time the user asked for', () => {
     t.world.perDay = 2;
     expect((await t.at(HOUR, { asked: true })).ok).toBe(false);
     expect((await t.wakes.set({ note: 'n', asked: true, when: { trigger: 'idle', hours: 2 } })).ok).toBe(false);
+  });
+
+  it('comes to the second', async () => {
+    const t = setup();
+    await t.wakes.set({ note: 'n', asked: true, when: { at: `${local(NINE + 2 * MIN)}:50` } });
+    expect(t.world.timer!.ms).toBe(2 * MIN + 50_000);
+    expect(wakeLine((await t.wakes.list())[0])).toContain('at 2026-12-04 09:02:50');
   });
 
   it('only counts in a turn of the user’s message', async () => {
