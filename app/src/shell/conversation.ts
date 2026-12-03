@@ -12,7 +12,8 @@ import { useSyncExternalStore } from 'react';
 
 import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Withdrawn } from '../agent/mind';
 import { bubbleId, bubbles } from '../agent/mind';
-import type { LoggedMessage } from '../agent/log/sessionLog';
+import { helplinesFor } from '../agent/crisis/helplines';
+import { helplinePlace, type LoggedMessage } from '../agent/log/sessionLog';
 import type { Pacing } from '../agent/prompts';
 
 export type SystemItem =
@@ -126,12 +127,14 @@ export function createMindConversation(options: {
   let turnRunning = false;
   let deliveredInRun = false;
 
+  const addCard = (m: Message & { from: 'system' }) => store.insert(m, helplinePlace(store.messages, m.replyTo));
+
   /** Consent and undo items come under what she says in their turn. */
   let held: Message[] = [];
   const release = () => {
     const items = held;
     held = [];
-    items.forEach((m) => store.add(m));
+    items.forEach((m) => (m.from === 'system' && m.item.kind === 'helpline' ? addCard(m) : store.add(m)));
   };
 
   const sync = () => {
@@ -188,6 +191,13 @@ export function createMindConversation(options: {
         break;
       }
       case 'notice':
+        if (event.code === 'helpline') {
+          const card: Message = { id: `helpline:${event.replyTo}`, from: 'system', at: now(), replyTo: event.replyTo, item: { kind: 'helpline', region: event.helplines?.region ?? '', lines: event.helplines?.lines ?? [] } };
+          // Under her bubbles that are still coming; a late one goes under its own message at once.
+          if (turnRunning || queue.length) held.push(card);
+          else addCard(card);
+          break;
+        }
         store.add({
           id: newId(),
           from: 'system',
@@ -292,6 +302,7 @@ function fromLog(m: LoggedMessage): Message {
     return { id: m.id, from: 'system', at, item: { kind: 'consent', request, question, about, state: m.state } };
   }
   if ('undo' in m) return { id: m.id, from: 'system', at, item: { kind: 'undo', notice: m.undo.notice, deed: m.undo.deed, state: m.state, restore: m.restore } };
+  if (m.code === 'helpline') return { id: `helpline:${m.replyTo}`, from: 'system', at, replyTo: m.replyTo, item: { kind: 'helpline', region: m.region ?? '', lines: helplinesFor(m.region) } };
   return {
     id: m.id,
     from: 'system',
@@ -335,6 +346,10 @@ class Store {
   }
   add(message: Message) {
     this.messages = [...this.messages, message];
+    this.changed();
+  }
+  insert(message: Message, at: number) {
+    this.messages = [...this.messages.slice(0, at), message, ...this.messages.slice(at)];
     this.changed();
   }
   prepend(messages: Message[]) {

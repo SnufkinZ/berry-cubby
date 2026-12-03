@@ -4,7 +4,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { appModelClient } from './appClient';
+import { getLocales } from 'expo-localization';
+
+import { appModelClient, appTransport } from './appClient';
+import { openAiModeration } from './crisis/moderation';
 import { systemClock } from './foundation/clock';
 import { freshSeed, seededRandom } from './foundation/random';
 import { keyStore } from './keys';
@@ -82,6 +85,8 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     log,
     clock: systemClock,
     random: seededRandom(freshSeed()),
+    region: () => getLocales()[0]?.regionCode ?? null,
+    moderate: openAiModeration({ profile: currentProfile, getKey: () => keyStore.get(currentProfile().id), transport: appTransport(), clock: systemClock }),
     hasKey: async () => !!(await keyStore.get(currentProfile().id)),
     tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes, async (w) => {
       void offerNotifications();
@@ -118,6 +123,9 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   wakesOf.set(character.id, wakes);
   return mind;
 }
+
+/** The chosen character's log, for the trace view (§4.9). */
+export const traceLog = () => new SessionLog(files, `agent/${currentCharacter().id}`, systemClock);
 
 // ─── notifications ─────────────────────────────────────────────────────────
 

@@ -13,7 +13,7 @@ import {
 } from '../log/sessionLog';
 import { hashObject } from '../../history/objects';
 import { capabilityFor } from '../model/capabilities';
-import { compact, compactionThreshold, dropOldestTurns, requestTokens } from './compaction';
+import { compact, compactionThreshold, dropOldestTurns, estimateTokens, requestTokens } from './compaction';
 import type { ConsentTarget, Deeds, UndoAction } from '../tools/deeds';
 import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Perception, TurnEndReason, Withdrawn } from '../mind';
 import type { ModelProfile } from '../model/client';
@@ -21,6 +21,9 @@ import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
 import type { Effort, Item, Meta, ModelAdapter, ModelRequest, ToolSpec } from '../model/types';
 import { CONSTITUTION, MANUAL_INDEX, personaLayer, promptVersions, type Character } from '../prompts';
+import { CrisisFloor } from '../crisis/floor';
+import { helplinesFor } from '../crisis/helplines';
+import type { Moderate } from '../crisis/moderation';
 import { momentBlock, userItemText } from './moment';
 
 export interface ToolContext {
@@ -69,6 +72,9 @@ export interface AgentMindOptions {
   here?: () => { room: string; page: string } | undefined;
   /** Where her body is, in words, for the moment block. */
   body?: (room?: string) => string | undefined;
+  /** The device's region, for helplines (§5.8). */
+  region?: () => string | null;
+  moderate?: Moderate;
   locale?: () => string;
   timeZone?: string;
   /** Layer 4, `summary.md` (§4.8). */
@@ -130,7 +136,20 @@ export class AgentMind implements Mind {
   /** Serializes log writes made outside the turn loop. */
   private writes: Promise<void> = Promise.resolve();
 
+  private readonly crisis: CrisisFloor;
+
   constructor(private readonly o: AgentMindOptions) {
+    this.crisis = new CrisisFloor({
+      log: o.log,
+      clock: o.clock,
+      region: () => o.region?.() ?? null,
+      moderate: o.moderate,
+      flush: () => this.writes,
+      card: async (message, region, ref) => {
+        await o.log.append(ref, { t: 'notice', at: this.nowIso(), code: 'helpline', replyTo: message, region });
+        this.emit({ kind: 'notice', level: 'warning', code: 'helpline', replyTo: message, helplines: { region: region ?? '', lines: helplinesFor(region) } });
+      },
+    });
     o.deeds?.onChange(() => this.refreshItems());
   }
 
@@ -348,7 +367,10 @@ export class AgentMind implements Mind {
     this.lastHerAt = lastHerTime(lines);
     await this.loadItems(sessions);
     if (this.consents.length) queueMicrotask(() => void this.pump());
-    if (!lastAt || sessionEnded(Date.parse(lastAt), this.o.clock.now())) return;
+    if (!lastAt || sessionEnded(Date.parse(lastAt), this.o.clock.now())) {
+      this.crisis.restore(lines, last, new Set(), false);
+      return;
+    }
     this.ref = last;
     this.history = readHistory(lines);
     this.lastActivity = Date.parse(lastAt);
@@ -359,6 +381,7 @@ export class AgentMind implements Mind {
     const unfinished = unfinishedTurn(lines);
     this.resumeTurn = unfinished !== null && this.queue.length === 0;
     this.resumeByMessage = messageTurn(lines, unfinished);
+    this.crisis.restore(lines, last, this.waiting(), unfinished !== null || this.queue.length > 0);
     if (this.resumeTurn || this.queue.length || this.selfStarts.length) queueMicrotask(() => void this.pump());
   }
 
@@ -422,6 +445,7 @@ export class AgentMind implements Mind {
       if (p.withdrawn?.length) await this.write({ t: 'withdrawn', at: p.at, withdrawn: p.withdrawn });
       this.lastActivity = Date.parse(p.at) || this.o.clock.now();
       this.lastUser = this.lastActivity;
+      this.crisis.message(p.id, p.text, this.ref!);
       this.queue.push(p);
       if (this.running && this.request) {
         // A request still streaming is cancelled and sampled again with the message (§5.2).
@@ -496,6 +520,7 @@ export class AgentMind implements Mind {
     });
     if (reason === 'done') await this.maybeCompact(turn).catch((error) => console.warn('[agent] compaction failed', error));
     await this.write({ t: 'turn-end', turn, at: this.nowIso(), reason });
+    await this.crisis.turnEnded(this.waiting());
     this.request = null;
     if (this.currentStatus === 'thinking') this.setStatus('ready');
     this.emit({ kind: 'turn-end', turn, reason });
@@ -558,10 +583,22 @@ export class AgentMind implements Mind {
 
   /** One sampling request. Items are appended only when the response completes. */
   private async sample(turn: string, toolChoice: 'auto' | 'none') {
+    const at = this.nowIso();
+    const req = this.requestFor(toolChoice);
+    const result = await this.request1(turn, req);
+    const tokens = (x: unknown) => estimateTokens(typeof x === 'string' ? x : JSON.stringify(x));
+    await this.write({
+      t: 'sample', turn, at, ms: this.o.clock.now() - Date.parse(at), model: req.model, effort: req.effort,
+      layers: { ...Object.fromEntries(Object.entries(req.layers).map(([k, v]) => [k, tokens(v)])), tools: tokens(req.tools), history: requestTokens({ layers: { constitution: '', persona: '', manual: '', known: '' }, history: req.history, tools: [] }) },
+      outcome: result.kind,
+    });
+    return result;
+  }
+
+  private async request1(turn: string, req: ModelRequest) {
     const controller = new AbortController();
     this.request = controller;
     this.cancelledForMessage = false;
-    const req = this.requestFor(toolChoice);
     const items: Item[] = [];
     const calls: Extract<Item, { type: 'tool-call' }>[] = [];
     const says: { id: string; text: string }[] = [];
@@ -648,12 +685,14 @@ export class AgentMind implements Mind {
     if (!taken.length) return;
     if (taken.some((p) => p.kind === 'message')) this.greetingTurn = null;
     const wakes = await this.o.wakes?.();
+    // A greeting does not see the conversation the note is about.
+    const care = this.greetingTurn ? undefined : this.crisis.note();
     for (const [i, p] of taken.entries()) {
       const last = i === taken.length - 1;
       const withdrawn: Withdrawn[] = taken.flatMap((q) => (q.kind === 'message' ? q.withdrawn ?? [] : []));
       const said = p.kind === 'message' ? p.text : this.eventText(p);
       const at = p.kind === 'message' ? p.context : this.o.here?.();
-      const text = last
+      const body = last
         ? userItemText(said, momentBlock({
             now: this.o.clock.now(),
             timeZone: this.o.timeZone,
@@ -666,6 +705,7 @@ export class AgentMind implements Mind {
             withdrawn,
           }))
         : said;
+      const text = last && care ? `${body}\n\n${care}` : body;
       if (p.kind === 'message') {
         this.byMessage = true;
         await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
@@ -781,6 +821,10 @@ export class AgentMind implements Mind {
   private async notice(code: NoticeCode, replyTo?: string) {
     await this.write({ t: 'notice', at: this.nowIso(), code, ...(replyTo ? { replyTo } : {}) });
     this.emit({ kind: 'notice', level: code === 'no-key' ? 'info' : 'warning', code, ...(replyTo ? { replyTo } : {}) });
+  }
+
+  private waiting(): Set<string> {
+    return new Set(this.queue.flatMap((p) => (p.kind === 'message' ? [p.id] : [])));
   }
 
   private lastUserMessage(): string | undefined {

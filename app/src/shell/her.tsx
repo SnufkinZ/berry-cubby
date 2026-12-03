@@ -18,10 +18,12 @@ import {
   useWindowDimensions,
   type KeyDownEvent,
   type ScrollViewInstance,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Bubble, Button, Me, Text } from '../design/components';
+import { helplineUrl } from '../agent/crisis/helplines';
 import { Icon } from '../design/icons';
 import { NATIVE, usePop, useReducedMotion, useTransition } from '../design/motion';
 import { useTheme, useTypography } from '../design/theme';
@@ -234,6 +236,7 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
   const s = useTheme().semantic;
   if (m.item.kind === 'consent' || m.item.kind === 'undo') return <DeedRow item={m.item} />;
   if (m.item.kind === 'notifications') return <NotificationsRow state={m.item.state} />;
+  if (m.item.kind === 'helpline') return <HelplineCard lines={m.item.lines} />;
   if (m.item.kind !== 'notice') return null;
   const { code, retry } = m.item;
   const toSettings = code === 'no-key' || code === 'bad-key';
@@ -254,6 +257,26 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
 }
 
 /** Something she did or asks to do, worded by the system, with its buttons (navigation §4.7). */
+function HelplineCard({ lines }: { lines: { name: string; contact: string }[] }) {
+  const t = useT();
+  const s = useTheme().semantic;
+  return (
+    <View
+      role="status"
+      testID="helpline-item"
+      style={{ alignSelf: 'center', maxWidth: '92%', gap: space.xs, alignItems: 'center', padding: space.m, borderRadius: radius.m, backgroundColor: s['surface-sunken'] }}
+    >
+      <Text align="center">{t('shell.notice_helpline')}</Text>
+      {lines.map((l) => (
+        <View key={l.contact} style={{ alignItems: 'center', gap: space.xs }}>
+          <Text role="caption" color="muted" align="center">{l.name}</Text>
+          <View style={{ flexDirection: 'row' }}><Button size="small" tone="soft" onPress={() => void Linking.openURL(helplineUrl(l.contact)).catch(() => undefined)}>{l.contact}</Button></View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function NotificationsRow({ state }: { state: Extract<SystemItem, { kind: 'notifications' }>['state'] }) {
   const shell = useShell();
   const t = useT();

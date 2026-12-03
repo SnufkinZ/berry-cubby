@@ -58,7 +58,7 @@ export type MindEvent =
   | { kind: 'item-state'; id: string; state: ItemState; restore?: boolean }
   | { kind: 'model-reasoning'; text: string }
   /** `replyTo`: the user message a failure is about; `retry` is offered for it. */
-  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; replyTo?: string }
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; replyTo?: string; helplines?: { region: string; lines: { name: string; contact: string }[] } }
   | { kind: 'turn-end'; turn: string; reason: TurnEndReason };
 
 export type MindStatus = 'ready' | 'thinking' | 'needs-key' | 'offline' | 'demo';

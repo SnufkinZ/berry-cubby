@@ -7,7 +7,7 @@
  */
 import type { Clock } from '../foundation/clock';
 import { bubbleId, bubbles, type Deed, type ItemState, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
-import type { Item } from '../model/types';
+import type { Effort, Item } from '../model/types';
 import type { ConsentTarget, UndoAction } from '../tools/deeds';
 import type { Files } from './files';
 
@@ -27,7 +27,12 @@ export type LogLine =
   | { t: 'usage'; turn: string; at: string; model: string; input: number; cachedInput: number; output: number; reasoning: number }
   | { t: 'withdrawn'; at: string; withdrawn: Withdrawn[] }
   | { t: 'deleted'; at: string; ids: string[] }
-  | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string }
+  /** One sampling request, for the trace (§4.9). `layers` are estimated tokens. */
+  | { t: 'sample'; turn: string; at: string; ms: number; model: string; effort: Effort; layers: Record<string, number>; outcome: string }
+  /** What moderation said of a message (§5.8). */
+  | { t: 'crisis'; at: string; message: string; flagged: boolean }
+  /** `region`: of a helpline card. */
+  | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string; region?: string | null }
   /** The history from here on is `items`, then later item lines (§5.4). */
   | { t: 'compaction'; at: string; items: Item[] };
 
@@ -45,7 +50,7 @@ export interface SessionRef {
 export type LoggedMessage =
   | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string } }
   | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
-  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string }
+  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null }
   | { id: string; from: 'system'; at: string; consent: ConsentLine; state: ItemState }
   | { id: string; from: 'system'; at: string; undo: UndoLine; state: ItemState; restore?: boolean };
 
@@ -123,7 +128,7 @@ export class SessionLog {
 
 /** The time of a line, for idle checks. A deletion or a late answer is not activity in the session. */
 export function lineAt(line: LogLine): string | undefined {
-  if (line.t === 'deleted' || line.t === 'consent-answer' || line.t === 'undone') return undefined;
+  if (line.t === 'deleted' || line.t === 'consent-answer' || line.t === 'undone' || line.t === 'crisis') return undefined;
   return line.t === 'item' ? line.item.meta.at : 'at' in line ? line.at : undefined;
 }
 
@@ -166,10 +171,24 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
         if (index < cut && !deleted.has(id) && !deleted.has(message)) out.push({ id, from: 'her', text, at, turn, message, index });
       });
     } else if (line.t === 'notice' && !(line.replyTo && deleted.has(line.replyTo))) {
-      out.push({ id: `notice:${line.at}:${line.code}`, from: 'system', at: line.at, code: line.code, replyTo: line.replyTo });
+      out.push({ id: `notice:${line.at}:${line.code}`, from: 'system', at: line.at, code: line.code, replyTo: line.replyTo, region: line.region });
     }
   }
-  return [...out, ...held];
+  return placeHelplines([...out, ...held]);
+}
+
+/** A helpline card sits under its message and its answer, however late it came (§5.8). */
+export function helplinePlace(list: { id: string; from: string }[], replyTo: string | undefined): number {
+  const at = list.findIndex((m) => m.id === replyTo);
+  const next = at < 0 ? -1 : list.findIndex((m, i) => i > at && m.from === 'user');
+  return next < 0 ? list.length : next;
+}
+
+function placeHelplines(messages: LoggedMessage[]): LoggedMessage[] {
+  const isCard = (m: LoggedMessage) => m.from === 'system' && 'code' in m && m.code === 'helpline';
+  const out = messages.filter((m) => !isCard(m));
+  for (const m of messages) if (m.from === 'system' && 'code' in m && isCard(m)) out.splice(helplinePlace(out, m.replyTo), 0, m);
+  return out;
 }
 
 /**
