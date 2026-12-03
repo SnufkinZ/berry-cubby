@@ -1,0 +1,131 @@
+/**
+ * The checker (docs/design_her_view.md §4.4): every structural patch, hers
+ * and the user's, passes it before it is committed. Layers run in order and
+ * stop at the first one with errors.
+ */
+import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
+import type { StylePack } from '../blocks/types';
+import { compare } from '../history/compare';
+import { canonical } from '../history/objects';
+import type { Actor, Provenance, RoomDocument, Size } from '../history/types';
+import type { Params } from '../protocol';
+import type { Expr, TreeNode } from '../template/ast';
+import { TrialFailed, type Render, type VariantName } from '../view/trialRender';
+import { classify } from './classify';
+import { mergeVariants, type Finding } from './findings';
+import { checkVocabulary } from './layer2';
+import { checkLayout } from './layer3';
+
+export const CHECK_TIMEOUT_MS = 5000;
+const VARIANTS: readonly VariantName[] = ['current', 'narrow'];
+
+export interface CheckRequest {
+  room: string;
+  base: number;
+  patch: StructuralPatch;
+  actor: Actor;
+  herRoom: boolean;
+  /** The params of the page instance being edited; other pages are checked without params. */
+  instance?: { page: string; params: Params };
+}
+
+export interface CheckResult {
+  ok: boolean;
+  errors: Finding[];
+  warnings: Finding[];
+  size: Size;
+  sizeReasons: string[];
+  checked: VariantName[];
+  document?: RoomDocument;
+}
+
+export interface CheckerSources {
+  head(room: string): { version: number; document: RoomDocument };
+  pins(room: string): string[];
+  provenance(room: string, node: string): Provenance;
+  pack(): Promise<StylePack>;
+  render(r: { room: string; page: string; params: Params; document: RoomDocument; variant: VariantName }): Promise<Render>;
+  timeoutMs?: number;
+}
+
+/** The pages whose tree changed, or that may show an art that did. */
+export function touchedPages(before: RoomDocument, after: RoomDocument): string[] {
+  const { arts } = compare(before, after).differences;
+  const changed = new Set([...arts.added, ...arts.removed, ...arts.changed]);
+  const old = new Map(before.pages.map(p => [p.name, canonical(p.tree)]));
+  const bound = (e?: Expr) => e !== undefined;
+  const shows = (n: TreeNode): boolean => [n.props?.art, n.props?.skin].some(v => typeof v === 'string' && changed.has(v)) ||
+    (changed.size > 0 && (bound(n.bind?.art) || bound(n.bind?.skin))) || !!n.children?.some(shows);
+  return after.pages.filter(p => old.get(p.name) !== canonical(p.tree) || shows(p.tree)).map(p => p.name);
+}
+
+export function createChecker(src: CheckerSources) {
+  async function layout(r: CheckRequest, before: RoomDocument, document: RoomDocument): Promise<Finding[]> {
+    const findings: Finding[] = [];
+    for (const page of touchedPages(before, document))
+      for (const variant of VARIANTS) {
+        const params = r.instance?.page === page ? r.instance.params : {};
+        try {
+          findings.push(...checkLayout(await src.render({ room: r.room, page, params, document, variant }), variant, page));
+        } catch (e) {
+          const failed = e instanceof TrialFailed ? e : new TrialFailed('render-failed', e instanceof Error ? e.message : 'The page could not be rendered');
+          return [...findings, { layer: 3, code: failed.code, severity: 'error', page, variant, message: failed.message + '.',
+            ...(failed.code === 'unverified' && { fix: 'Nothing was changed; try again.' }) }];
+        }
+      }
+    return findings;
+  }
+
+  return {
+    async check(r: CheckRequest): Promise<CheckResult> {
+      const refuse = (findings: Finding[], checked: VariantName[] = [], document?: RoomDocument): CheckResult => ({
+        ok: false, errors: findings.filter(f => f.severity === 'error'), warnings: findings.filter(f => f.severity === 'warning'),
+        size: 'small', sizeReasons: [], checked, ...(document && { document }),
+      });
+      const head = src.head(r.room);
+      if (head.version !== r.base)
+        return refuse([{ layer: 1, code: 'stale', severity: 'error', message: `the room is at version ${head.version}, not ${r.base}.`, fix: 'View it again.' }]);
+      const { tree: document, results: [applied] } = applyOverlay(head.document, [r.patch]);
+      if (!applied.ok) {
+        const op = r.patch.ops[applied.op];
+        return refuse([{ layer: 1, code: applied.reason, severity: 'error', ...('node' in op && typeof op.node === 'string' && { node: op.node }),
+          message: `operation ${applied.op + 1} (${op.op}) failed: ${applied.reason}.` }]);
+      }
+      if (r.actor === 'her') {
+        const { touches } = compare(head.document, document);
+        const pinned = src.pins(r.room).filter(touches);
+        if (pinned.length)
+          return refuse(pinned.map((node): Finding => ({ layer: 1, code: 'pinned', severity: 'error', node, message: 'the user pinned it.', fix: 'Leave it as it is, or ask the user.' })));
+      }
+      const { size, reasons } = r.actor === 'user' ? { size: 'small' as Size, reasons: [] }
+        : classify({ before: head.document, after: document, herRoom: r.herRoom, provenance: node => src.provenance(r.room, node) });
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), src.timeoutMs ?? CHECK_TIMEOUT_MS); });
+      const run = async (): Promise<CheckResult> => {
+        let pack: StylePack;
+        try {
+          pack = await src.pack();
+        } catch {
+          return refuse([{ layer: 3, code: 'unverified', severity: 'error', message: 'the page cannot be measured now.', fix: 'Nothing was changed; try again.' }], [], document);
+        }
+        const vocabulary = checkVocabulary(document, pack);
+        if (vocabulary.some(f => f.severity === 'error')) return { ...refuse(vocabulary, [], document), size, sizeReasons: reasons };
+        const rendered = document.blocks ? await layout(r, head.document, document) : [];
+        const findings = [...vocabulary, ...mergeVariants(rendered)];
+        const errors = findings.filter(f => f.severity === 'error');
+        return { ok: !errors.length, errors, warnings: findings.filter(f => f.severity === 'warning'), size, sizeReasons: reasons,
+          checked: document.blocks ? [...VARIANTS] : [], document };
+      };
+      try {
+        const result = await Promise.race([run(), expired]);
+        return result === 'timeout'
+          ? refuse([{ layer: 3, code: 'timeout', severity: 'error', message: 'the check took too long.', fix: 'Nothing was changed; try again.' }], [], document)
+          : result;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+export type Checker = ReturnType<typeof createChecker>;

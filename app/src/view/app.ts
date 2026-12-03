@@ -15,9 +15,14 @@ import { logic } from '../shell/engine';
 import { packageFromDocument } from '../history/packages';
 import { measurer } from './measure';
 import { RenderCache } from './renderCache';
-import { createTrialRender, variantFor, type Render } from './trialRender';
+import { createTrialRender, variantFor, type Render, type TrialRequest, type Variant } from './trialRender';
 import { createHerView } from './herView';
 import type { Row } from '../protocol/persistence';
+import type { Params } from '../protocol';
+import type { RoomDocument } from '../history/types';
+import type { LabelContext } from './measure';
+import { findingLine, type Finding } from '../checker/findings';
+import { hashObject } from '../history/objects';
 
 /** How long a render waits for the measure host (the app may be returning from the background). */
 const MEASURE_WAIT_MS = 5000;
@@ -29,19 +34,31 @@ export const trialRender = createTrialRender({
 });
 export const renderCache = new RenderCache();
 
+/** The trial request the screen's own page would make: its chrome and its sky. */
+export function trialRequest(ctx: LabelContext, r: { room: string; page: string; params: Params; document: RoomDocument; variant: Variant }): TrialRequest {
+  const { room, page, params, document, variant } = r;
+  const onBase = WORLD.dock.includes(room) && document.pages[0]?.name === page;
+  const chrome = document.blocks ? coveredBlocks(ctx.safe.top, ctx.safe.bottom, onBase, 0, blockPt(variant.density)) : undefined;
+  const tree = document.pages.find(p => p.name === page)?.tree;
+  const hour = skyClock.read();
+  const sky = document.blocks && tree && pageUsesSky(tree) ? { hour, daylight: skyAt(WARM_CABIN_SHADER, hour).daylight } : undefined;
+  return { room, document, variant, instance: { page, params, ...(chrome && { chrome }) }, ...(sky && { sky }) };
+}
+
+/** The warnings of the last passing check, kept for the document it checked. */
+const lastCheck = new Map<string, { document: string; warnings: Finding[] }>();
+export function rememberWarnings(room: string, document: RoomDocument, warnings: Finding[]) {
+  lastCheck.set(room, { document: hashObject(document), warnings });
+}
+
 /** The head's page in the `current` variant, through the cache. */
 export async function renderHead(r: { room: string; page: string; version: number; document: Parameters<typeof packageFromDocument>[1] }): Promise<Render> {
   const ctx = (await measurer(MEASURE_WAIT_MS)).context();
   const variant = variantFor('current', ctx);
-  const onBase = WORLD.dock.includes(r.room) && r.document.pages[0]?.name === r.page;
-  const chrome = r.document.blocks ? coveredBlocks(ctx.safe.top, ctx.safe.bottom, onBase, 0, blockPt(ctx.density)) : undefined;
-  const instance = { page: r.page, params: {}, ...(chrome && { chrome }) };
-  const tree = r.document.pages.find(p => p.name === r.page)?.tree;
-  const hour = skyClock.read();
-  const sky = r.document.blocks && tree && pageUsesSky(tree) ? { hour, daylight: skyAt(WARM_CABIN_SHADER, hour).daylight } : undefined;
-  return renderCache.through({ room: r.room, version: r.version, instance, sky, variant },
+  const request = trialRequest(ctx, { room: r.room, page: r.page, params: {}, document: r.document, variant });
+  return renderCache.through({ room: r.room, version: r.version, instance: request.instance, sky: request.sky, variant },
     () => deviceStore.revisionKey(r.room),
-    () => trialRender.render({ room: r.room, instance, document: r.document, variant, sky }));
+    () => trialRender.render(request));
 }
 
 export const herView = createHerView({
@@ -50,6 +67,10 @@ export const herView = createHerView({
   provenance: (room, node) => roomHistory.provenance(room, node),
   pins: room => roomHistory.pins(room),
   render: renderHead,
+  warnings: room => {
+    const last = lastCheck.get(room);
+    return last && last.document === hashObject(roomHistory.head(room).document) ? last.warnings.map(findingLine) : [];
+  },
   records: (room, document, type) => {
     const found = deviceStore.query(packageFromDocument(room, document), { type, limit: 5 });
     return found && 'items' in found && Array.isArray(found.items) ? found as { total: number; items: Row[] } : { total: 0, items: [] };

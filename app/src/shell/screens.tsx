@@ -9,11 +9,13 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowD
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt } from '../blocks/grid';
+import { checkChange } from '../checker/app';
+import type { Finding, FindingCode } from '../checker/findings';
 import { Button, Card, Me, Text } from '../design/components';
 import { useTheme } from '../design/theme';
-import { space } from '../design/tokens';
+import { radius, space } from '../design/tokens';
 import { useT } from '../i18n';
-import type { Segment } from '../protocol/index.ts';
+import type { Params, Segment } from '../protocol/index.ts';
 import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
 import { useRoomBlocks } from '../render/session';
 import { PageView } from '../render/RoomView';
@@ -48,6 +50,17 @@ function ScreenFrame({ title, kind = 'service', children }: { title?: string; ki
       {!isBase ? <BackButton /> : null}
     </View>
   );
+}
+
+/** What the user reads when a drop is refused; the finding's own words are for her. */
+function refusalKey(code: FindingCode) {
+  switch (code) {
+    case 'control-covered': return 'arrange_refused_covered';
+    case 'me-covered': return 'arrange_refused_her';
+    case 'containment': case 'skin-fit': case 'text-overflow': case 'tap-size': return 'arrange_refused_fit';
+    case 'unverified': case 'timeout': case 'render-failed': case 'stale': return 'arrange_refused_unchecked';
+    default: return 'arrange_refused_place';
+  }
 }
 
 export function RoomScreen() {
@@ -85,10 +98,17 @@ export function RoomScreen() {
   const [arrangedKey, setArrangedKey] = useState<string>();
   if (!isTop && arrangedKey !== undefined) setArrangedKey(undefined);
   const arranging = isTop && arrangedKey === route.key;
+  const paramsKey = JSON.stringify(entry?.kind === 'room' ? entry.params : {});
   const pageName = entry?.kind === 'room' && exists ? pageOf(WORLD, entry) : undefined;
+  const [refusal, setRefusal] = useState<{ key: string; finding: Finding }>();
+  const params = useMemo<Params>(() => JSON.parse(paramsKey), [paramsKey]);
   const arrangement = useMemo(() => arranging && pageName && instance && session
-    ? arrangeRoom(roomHistory, room, pageName, instance, reason => session.report({ code: 'arrange', detail: reason }))
-    : undefined, [arranging, pageName, instance, session, room]);
+    ? arrangeRoom({ history: roomHistory, check: checkChange, room, page: pageName, params, instance,
+      failed: reason => session.report({ code: 'arrange', detail: reason }),
+      refused: finding => setRefusal(finding && { key: route.key, finding }) })
+    : undefined, [arranging, pageName, params, instance, session, room, route.key]);
+  const refusalText = arranging && refusal?.key === route.key
+    ? t(`shell.${refusalKey(refusal.finding.code)}` as 'shell.arrange_refused_place', { name: shell.herName }) : undefined;
   const background = useRoomBackground(config?.kind ?? 'service');
   const rootPage = entry?.kind === 'room' && entry.page === null;
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
@@ -140,6 +160,14 @@ export function RoomScreen() {
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}
           onScrollY={isBase ? (y) => shell.rememberScroll(room, y) : undefined}
         />
+      ) : null}
+      {refusalText ? (
+        <View testID="arrange-refusal" pointerEvents="none" accessibilityLiveRegion="polite"
+          style={{ position: 'absolute', left: space.m, right: space.m, bottom: bottom + space.m, alignItems: 'center' }}>
+          <View style={{ backgroundColor: theme.semantic['surface-raised'], borderRadius: radius.m, paddingVertical: space.s, paddingHorizontal: space.m }}>
+            <Text>{refusalText}</Text>
+          </View>
+        </View>
       ) : null}
       {!isBase && !nativeSheet && !blockChrome ? <BackButton /> : null}
     </View>

@@ -1,0 +1,234 @@
+import { art1, tile } from '../../blocks/build';
+import type { PatchOp } from '../../blocks/overlay';
+import { WARM_CABIN } from '../../blocks/packs/warmCabin';
+import type { Art, Sheet } from '../../blocks/types';
+import { DataStore } from '../../data/store';
+import { testDatabase } from '../../data/__tests__/nodeSqlite';
+import { createEngine } from '../../engine/host/layer';
+import { wasmCore } from '../../engine/__tests__/wasmCore';
+import { RoomHistory } from '../../history/RoomHistory';
+import { openBlueprint, packageFromDocument } from '../../history/packages';
+import type { Actor, Provenance, RoomDocument } from '../../history/types';
+import { rooms } from '../../rooms/generated';
+import { arrangeRoom } from '../../shell/arrangeRoom';
+import { buildBlueprint, compileRoom } from '../../template/compile';
+import { fakeMeasurer } from '../../view/__tests__/fakeMeasurer';
+import { createTrialRender, variantFor, type Render } from '../../view/trialRender';
+import { createChecker } from '../checker';
+import { classify } from '../classify';
+import { findingLine, findingLines, type Finding } from '../findings';
+import { checkLayout } from '../layer3';
+import { nearestBlocks } from '../layer2';
+
+const wasm = wasmCore();
+afterAll(() => wasm.close());
+
+function world(template: string, { script = '', timeoutMs, measure = true }: { script?: string; timeoutMs?: number; measure?: boolean } = {}) {
+  const db = testDatabase();
+  const store = new DataStore(() => db.connection);
+  const history = new RoomHistory(store);
+  const engine = createEngine(wasm.core, {}, undefined, store);
+  const m = fakeMeasurer();
+  const measurer = async () => {
+    if (!measure) throw new Error('no host');
+    return m;
+  };
+  const trial = createTrialRender({ expand: r => engine.expand(r), measurer });
+  const room = 'board';
+  openBlueprint(history, buildBlueprint(compileRoom(`<template blocks>${template}</template><script setup>${script}</script>`, room)), true);
+  let renders = 0;
+  const checker = createChecker({
+    head: r => history.head(r), pins: r => history.pins(r), provenance: (r, n) => history.provenance(r, n),
+    pack: async () => (await measurer()).context().pack,
+    render: ({ variant, page, params, document, room: id }) => {
+      renders++;
+      return trial.render({ room: id, document, instance: { page, params }, variant: variantFor(variant, m.context()) });
+    },
+    ...(timeoutMs !== undefined && { timeoutMs }),
+  });
+  const check = (ops: PatchOp[], actor: Actor = 'her', base = history.head(room).version, id = 'p') =>
+    checker.check({ room, base, patch: { id, ops }, actor, herRoom: false });
+  const render = (variant: 'current' | 'narrow' = 'current') =>
+    trial.render({ room, document: history.head(room).document, instance: { page: 'main', params: {} }, variant: variantFor(variant, m.context()) });
+  return { history, checker, check, render, room, renders: () => renders };
+}
+const codes = (r: { errors: Finding[]; warnings: Finding[] }) => [...r.errors, ...r.warnings].map(f => f.code);
+const art = (over: Partial<Sheet> = {}, rest: Partial<Art> = {}): Art => ({ grain: 'block', base: [{ w: 2, h: 1, legend: { a: 'wool:cream' }, rows: ['aa'], ...over }], ...rest });
+const put = (a: Art): PatchOp[] => [{ op: 'art.put', name: 'u.p.1', art: a }];
+const FLOW = '<stack id="root"><text-frame id="t">Hello</text-frame><button id="b" @click="go">Go</button></stack>';
+const GO = 'function go(){}';
+
+describe('layer 1', () => {
+  it('refuses a stale base, a bad operation and, for her only, a pinned node', async () => {
+    const w = world('<canvas id="c"><stack id="a" x="0" y="0" w="6" h="5" /></canvas>');
+    const move: PatchOp[] = [{ op: 'move', node: 'a', at: { cell: { x: 9, y: 7, w: 6, h: 5 } } }];
+    expect(codes(await w.check(move, 'her', 7))).toEqual(['stale']);
+    expect(codes(await w.check([{ op: 'remove', node: 'nope' }]))).toEqual(['missing-target']);
+    expect(codes(await w.check([{ op: 'move', node: 'a', at: { last: true } }]))).toEqual(['bad-place']);
+    expect(w.renders()).toBe(0);
+    w.history.pin({ room: w.room, node: 'a', pinned: true });
+    const hers = await w.check(move, 'her');
+    expect(hers.ok).toBe(false);
+    expect(hers.errors.map(findingLine)).toEqual(['✗ [1] a: the user pinned it. Leave it as it is, or ask the user.']);
+    expect((await w.check(move, 'user')).ok).toBe(true);
+    expect(w.history.head(w.room).version).toBe(1);
+  });
+});
+
+describe('layer 2', () => {
+  it.each<[string, PatchOp[], string]>([
+    ['unknown-block', put(art({ legend: { a: 'wool:teal' } })), '✗ [2] art "u.p.1": sheet 1 row 1: wool has no colour "teal". Nearest: wool:robin, wool:mint, wool:pine.'],
+    ['bad-sheet', put(art({ rows: ['a'] })), '✗ [2] art "u.p.1": sheet 1 is not a 2×1 rectangle. Give it 1 rows of 2 characters.'],
+    ['bad-sheet', put(art({ rows: ['az'] })), '✗ [2] art "u.p.1": sheet 1 row 1: "z" is not in the legend. Add "z" to the legend or use ".".'],
+    ['grain', put(art({}, { grain: 'half' })), '✗ [2] art "u.p.1": its grain is "half". Use grain "block".'],
+    ['variant-missing', put(art({}, { states: { pressed: { replace: true } } })), '✗ [2] art "u.p.1": state pressed replaces the art with nothing. Draw that state.'],
+    ['variant-missing', put(art({}, { steps: { at: [0, 1], sheets: [[], []] } })), '✗ [2] art "u.p.1": step 0 has no sheets. Draw that step.'],
+    ['depth', put({ grain: 'block', base: Array.from({ length: 17 }, () => art().base[0]) }), '✗ [2] art "u.p.1": 17 sheets cover one cell. Use at most 16.'],
+    ['unknown-prop', [{ op: 'set', node: 't', props: { shiny: true } }], '✗ [2] t: text-frame has no prop "shiny".'],
+    ['bad-value', [{ op: 'set', node: 't', props: { size: 'huge' } }], '✗ [2] t: size: expected one of display, title, body, caption.'],
+    ['bad-value', [{ op: 'set', node: 'root', props: { skin: 'nope' } }], '✗ [2] root: skin names art "nope", which this room does not have. Available: none.'],
+    ['unknown-type', [{ op: 'add', parent: 'root', at: { last: true }, node: { type: 'sofa', id: 'u.p.1' } }], '✗ [2] u.p.1: "sofa" is not a component.'],
+    ['one-me', [1, 2].map((n): PatchOp => ({ op: 'add', parent: 'root', at: { last: true }, node: { type: 'me', id: `u.p.${n}` } })), '✗ [2] u.p.2: page main has 2 me nodes. Keep one.'],
+  ])('%s is an error', async (code, ops, line) => {
+    const w = world(FLOW, { script: GO });
+    const r = await w.check(ops);
+    expect(r.ok).toBe(false);
+    expect(codes(r)).toContain(code);
+    expect(r.errors.map(findingLine).some(l => l.startsWith(line))).toBe(true);
+    expect(w.renders()).toBe(0);
+  });
+
+  it('warns about data steps that look alike and text not recommended on its skin, without blocking', async () => {
+    const w = world(FLOW, { script: GO });
+    const steps = await w.check(put(art({}, { steps: { at: [0, 1], sheets: [art().base, art({ rows: ['a.'] }).base] } })));
+    expect(steps.ok).toBe(true);
+    expect(steps.warnings.map(findingLine)).toEqual(['⚠ [2] art "u.p.1": steps 0 and 1 differ by 1 blocks. Change at least 12.']);
+    const dark = Object.entries(WARM_CABIN.textOn).find(([k, v]) => k.includes(':') && !v.includes(WARM_CABIN.page.text))![0];
+    const skin = art1(tile(3, 3, dark));
+    skin.base[0].stretch = { kind: 'nine', left: 1, right: 1, top: 1, bottom: 1 };
+    const r = await w.check([...put(skin), { op: 'set', node: 'root', props: { skin: 'u.p.1' } }]);
+    expect(r.warnings.map(f => f.code)).toContain('pairing');
+  });
+
+  it('suggests the same nearest blocks every time', () => {
+    expect(nearestBlocks(WARM_CABIN, 'wol:berry')[0]).toBe('wool:berry');
+    expect(nearestBlocks(WARM_CABIN, 'wool:teal')).toEqual(nearestBlocks(WARM_CABIN, 'wool:teal'));
+  });
+});
+
+describe('layer 3', () => {
+  const ART = '<art name="block"><sheet legend="a=planks:oak">' + Array.from({ length: 16 }, () => 'a'.repeat(16)).join('\n') + '</sheet></art>';
+  const touch: PatchOp[] = [{ op: 'set', node: 'root', props: { 'prefer-not-to-move': true } }];
+  const board = (inner: string) => `${ART}<canvas id="root">${inner}</canvas>`;
+
+  it.each<[string, string, string, string]>([
+    ['skin-fit', `${ART}<stack id="root"><stack id="s" skin="block"><text-frame id="t">A long line of text that is wider than the skin</text-frame></stack></stack>`, 'error', '✗ [3] s: its skin is 16×16'],
+    ['control-covered', board('<button id="b" x="0" y="0" w="20" h="16" @click="go">Go</button><stack id="a" art="block" x="2" y="0" w="16" h="16" />'), 'error', '✗ [3] b at'],
+    ['control-covered', board('<button id="b" x="0" y="0" w="20" h="16" @click="go">Go</button><tap-area id="a" x="2" y="0" w="16" h="16" @tap="go" />'), 'error', '✗ [3] b: tap area a overlaps its tap box. Move a away or behind b.'],
+    ['me-covered', board('<me id="m" x="0" y="0" w="21" h="21" /><tap-area id="a" x="10" y="10" w="16" h="16" @tap="go" />'), 'error', '✗ [3] a: this tap area overlaps m. Move it away from m.'],
+    ['containment', board('<stack id="s" x="0" y="0" w="4" h="4"><button id="b" @click="go">Go</button></stack>'), 'error', '✗ [3] b: its'],
+    ['text-covered', board('<text-frame id="t" x="0" y="0" w="20" h="8">Hello</text-frame><stack id="a" art="block" x="0" y="0" w="16" h="16" />'), 'warning', '⚠ [3] t at'],
+    ['contrast', board('<text-frame id="t" x="0" y="0" w="20" h="8" colour="' + Object.keys(WARM_CABIN.text).find(k => k === 'paper') + '">Hello</text-frame>'), 'warning', '⚠ [3] t: paper text is'],
+  ])('%s', async (code, template, severity, line) => {
+    const w = world(template, { script: GO });
+    const r = await w.check(touch);
+    const found = [...r.errors, ...r.warnings].filter(f => f.code === code);
+    expect(found.map(f => f.severity)).toContain(severity);
+    expect(found.map(findingLine).some(l => l.startsWith(line))).toBe(true);
+    expect(found.every(f => f.fix)).toBe(true);
+    expect(r.ok).toBe(severity === 'warning');
+  });
+
+  it('warns when the canvas is too narrow, in the variant where it happens', async () => {
+    const w = world('<canvas id="root"><stack id="a" x="0" y="0" w="10" h="5" /></canvas>');
+    const r = await w.check([{ op: 'move', node: 'a', at: { cell: { x: 115, y: 0, w: 10, h: 5 } } }], 'user');
+    expect(r.ok).toBe(true);
+    expect(r.warnings.map(f => [f.code, f.variant])).toEqual([['canvas-width', 'narrow']]);
+    expect(r.checked).toEqual(['current', 'narrow']);
+  });
+
+  it('reports boxes too small for their text or a finger', async () => {
+    const w = world(FLOW, { script: GO });
+    for (const variant of ['current', 'narrow'] as const) {
+      const r = await w.render(variant);
+      const squeezed: Render = { ...r, boxes: r.boxes.map(b => b.id !== 'b' ? b : { ...b, w: 5, h: 5, content: { ...b.content, w: 2, h: 5 } }) };
+      const lines = checkLayout(squeezed, variant, 'main').map(findingLine);
+      expect(lines.some(l => l.startsWith(`✗ [3] b (${variant}): the label "Go" overflows its frame by`))).toBe(true);
+      expect(lines.some(l => l.startsWith(`✗ [3] b (${variant}): its tap box is 5×5 blocks.`))).toBe(true);
+    }
+  });
+
+  it('reports a page that cannot be rendered, measured or finished in time', async () => {
+    const broken = world('<stack id="root"><text-frame id="t">{{ boom() }}</text-frame></stack>', { script: 'function boom(){ throw new Error("nope") }' });
+    expect(codes(await broken.check(touch))).toEqual(['render-failed']);
+    const unmeasured = world(FLOW, { script: GO, measure: false });
+    expect(codes(await unmeasured.check(touch))).toEqual(['unverified']);
+    const slow = world(FLOW, { script: GO, timeoutMs: 0 });
+    expect(codes(await slow.check(touch))).toEqual(['timeout']);
+  });
+});
+
+it('finds nothing wrong with the bundled rooms', async () => {
+  for (const id of ['today', 'me'] as const) {
+    const db = testDatabase(), store = new DataStore(() => db.connection), history = new RoomHistory(store);
+    openBlueprint(history, rooms[id], id !== 'me');
+    const engine = createEngine(wasm.core, {}, undefined, store), m = fakeMeasurer();
+    const trial = createTrialRender({ expand: r => engine.expand(r), measurer: async () => m });
+    const { document } = history.head(id);
+    for (const p of document.pages)
+      for (const v of ['current', 'narrow'] as const)
+        expect(checkLayout(await trial.render({ room: id, document, instance: { page: p.name, params: {}, chrome: { top: 18, bottom: 30 } }, variant: variantFor(v, m.context()) }), v, p.name).map(findingLine)).toEqual([]);
+    expect(packageFromDocument(id, document).blocks).toBe(true);
+  }
+});
+
+it('lists errors first, and counts what does not fit in 20 lines', () => {
+  const f = (severity: Finding['severity'], node: string): Finding => ({ layer: 3, code: 'contrast', severity, node, message: 'm.' });
+  const lines = findingLines([f('error', 'e')], Array.from({ length: 24 }, (_, i) => f('warning', 'w' + i)));
+  expect(lines).toHaveLength(21);
+  expect(lines[0]).toBe('✗ [3] e: m.');
+  expect(lines[20]).toBe('… 5 more');
+});
+
+describe('size classifier', () => {
+  const doc = (ids: string[], hidden: string[] = []): RoomDocument => ({
+    script: '', blocks: true, arts: {},
+    pages: [{ name: 'main', tree: { type: 'stack', id: 'root', children: ids.map(id => ({ type: 'stack', id, ...(hidden.includes(id) && { props: { hidden: true } }) })) } }],
+  });
+  const by = (users: string[]) => (id: string): Provenance => users.includes(id) ? { created: { actor: 'user', version: 2, time: '' } } : { created: 'blueprint' };
+  const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  it.each<[string, RoomDocument, RoomDocument, boolean, string[], string]>([
+    ['anything in her room', doc(seven), doc([]), true, ['a'], 'small'],
+    ['removing the user\'s node', doc(seven), doc(seven.slice(1)), false, ['a'], 'major'],
+    ['hiding the user\'s node', doc(seven), doc(seven, ['a']), false, ['a'], 'major'],
+    ['removing another node', doc(seven), doc(seven.slice(1)), false, [], 'small'],
+    ['exactly half the page', doc(seven), doc(seven.slice(4)), false, [], 'small'],
+    ['more than half the page', doc(seven), doc(seven.slice(5)), false, [], 'major'],
+    ['more than half, but fewer than 3 nodes', doc(['a', 'b']), doc([]), false, [], 'small'],
+    ['an undo that brings a page back', doc([]), doc(['a', 'b', 'c']), false, [], 'major'],
+  ])('%s', (_, before, after, herRoom, users, size) => {
+    const r = classify({ before, after, herRoom, provenance: by(users) });
+    expect(r.size).toBe(size);
+    expect(r.reasons.length > 0).toBe(size === 'major');
+  });
+});
+
+describe('arrange mode', () => {
+  const template = '<canvas id="root"><button id="b" x="0" y="0" w="20" h="16" @click="go">Go</button><tap-area id="a" x="40" y="0" w="16" h="16" @tap="go" /></canvas>';
+  const cell = (x: number): PatchOp => ({ op: 'move', node: 'a', at: { cell: { x, y: 0, w: 16, h: 16 } } });
+  it('refuses an illegal drop with its finding, and commits a legal one exactly once', async () => {
+    const w = world(template, { script: GO });
+    const failed = jest.fn(), refused = jest.fn();
+    const page = arrangeRoom({ history: w.history, check: r => w.checker.check(r), room: w.room, page: 'main', params: {}, instance: 'p', failed, refused });
+    await page.move(1, cell(4));
+    expect(w.history.head(w.room).version).toBe(1);
+    expect(refused).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'control-covered', node: 'b' }));
+    await page.move(1, cell(60));
+    expect(refused).toHaveBeenLastCalledWith();
+    expect(w.history.head(w.room).version).toBe(2);
+    expect(w.history.history(w.room).filter(e => e.kind === 'change')).toHaveLength(1);
+    await page.move(1, cell(70));
+    expect(failed).toHaveBeenLastCalledWith('stale');
+    expect(w.history.head(w.room).version).toBe(2);
+  });
+});

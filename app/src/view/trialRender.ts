@@ -7,7 +7,9 @@
 import { columnBlocks, blockPt, minHitBlocks, NARROW_COLUMN_PT, DENSITIES } from '../blocks/grid';
 import { covers, type HitPiece, type TextBox } from '../blocks/hit';
 import { makeSceneBuilder, type Tick } from '../blocks/playback';
-import type { Art, BlockRef } from '../blocks/types';
+import { fitSheet, selectSheets } from '../blocks/stageA';
+import type { Placed } from '../blocks/stageB';
+import type { Art, BlockRef, StylePack } from '../blocks/types';
 import type { SkyReading } from '../blocks/skyClock';
 import type { RoomPackage } from '../engine/types';
 import type { TrialInstance, TrialResult } from '../engine/host/layer';
@@ -49,6 +51,14 @@ export interface Render {
   pieces: HitPiece[];
   texts: TextBox[];
   labels: ReadonlyMap<NodeId, Label>;
+  /** Each label's measured size, in blocks. */
+  sizes: ReadonlyMap<NodeId, Size>;
+  /** The backdrop, then every piece, as stage B composites them. */
+  placed: readonly Placed[];
+  pack: StylePack;
+  art: (hash: string) => Art | undefined;
+  /** The most sheets over one cell, and where. */
+  depth: { max: number; x: number; y: number };
   top: (x: number, y: number) => { block: BlockRef; node: string; depth: number } | null;
   problems: string[];
   /** The state revision the nodes were expanded at. */
@@ -118,6 +128,7 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
   const systemScale = variant.textScale === ctx.fontScale;
   const labels = new Map<NodeId, Label>();
   const keyOf = (label: Label, w: number) => JSON.stringify([label.photo?.uri, label.text, label.size, label.family, label.weight, label.maxLines, w]);
+  const sizes = new Map<NodeId, Size>();
   const metrics = new Map<string, Size>();
   const probes = new Map<string, LabelProbe>();
   const run = (collect: boolean) => layoutPage(root, nodes, column, minHit, ctx.rtl, n => skinFor(n, pack, getArt), (n, w) => {
@@ -127,7 +138,10 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
     if (label.photo && n.cell?.h) return { w: 0, h: 0 };
     const key = keyOf(label, w);
     const size = metrics.get(key);
-    if (size) return size;
+    if (size) {
+      sizes.set(n.id, size);
+      return size;
+    }
     if (collect) probes.set(key, { label, maxWidth: w * B, ...(!systemScale && { fontScale: variant.textScale }) });
     return { w: 0, h: 0 };
   }, chromeTop);
@@ -137,8 +151,8 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
   for (let round = 0; probes.size && round < 4; round++) {
     const batch = [...probes];
     probes.clear();
-    const sizes = await m.measure(batch.map(([, p]) => p));
-    batch.forEach(([key], i) => metrics.set(key, labelBlocks(sizes[i].width, sizes[i].height, B)));
+    const measured = await m.measure(batch.map(([, p]) => p));
+    batch.forEach(([key], i) => metrics.set(key, labelBlocks(measured[i].width, measured[i].height, B)));
     boxes = run(true);
   }
   if (probes.size) problems.push('text_unsettled: labels kept changing width');
@@ -173,5 +187,26 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
     }
     return found && { ...found, depth };
   };
-  return { variant, root, nodes, boxes, pieces, texts, labels, top, problems, revision };
+  const placed: Placed[] = scene.pieces.map(p => ({ raster: builder.raster(p, STILL), x: p.x, y: p.y, ...(p.pageBackdrop && { pageBackdrop: true as const }) }));
+  return { variant, root, nodes, boxes, pieces, texts, labels, sizes, placed, pack, art: getArt, depth: deepest(scene.pieces), top, problems, revision };
+}
+
+/** Counts sheets per cell; a page with few sheets in all cannot be deep. */
+function deepest(pieces: ReturnType<typeof sceneFor>['pieces']) {
+  const counts = new Map<string, number>();
+  const worst = { max: 0, x: 0, y: 0 };
+  const stacks = pieces.filter(p => !p.pageBackdrop).map(p => ({ p, sheets: selectSheets(p.art, p.variant).sheets }));
+  if (stacks.reduce((sum, s) => sum + s.sheets.length, 0) <= 16) return worst;
+  for (const { p, sheets } of stacks)
+    for (const s of sheets) {
+      const fitted = p.size ? fitSheet(s, p.size.w, p.size.h) : s;
+      fitted.rows.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (ch === '.') return;
+        const key = `${p.x + x},${p.y + y}`;
+        const n = (counts.get(key) ?? 0) + 1;
+        counts.set(key, n);
+        if (n > worst.max) Object.assign(worst, { max: n, x: p.x + x, y: p.y + y });
+      }));
+    }
+  return worst;
 }

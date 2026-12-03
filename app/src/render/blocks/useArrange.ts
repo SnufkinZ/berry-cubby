@@ -9,7 +9,7 @@ export interface ArrangePage {
   instance: string;
   stale(): void;
   read(): { version: number; tree: TreeNode } | undefined;
-  move(version: number, op: PatchOp | PatchOp[]): void;
+  move(version: number, op: PatchOp | PatchOp[]): void | Promise<void>;
 }
 
 export interface ArrangeGesture {
@@ -22,14 +22,20 @@ export interface ArrangeGesture {
 export function useArrange(page: ArrangePage | undefined, root: string,
   nodes: ReadonlyMap<string, RenderNode> | undefined, boxes: PageBox[] | undefined, rtl: boolean, layout?: Project, chromeTop = 0) {
   const held = useRef<Lift | undefined>(undefined);
+  /** The drop being checked; the piece stays where it was dropped until that settles. */
+  const pending = useRef<symbol | undefined>(undefined);
   const [preview, setPreview] = useState<{ page: ArrangePage; lift: Lift; point: Point }>();
   const cancel = useCallback(() => {
     held.current = undefined;
     setPreview(undefined);
   }, []);
-  useEffect(() => { held.current = undefined; }, [page, root]);
+  useEffect(() => {
+    held.current = undefined;
+    pending.current = undefined;
+  }, [page, root]);
   const gesture: ArrangeGesture | undefined = page && boxes && nodes && {
     lift(point, piece, generatedOnly) {
+      if (pending.current) return false;
       const head = page.read();
       if (!head) return false;
       const tree = arrangeTree(head.tree, root, nodes, page.instance);
@@ -48,16 +54,32 @@ export function useArrange(page: ArrangePage | undefined, root: string,
     },
     release(point) {
       const lift = held.current;
-      cancel();
-      if (lift && page.read()?.version !== lift.version) {
+      if (!lift) return;
+      held.current = undefined;
+      if (page.read()?.version !== lift.version) {
+        cancel();
         page.stale();
         return;
       }
-      if (!lift) return;
       const ops = dropMoves(lift, point, boxes, rtl, layout && { nodes, layout }, chromeTop);
-      if (ops.length) page.move(lift.version, ops);
+      const moving = ops.length ? page.move(lift.version, ops) : undefined;
+      if (!moving) {
+        cancel();
+        return;
+      }
+      const drop = Symbol();
+      pending.current = drop;
+      setPreview({ page, lift, point });
+      const settle = () => {
+        if (pending.current !== drop) return;
+        pending.current = undefined;
+        cancel();
+      };
+      moving.then(settle, settle);
     },
-    cancel,
+    cancel() {
+      if (!pending.current) cancel();
+    },
   };
   return { gesture, preview: preview?.page === page ? preview : undefined };
 }
