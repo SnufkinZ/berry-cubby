@@ -315,6 +315,25 @@
     "wake_title": "{{name}}主动开口",
     "wake_note": "每次都会用到你的 API 密钥。",
     "wake_per_day": "每天最多几次",
-    "wake_gap": "两次至少间隔几分钟"
+    "wake_gap": "两次至少间隔几分钟",
+    "data_title": "数据",
+    "data_note": "数据会自动备份在这台设备上。设备丢了，这些备份也会一起丢。",
+    "data_trash": "回收站（{{count}}）",
+    "data_put_back": "放回",
+    "data_first": "只显示最近 {{count}} 条。",
+    "data_empty": "清空回收站",
+    "data_empty_ask": "在这里清空后无法撤销。之前的备份在被替换前可能还有这些内容。",
+    "data_empty_yes": "清空",
+    "data_emptied": "回收站已清空。",
+    "data_cancel": "取消",
+    "data_backups": "备份（{{count}}）",
+    "data_restore": "恢复",
+    "data_restore_ask": "改过和删掉的内容会变回当时的样子，之后新建的会保留。恢复前会先备份现在的数据。",
+    "data_restored": "已找回 {{count}} 条",
+    "data_restore_failed": "什么都没改。这份备份用不了，或者没能先备份现在的数据。",
+    "data_unavailable": "现在读不到数据。",
+    "data_recovered_title": "已改用备份",
+    "data_recovered": "数据文件损坏了，应用打开了 {{time}} 的备份，之后的改动不在里面。损坏的文件已保留。",
+    "data_ok": "知道了"
   }
 }

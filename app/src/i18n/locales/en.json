@@ -321,6 +321,25 @@
     "wake_title": "When {{name}} speaks first",
     "wake_note": "Each start uses your API key.",
     "wake_per_day": "Starts a day, at most",
-    "wake_gap": "Minutes between starts, at least"
+    "wake_gap": "Minutes between starts, at least",
+    "data_title": "Data",
+    "data_note": "Your data is backed up on this device by itself. A lost device takes these backups with it.",
+    "data_trash": "Trash ({{count}})",
+    "data_put_back": "Put back",
+    "data_first": "The latest {{count}} are shown.",
+    "data_empty": "Empty the trash",
+    "data_empty_ask": "This can't be undone here. Backups made before may still hold these until they are replaced.",
+    "data_empty_yes": "Empty it",
+    "data_emptied": "The trash is empty.",
+    "data_cancel": "Cancel",
+    "data_backups": "Backups ({{count}})",
+    "data_restore": "Restore",
+    "data_restore_ask": "Changed and removed items return to how they were then. Items made since stay. Today's state is backed up first.",
+    "data_restored": "Items brought back: {{count}}",
+    "data_restore_failed": "Nothing was changed. This backup can't be used, or the state now couldn't be backed up.",
+    "data_unavailable": "The data can't be read now.",
+    "data_recovered_title": "A backup was opened",
+    "data_recovered": "The data file was damaged, so the app opened the backup from {{time}}. Later changes are missing. The damaged file was kept.",
+    "data_ok": "OK"
   }
 }
