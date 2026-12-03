@@ -203,6 +203,37 @@ A `sky` turn runs no script, writes no data and re-evaluates only the
 expressions that read `$sky`. When no open page reads it, the host stops
 listening to the clock.
 
+**Trial expansion** (for [her view](design_her_view.md) §4.2). The host
+expands a candidate document for one page instance without touching the
+room's live runtime. It adds no turn kind:
+
+```ts
+interface TrialExpansion {
+  expand(r: { pkg: RoomPackage; instance: Omit<PageInstance, 'instance'>;
+              sky?: SkyReading }): Promise<
+    | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string }
+    | { ok: false; reason: Failure | 'data_unavailable'; detail: string }>
+}
+```
+
+1. The host creates a scratch runtime with the configured limits.
+2. It runs an ordinary `load` turn with the candidate package and the room's
+   last committed checkpoint (none for a room never opened), as §5.3 does.
+3. It runs an ordinary `pages` message turn opening only the requested
+   instance, with the subscriptions' current results, as the replay of §5.4
+   does.
+4. It destroys the runtime. Nothing the turns return is committed or
+   published: no checkpoint, writes, navigation, art or problems.
+
+The candidate's script is the one compiled, so a candidate that changes the
+script is expanded with it. The live runtime of an open room is not
+involved. A failed turn fails the expansion and nothing else.
+
+`revision` is an opaque key that changes whenever the room's committed state
+or any stored record changes. It is read before the `load` turn. Two
+expansions with the same package, instance and revision return the same
+nodes.
+
 ### 4.4 What a room's script sees
 
 The script runs as `setup(api, props)` and sees exactly:
