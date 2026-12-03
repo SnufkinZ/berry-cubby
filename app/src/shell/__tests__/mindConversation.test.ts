@@ -1,5 +1,5 @@
 import type { LoggedMessage } from '../../agent/log/sessionLog';
-import type { MindEvent, MindStatus, Perception } from '../../agent/mind';
+import type { Deed, MindEvent, MindStatus, Perception } from '../../agent/mind';
 import { createMindConversation, typingMs, type MindBinding, type Timers } from '../conversation';
 
 function fakeMind(restored: LoggedMessage[] = []) {
@@ -141,5 +141,26 @@ describe('mind conversation', () => {
     await flush();
     await flush();
     expect(s.c.messages.at(-1)).toMatchObject({ item: { code: 'unreachable', retry: 'u1' } });
+  });
+});
+
+describe('consent and undo items', () => {
+  const deed: Deed = { kind: 'record', op: 'create', type: 'task', id: 't', title: 'Milk', changes: [] };
+
+  it('come under her words in their turn, and follow their state', async () => {
+    const s = setup();
+    await flush();
+    s.c.send('add milk', { room: 'today', page: 'main' });
+    s.mind.emit({ kind: 'turn-start', turn: 't1' });
+    s.mind.emit({ kind: 'undo-offer', notice: 'u1', deed });
+    s.mind.emit({ kind: 'consent-request', request: 'c1', question: 'Why', tool: 'records.write', about: deed });
+    s.mind.emit({ kind: 'say', message: 'm', text: 'Added.', turn: 't1' });
+    s.mind.emit({ kind: 'turn-end', turn: 't1', reason: 'done' });
+    expect(s.c.messages).toHaveLength(1);
+    s.advance(10_000);
+    expect(s.c.messages.map((m) => m.from)).toEqual(['user', 'her', 'system', 'system']);
+    s.mind.emit({ kind: 'item-state', id: 'u1', state: 'open', restore: true });
+    s.mind.emit({ kind: 'item-state', id: 'c1', state: 'expired' });
+    expect(s.c.messages.slice(2)).toMatchObject([{ item: { kind: 'undo', state: 'open', restore: true } }, { item: { kind: 'consent', state: 'expired' } }]);
   });
 });

@@ -36,7 +36,7 @@ export interface ViewSources {
   render(r: { room: string; page: string; version: number; document: RoomDocument }): Promise<Render>;
   records(room: string, document: RoomDocument, type: TypeName): { total: number; items: Row[] };
   /** Where her body is, in words. */
-  body?(): string | undefined;
+  body?(room: string): string | undefined;
   /** The warnings from the head's last check. */
   warnings?(room: string): string[];
 }
@@ -67,7 +67,7 @@ export function createHerView(src: ViewSources) {
       const needsRender = r.parts.some(p => p !== 'data' && p !== 'history');
       const render = needsRender ? await src.render({ room: r.room, page, version, document }) : undefined;
       const ctx: Ctx = { src, room: r.room, document, tree, stored, parents, render };
-      const header = `room:${r.room} page:${page} version:${version}` + (src.body?.() ? ` her:${src.body()}` : '');
+      const header = `room:${r.room} page:${page} version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
       const parts = r.parts.filter((p, i) => r.parts.indexOf(p) === i).map(part => ({ part, text: PART[part](ctx, r) }));
       return fit(header, parts);
     },

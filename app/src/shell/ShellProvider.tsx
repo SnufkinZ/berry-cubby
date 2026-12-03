@@ -21,11 +21,12 @@ import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
-import { coldStart, dockTap, isBase, openChat, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
+import { coldStart, dockTap, isBase, openChat, pageOf, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
-import { onCatalogChange, prepareRoomCatalog, roomUsesBlocks } from './roomHistory';
+import { onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
+import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 
 export type StackItem = HostedEntry;
@@ -135,6 +136,24 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
   }, [character]);
+  // What she is told about her body and her work in rooms (design_agent §4.1).
+  useEffect(() => {
+    const mind = mindFor(character, () => getI18nState().locale.tag);
+    const at = () => new Date().toISOString();
+    const offBody = body.onEvent((event) => mind.perceive({ kind: 'body', event, at: at() }));
+    const offRooms = roomHistory.onChange((room, entry) => {
+      if (entry.actor === 'user' && entry.affectsHers) mind.perceive({ kind: 'room-changed', room, entry, at: at() });
+    });
+    return () => {
+      offBody();
+      offRooms();
+    };
+  }, [character, body]);
+  const topEntry = stack[stack.length - 1]?.entry;
+  useEffect(() => {
+    const page = topEntry?.kind === 'room' ? pageOf(WORLD, topEntry) : undefined;
+    setPresence({ body, ...(topEntry?.kind === 'room' && page && { here: { room: topEntry.room, page, params: topEntry.params ?? {} } }) });
+  }, [topEntry, body]);
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
   const [dialogFor, setDialogFor] = useState<string | null>(null);
   const [scrollingFor, setScrollingFor] = useState<string | null>(null);

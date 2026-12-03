@@ -13,6 +13,8 @@ export interface MomentInput {
   /** When she last said something, if ever. */
   lastHerAt?: number;
   context?: { room: string; page: string };
+  /** Where her body is, in words. */
+  body?: string;
   /** Passive perceptions since the last turn, already rendered, oldest first. */
   since: string[];
   withdrawn?: Withdrawn[];
@@ -32,6 +34,7 @@ export function momentBlock(input: MomentInput): string {
   if (input.context?.room) {
     lines.push(`They are looking at: room "${input.context.room}"${input.context.page ? `, page "${input.context.page}"` : ''}.`);
   }
+  if (input.body) lines.push(`Your body: ${input.body}.`);
   if (input.since.length) {
     const shown = input.since.slice(-MAX_SINCE);
     const older = input.since.length - shown.length;

@@ -1,0 +1,364 @@
+/** W6 acceptance: a scripted model over the real store, room history, engine and checker. */
+import { createChecker } from '../../../checker/checker';
+import { DataStore, type HerWrite } from '../../../data/store';
+import { testDatabase } from '../../../data/__tests__/nodeSqlite';
+import { createEngine } from '../../../engine/host/layer';
+import { wasmCore } from '../../../engine/__tests__/wasmCore';
+import { RoomHistory } from '../../../history/RoomHistory';
+import { openBlueprint } from '../../../history/packages';
+import { buildBlueprint, compileRoom } from '../../../template/compile';
+import { fakeMeasurer } from '../../../view/__tests__/fakeMeasurer';
+import { createTrialRender, variantFor } from '../../../view/trialRender';
+import { ManualClock } from '../../foundation/clock';
+import { seededRandom } from '../../foundation/random';
+import { memoryFiles } from '../../log/files';
+import { SessionLog, type LogLine } from '../../log/sessionLog';
+import type { MindEvent, Perception } from '../../mind';
+import { OPENAI_PROFILE } from '../../model/client';
+import type { ModelAdapter, ModelEvent, ModelRequest } from '../../model/types';
+import { CHARACTERS } from '../../prompts';
+import { AgentMind, type ToolContext } from '../../runner/agentMind';
+import { createDeeds } from '../deeds';
+import { manualTool, MANUAL_INDEX } from '../manual';
+import { readOps } from '../patchOps';
+import { recordTools } from '../recordTools';
+import { roomTools } from '../roomTools';
+
+const wasm = wasmCore();
+afterAll(() => wasm.close());
+
+type Files = ReturnType<typeof memoryFiles>;
+const say = (text: string): ModelEvent[] => [{ kind: 'message', text }, { kind: 'done', stop: 'end' }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { kind: 'tool-call', call: id, name, args: JSON.stringify(args) },
+  { kind: 'done', stop: 'tool-calls' },
+];
+
+function home() {
+  const db = testDatabase();
+  const store = new DataStore(() => db.connection);
+  const history = new RoomHistory(store);
+  const engine = createEngine(wasm.core, {}, undefined, store);
+  const m = fakeMeasurer();
+  const trial = createTrialRender({ expand: (r) => engine.expand(r), measurer: async () => m });
+  const template = '<stack id="root"><text-frame id="a">One</text-frame><text-frame id="b">Two</text-frame><text-frame id="c">Three</text-frame><text-frame id="d">Four</text-frame></stack>';
+  openBlueprint(history, buildBlueprint(compileRoom(`<template blocks>${template}</template><script setup></script>`, 'board')), true);
+  let checks = 0;
+  const checker = createChecker({
+    head: (r) => history.head(r), pins: (r) => history.pins(r), provenance: (r, n) => history.provenance(r, n),
+    pack: async () => m.context().pack,
+    render: ({ variant, page, params, document, room }) => trial.render({ room, document, instance: { page, params }, variant: variantFor(variant, m.context()) }),
+  });
+  const moved: unknown[] = [];
+  const tools = [
+    ...roomTools({
+      rooms: () => [{ id: 'board', hers: false }],
+      open: async () => {},
+      history,
+      check: (r) => { checks++; return checker.check(r); },
+      view: async (r) => JSON.stringify(r),
+      here: () => ({ room: 'board', page: 'main', params: {} }),
+      move: (room, to) => { moved.push([room, to]); return true; },
+    }),
+    ...recordTools(store),
+    manualTool,
+  ];
+  const tool = (name: string) => tools.find((t) => t.spec.name === name)!;
+  return { store, history, tools, tool, moved, checks: () => checks, db };
+}
+type Home = ReturnType<typeof home>;
+
+let seed = 0;
+function wake(h: Home, steps: ModelEvent[][], files: Files = memoryFiles(), clock = new ManualClock()) {
+  const requests: ModelRequest[] = [];
+  const client: ModelAdapter = {
+    kind: 'openai-responses',
+    async *stream(req) {
+      requests.push(JSON.parse(JSON.stringify(req)));
+      const step = steps.shift();
+      if (!step) throw new Error('script exhausted');
+      yield* step;
+    },
+  };
+  const log = new SessionLog(files, 'agent/juni', clock);
+  const mind = new AgentMind({
+    client, profile: OPENAI_PROFILE, character: CHARACTERS[0], log, clock, random: seededRandom(++seed), hasKey: async () => true,
+    tools: h.tools, deeds: createDeeds(h.store, h.history), locale: () => 'en', timeZone: 'UTC',
+  });
+  const events: MindEvent[] = [];
+  mind.subscribe((e) => events.push(e));
+  const turns = async (n: number) => {
+    for (let i = 0; i < 2000; i++) {
+      if (events.filter((e) => e.kind === 'turn-end').length >= n) return;
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    throw new Error('turn did not end');
+  };
+  const of = <K extends MindEvent['kind']>(kind: K) => events.filter((e): e is Extract<MindEvent, { kind: K }> => e.kind === kind);
+  const outputs = () => requests.at(-1)!.history.flatMap((i) => (i.type === 'tool-output' ? [i] : []));
+  return { mind, events, of, turns, requests, outputs, files, clock, log };
+}
+let n = 0;
+const message = (text = 'please'): Perception =>
+  ({ kind: 'message', id: `m${++n}`, text, at: new Date(Date.UTC(2026, 10, 28, 9)).toISOString(), context: { room: 'board', page: 'main' } });
+const entries = (h: Home) => h.db.connection.getAllSync<{ entry: string }>('SELECT entry FROM change_log ORDER BY seq').map((r) => JSON.parse(r.entry));
+const usersTask = (h: Home, title = 'Report') => {
+  h.store.commit({ id: 'board', hash: 'h', data: { read: [], write: ['task'] } }, { state: {}, dates: [], random: 1 }, undefined,
+    [{ op: 'insert', type: 'task', id: `user${++n}-1`, fields: { title, done: false } }], new Date().toISOString(), `user${n}`, true);
+  return `user${n}-1`;
+};
+const note = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'text-frame', id: 'new.1', text: 'Hi from her' } };
+const change = (base: number, ops: unknown[], reason = 'a note') => ({ room: 'board', base, ops, reason });
+const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({ turn: 't', key: `k${++n}`, byMessage: true, ...over });
+const signal = new AbortController().signal;
+
+describe('rooms', () => {
+  it('places a note, says which id it got, and Undo takes it back', async () => {
+    const h = home();
+    const w = wake(h, [call('c1', 'room.change', change(1, [note])), say('Left you a note.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    expect(w.outputs()[0].output).toMatch(/^Done: board is at version 2\.\nNames: new\.1 = u\.[0-9a-f]{28}\.1/);
+    expect(h.history.history('board').at(-1)).toMatchObject({ actor: 'her', kind: 'change', reason: 'a note' });
+    expect(w.requests.map((r) => r.effort)).toEqual(['low', 'medium']);
+    const [offer] = w.of('undo-offer');
+    expect(offer.deed).toEqual({ kind: 'room', room: 'board', version: 2 });
+    await w.mind.undo(offer.notice);
+    expect(h.history.history('board').at(-1)).toMatchObject({ actor: 'user', kind: 'undo' });
+    expect(w.of('item-state').at(-1)).toMatchObject({ id: offer.notice, state: 'undone' });
+  });
+
+  it('offers to go back past later changes, with a warning, when Undo is buried', async () => {
+    const h = home();
+    const w = wake(h, [call('c1', 'room.change', change(1, [note])), say('Done.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    h.history.change({ room: 'board', actor: 'user', size: 'small', base: 2, patch: { id: 'user', ops: [{ op: 'hide', node: 'a', hidden: true }] } });
+    const [offer] = w.of('undo-offer');
+    expect(w.of('item-state').at(-1)).toMatchObject({ id: offer.notice, state: 'open', restore: true });
+    await w.mind.undo(offer.notice);
+    expect(h.history.history('board').at(-1)).toMatchObject({ kind: 'restore', source: 1 });
+  });
+
+  it('is refused with findings she can fix, and then draws her art', async () => {
+    const h = home();
+    const art = (block: string) => ({ op: 'art.put', name: 'new.2', art: { grain: 'block', base: [{ w: 2, h: 1, legend: { a: block }, rows: ['aa'] }] } });
+    const ops = (block: string) => [art(block), { ...note, node: { type: 'stack', id: 'new.1', props: { art: 'new.2' } } }];
+    const w = wake(h, [call('c1', 'room.change', change(1, ops('wool:teal'))), call('c2', 'room.change', change(1, ops('wool:mint'))), say('There.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [first, second] = w.outputs();
+    expect(first).toMatchObject({ ok: false, output: expect.stringContaining('Nearest: wool:robin, wool:mint, wool:pine.') });
+    expect(second.ok).toBe(true);
+    expect(w.requests.map((r) => r.effort)).toEqual(['low', 'high', 'high']);
+    expect(Object.keys(h.history.head('board').document.arts)).toHaveLength(1);
+  });
+
+  it('stops her after three failures in one turn', async () => {
+    const h = home();
+    const bad = change(1, [{ op: 'remove', node: 'nope' }]);
+    const w = wake(h, [...['c1', 'c2', 'c3', 'c4'].map((id) => call(id, 'room.change', bad)), say('I could not.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    expect(h.checks()).toBe(3);
+    expect(w.outputs().at(-1)!.output).toContain('3 changes to board failed');
+  });
+
+  it('asks before a major change, runs the stored call on Allow, and only once', async () => {
+    const h = home();
+    const big = change(1, ['a', 'b', 'c'].map((node) => ({ op: 'remove', node })), 'Make it calmer?');
+    const w = wake(h, [call('c1', 'room.change', big), say('May I?'), say('Done!')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [ask] = w.of('consent-request');
+    expect(ask).toMatchObject({ question: 'Make it calmer?', tool: 'room.change', about: { kind: 'room', room: 'board' } });
+    expect(w.outputs()[0]).toMatchObject({ ok: false, output: `waiting for consent: ${ask.request}` });
+    expect(h.history.head('board').version).toBe(1);
+    await Promise.all([w.mind.answer(ask.request, true), w.mind.answer(ask.request, true)]);
+    await w.turns(2);
+    expect(h.history.head('board').version).toBe(2);
+    const told = w.requests.at(-1)!.history.at(-1) as { text: string };
+    expect(told.text).toContain('They allowed what you asked: "Make it calmer?" (room.change). It ran, and the result is: Done: board is at version 2.');
+    expect(w.of('item-state').find((e) => e.id === ask.request)).toMatchObject({ state: 'allowed' });
+    expect(w.of('undo-offer')).toHaveLength(1);
+  });
+
+  it('expires a request when the room moves on, or after a day; Decline runs nothing', async () => {
+    const h = home();
+    const big = change(1, ['a', 'b', 'c'].map((node) => ({ op: 'remove', node })));
+    const w = wake(h, [call('c1', 'room.change', big), say('May I?'), call('c2', 'room.change', { ...big, base: 2 }), say('And now?'), call('c3', 'room.change', { ...big, base: 2 }), say('Or now?'), say('Fine.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    h.history.change({ room: 'board', actor: 'user', size: 'small', base: 1, patch: { id: 'user', ops: [{ op: 'hide', node: 'd', hidden: true }] } });
+    expect(w.of('item-state').at(-1)).toMatchObject({ state: 'expired' });
+    await w.mind.answer(w.of('consent-request')[0].request, true);
+    w.mind.perceive(message());
+    await w.turns(2);
+    await w.mind.answer(w.of('consent-request')[1].request, false);
+    await w.turns(3);
+    w.clock.advance(25 * 60 * 60 * 1000);
+    await w.mind.answer(w.of('consent-request')[2].request, true);
+    expect(w.of('item-state').at(-1)).toMatchObject({ id: w.of('consent-request')[2].request, state: 'expired' });
+    expect(h.history.head('board').version).toBe(2);
+  });
+
+  it('resumes to success with no second version when the app closed between commit and output', async () => {
+    const h = home();
+    const files = memoryFiles();
+    const clock = new ManualClock();
+    const a = wake(h, [call('c1', 'room.change', change(1, [note])), say('Done.')], files, clock);
+    a.mind.perceive(message());
+    await a.turns(1);
+    // The same log as if the app had closed right after the commit.
+    const [ref] = await a.log.sessions();
+    const lines = await a.log.read(ref);
+    const cut = lines.findIndex((l) => l.t === 'undo');
+    const replay = memoryFiles();
+    const log = new SessionLog(replay, 'agent/juni', clock);
+    const again = await log.open(lines[0] as Extract<LogLine, { t: 'meta' }>);
+    await log.append(again, ...lines.slice(1, cut));
+    const checks = h.checks();
+    const b = wake(h, [say('All set.')], replay, clock);
+    await b.mind.start();
+    await b.turns(1);
+    expect(b.outputs()[0]).toMatchObject({ ok: true, output: expect.stringContaining('version 2') });
+    expect(h.history.head('board').version).toBe(2);
+    expect(h.checks()).toBe(checks);
+    expect(b.of('undo-offer')).toHaveLength(1);
+  });
+
+  it('walks her body and reads her manual whole', async () => {
+    const h = home();
+    expect(await h.tool('me.move').run({ room: 'board', to: { x: 0.5, y: 0.5 } }, signal, ctx())).toEqual({ ok: true, output: 'true' });
+    expect(h.moved).toEqual([['board', { x: 0.5, y: 0.5 }]]);
+    for (const chapter of ['rooms', 'components', 'blocks']) {
+      expect(MANUAL_INDEX).toContain(chapter);
+      const { output } = await manualTool.run({ chapter }, signal, ctx());
+      expect([chapter, new TextEncoder().encode(output).length <= 4096]).toEqual([chapter, true]);
+    }
+  });
+});
+
+describe('records', () => {
+  it('creates for the user in their turn, or for herself when she says so', async () => {
+    const h = home();
+    const w = wake(h, [
+      call('c1', 'records.write', { op: 'create', type: 'task', fields: { title: 'Buy milk' }, reason: 'you asked' }),
+      call('c2', 'records.write', { op: 'create', type: 'note', fields: { body: 'mine' }, mine: true, reason: 'mine' }),
+      say('Added.'),
+    ]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    expect(h.store.records({ type: 'task' }).items[0]).toMatchObject({ title: 'Buy milk', owner: 'user', done: false });
+    expect(h.store.records({ type: 'note' }).items[0]).toMatchObject({ owner: 'me' });
+    expect(entries(h)).toMatchObject([{ actor: 'her', op: 'insert' }, { actor: 'her', op: 'insert' }]);
+    const [offer] = w.of('undo-offer');
+    await w.mind.undo(offer.notice);
+    expect(h.store.records({ type: 'task' }).total).toBe(0);
+    expect(entries(h).at(-1)).toMatchObject({ actor: 'user', op: 'remove' });
+  });
+
+  it('updates a user record directly in their turn; Undo restores it and tells her', async () => {
+    const h = home();
+    const id = usersTask(h);
+    const w = wake(h, [call('c1', 'records.write', { op: 'update', type: 'task', id, fields: { title: 'Final report', due: '2026-12-09' }, reason: 'you asked' }), say('Done.'), say('Ok.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [offer] = w.of('undo-offer');
+    expect(offer.deed).toMatchObject({ op: 'update', title: 'Final report', changes: [{ field: 'title', from: 'Report', to: 'Final report' }, { field: 'due', from: null, to: '2026-12-09' }] });
+    await w.mind.undo(offer.notice);
+    expect(h.store.record(id)!.fields).toEqual({ title: 'Report', done: false, important: false });
+    w.mind.perceive(message());
+    await w.turns(2);
+    expect((w.requests.at(-1)!.history.at(-1) as { text: string }).text).toContain('They undid your update of the task "Final report"');
+  });
+
+  it('refuses Undo once the record changed again', async () => {
+    const h = home();
+    const id = usersTask(h);
+    const w = wake(h, [call('c1', 'records.write', { op: 'update', type: 'task', id, fields: { title: 'A' }, reason: 'r' }), call('c2', 'records.write', { op: 'update', type: 'task', id, fields: { title: 'B' }, reason: 'r' }), say('Done.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [first, second] = w.of('undo-offer');
+    expect(w.of('item-state').find((e) => e.id === first.notice)).toMatchObject({ state: 'expired' });
+    await w.mind.undo(first.notice);
+    expect(h.store.record(id)!.fields.title).toBe('B');
+    await w.mind.undo(second.notice);
+    expect(h.store.record(id)!.fields.title).toBe('A');
+  });
+
+  it('always asks before deleting a user record; Allow deletes it once, Undo brings it back', async () => {
+    const h = home();
+    const id = usersTask(h);
+    const w = wake(h, [call('c1', 'records.write', { op: 'delete', type: 'task', id, reason: 'It is done.' }), say('Delete it?'), say('Gone.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [ask] = w.of('consent-request');
+    expect(ask.about).toMatchObject({ op: 'delete', title: 'Report' });
+    expect(h.store.record(id)!.deletedAt).toBeNull();
+    await w.mind.answer(ask.request, true);
+    await w.turns(2);
+    expect(h.store.record(id)!.deletedAt).not.toBeNull();
+    const [offer] = w.of('undo-offer');
+    await w.mind.undo(offer.notice);
+    expect(h.store.record(id)).toMatchObject({ deletedAt: null, fields: { title: 'Report' } });
+    expect(entries(h).at(-1)).toMatchObject({ actor: 'user', op: 'restore' });
+  });
+
+  it('asks before touching user records in turns the user did not start; her own are direct', async () => {
+    const h = home();
+    const id = usersTask(h);
+    const write = h.tool('records.write');
+    const quiet = () => ctx({ byMessage: false });
+    expect(await write.run({ op: 'update', type: 'task', id, fields: { done: true }, reason: 'r' }, signal, quiet())).toMatchObject({ consent: { target: { kind: 'record', id } } });
+    const made = await write.run({ op: 'create', type: 'task', fields: { title: 'Mine' }, reason: 'r' }, signal, quiet());
+    expect(made.output).toContain('(yours)');
+    const mine = made.output.split(' ')[2];
+    expect(h.store.record(mine)!.owner).toBe('me');
+    expect((await write.run({ op: 'update', type: 'task', id: mine, fields: { done: true }, reason: 'r' }, signal, quiet())).ok).toBe(true);
+    expect((await write.run({ op: 'delete', type: 'task', id: mine, reason: 'r' }, signal, quiet())).undo).toBeDefined();
+  });
+
+  it('runs an allowed call after a restart that cut it off, and keeps open requests', async () => {
+    const h = home();
+    const id = usersTask(h);
+    const files = memoryFiles();
+    const clock = new ManualClock();
+    const a = wake(h, [call('c1', 'records.write', { op: 'delete', type: 'task', id, reason: 'r' }), say('May I?')], files, clock);
+    a.mind.perceive(message());
+    await a.turns(1);
+    const { request } = a.of('consent-request')[0];
+    const idle = wake(h, [], files, clock);
+    expect((await idle.mind.messages()).at(-1)).toMatchObject({ id: request, state: 'open' });
+    const [ref] = await a.log.sessions();
+    await a.log.append(ref, { t: 'consent-answer', at: new Date(clock.now()).toISOString(), request, granted: true });
+    const b = wake(h, [say('Gone.')], files, clock);
+    await b.mind.start();
+    await b.turns(1);
+    expect(h.store.record(id)!.deletedAt).not.toBeNull();
+    const c = wake(h, [], files, clock);
+    expect((await c.mind.messages()).map((m) => ('state' in m ? m.state : m.from))).toEqual(['user', 'her', 'allowed', 'her', 'open']);
+    expect(entries(h).filter((e) => e.op === 'remove')).toHaveLength(1);
+  });
+
+  it('never applies one key twice, and rejects bad fields and filters in words', async () => {
+    const h = home();
+    const w: HerWrite = { op: 'create', type: 'task', owner: 'user', fields: { title: 'Once' } };
+    const first = h.store.act({ key: 'k', write: w });
+    expect(h.store.act({ key: 'k', write: w })).toEqual(first);
+    expect(h.store.act({ key: 'k', write: { ...w, fields: { title: 'Twice' } } })).toEqual({ ok: false, reason: 'duplicate' });
+    expect(h.store.records({ type: 'task' }).total).toBe(1);
+    expect(await h.tool('records.write').run({ op: 'create', type: 'task', fields: { colour: 'red' }, reason: 'r' }, signal, ctx())).toEqual({ ok: false, output: 'Unknown field colour' });
+    expect(await h.tool('records.query').run({ type: 'task', where: { nope: 1 } }, signal, ctx())).toEqual({ ok: false, output: 'Unknown field nope' });
+    expect((await h.tool('records.query').run({ type: 'task', where: { done: false } }, signal, ctx())).output).toMatch(/^1 found\n\S+ user \{"title":"Once","done":false,"important":false\}$/);
+  });
+});
+
+it('says what is wrong with malformed ops', () => {
+  const error = (ops: unknown) => (readOps(ops, 'p') as { error: string }).error;
+  expect(error([{ op: 'paint' }])).toContain('unknown op "paint"');
+  expect(error([{ op: 'add', parent: 'root', at: { last: true }, node: { type: 'stack', id: 'x' } }])).toContain('needs an id like "new.1"');
+  expect(error([{ op: 'move', node: 'a', at: {} }])).toContain('ops[0].at');
+  expect(error([{ op: 'art.put', name: 'new.1', art: { base: [{ rows: 1 }] } }])).toContain('must be {w, h, legend, rows}');
+  expect(error([{ op: 'set', node: 'a' }])).toContain('set needs "props"');
+});

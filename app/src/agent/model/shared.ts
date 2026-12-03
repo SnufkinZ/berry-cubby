@@ -1,5 +1,5 @@
 /** Rules every adapter applies the same way (design_agent §4.3.4). */
-import type { AdapterKind, Capability, Effort, Item, ToolSpec } from './types';
+import type { AdapterKind, Capability, Effort, Item, JsonSchema } from './types';
 
 /**
  * Wire-safe tool names. Providers accept `^[a-zA-Z0-9_-]{1,64}$`; our names
@@ -80,7 +80,10 @@ function nullable(schema: Record<string, unknown>): Record<string, unknown> {
   return { anyOf: [schema, { type: 'null' }] };
 }
 
-/** Whether every tool's schema can be sent strictly (objects all the way down). */
-export function canBeStrict(tools: ToolSpec[]): boolean {
-  return tools.every((tool) => tool.parameters.type === 'object');
+/** Whether a tool's schema can be sent strictly: every object in it names all its properties. */
+export function closed(schema: JsonSchema): boolean {
+  if (Array.isArray(schema.anyOf)) return schema.anyOf.every((s) => closed(s as JsonSchema));
+  if (schema.type === 'array') return !!schema.items && closed(schema.items as JsonSchema);
+  if (schema.type !== 'object') return schema.type !== undefined;
+  return schema.additionalProperties === false && !!schema.properties && Object.values(schema.properties as Record<string, JsonSchema>).every(closed);
 }

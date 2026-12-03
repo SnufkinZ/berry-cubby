@@ -1,6 +1,6 @@
 /** The device owns one append-only timeline per room. Every decision about a write runs under the store's write lock. */
 import type { Art } from '../blocks/types';
-import { applyOverlay } from '../blocks/overlay';
+import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
 import { DataError } from '../data/schema';
 import type { DataStore, SqlConnection } from '../data/store';
 import { historyLimits } from '../protocol/persistence';
@@ -231,6 +231,14 @@ export class RoomHistory {
         ids(d.arts).forEach((id) => arts.add(id));
       }
       return { nodes: [...nodes], arts: [...arts] };
+    });
+  }
+  /** Whether this patch is already committed; read-only (patch_log §4.6). */
+  committed({ room, patch }: { room: string; patch: StructuralPatch }): { version: number } | 'duplicate' | null {
+    return this.store.read((db) => {
+      const row = db.getFirstSync<RecordRow>('SELECT room,n,patch FROM versions WHERE request=?', patch.id);
+      if (!row) return null;
+      return row.room === room && row.patch === canonical(patch) ? { version: row.n } : 'duplicate';
     });
   }
   private top(room: string, stack: 'undo' | 'redo'): number | null {

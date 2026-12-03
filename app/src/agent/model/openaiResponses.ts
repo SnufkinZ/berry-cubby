@@ -8,7 +8,7 @@ import type { Clock } from '../foundation/clock';
 import { capabilityFor } from './capabilities';
 import { kindForStatus, ModelError, retryAfterMs } from './errors';
 import { redact } from './redact';
-import { canBeStrict, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
+import { closed, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
 import { parseSse, readAll, type Transport } from './transport';
 import type { Capability, Item, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
@@ -35,13 +35,12 @@ export function buildResponsesBody(req: ModelRequest, caps: Capability, names = 
     const wire = itemToWire(item, names);
     if (wire) input.push(wire);
   }
-  const strict = caps.strictTools && canBeStrict(req.tools);
   const effort = effortFor(req.effort, caps);
   const body: Wire = {
     model: req.model,
     instructions: req.layers.constitution,
     input,
-    tools: req.tools.map((tool) => ({
+    tools: req.tools.map((tool) => ({ tool, strict: caps.strictTools && closed(tool.parameters) })).map(({ tool, strict }) => ({
       type: 'function',
       name: names.wire(tool.name),
       description: tool.description,

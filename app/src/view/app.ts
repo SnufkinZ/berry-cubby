@@ -18,6 +18,7 @@ import { RenderCache } from './renderCache';
 import { createTrialRender, variantFor, type Render, type TrialRequest, type Variant } from './trialRender';
 import { createHerView } from './herView';
 import type { Row } from '../protocol/persistence';
+import { presence } from '../agent/tools/presence';
 import type { Params } from '../protocol';
 import type { RoomDocument } from '../history/types';
 import type { LabelContext } from './measure';
@@ -55,7 +56,9 @@ export function rememberWarnings(room: string, document: RoomDocument, warnings:
 export async function renderHead(r: { room: string; page: string; version: number; document: Parameters<typeof packageFromDocument>[1] }): Promise<Render> {
   const ctx = (await measurer(MEASURE_WAIT_MS)).context();
   const variant = variantFor('current', ctx);
-  const request = trialRequest(ctx, { room: r.room, page: r.page, params: {}, document: r.document, variant });
+  const here = presence.here();
+  const params = here?.room === r.room && here.page === r.page ? here.params : {};
+  const request = trialRequest(ctx, { room: r.room, page: r.page, params, document: r.document, variant });
   return renderCache.through({ room: r.room, version: r.version, instance: request.instance, sky: request.sky, variant },
     () => deviceStore.revisionKey(r.room),
     () => trialRender.render(request));
@@ -67,6 +70,7 @@ export const herView = createHerView({
   provenance: (room, node) => roomHistory.provenance(room, node),
   pins: room => roomHistory.pins(room),
   render: renderHead,
+  body: room => presence.body(room),
   warnings: room => {
     const last = lastCheck.get(room);
     return last && last.document === hashObject(roomHistory.head(room).document) ? last.warnings.map(findingLine) : [];

@@ -1,0 +1,33 @@
+/** Her building tools over the app's own rooms, records and checker. */
+import { checkChange } from '../../checker/app';
+import { deviceStore } from '../../data/sqlite';
+import { ROOM_PACKAGES, ROOMS } from '../../shell/config';
+import { roomHistory, roomSource } from '../../shell/roomHistory';
+import { herView } from '../../view/app';
+import type { Tool } from '../runner/agentMind';
+import { createDeeds } from './deeds';
+import { manualTool } from './manual';
+import { presence } from './presence';
+import { recordTools } from './recordTools';
+import { roomTools } from './roomTools';
+
+const installed = Object.keys(ROOMS).filter((id) => Object.hasOwn(ROOM_PACKAGES, id));
+
+export const deeds = createDeeds(deviceStore, roomHistory);
+
+export const buildingTools: Tool[] = [
+  ...roomTools({
+    rooms: () => installed.map((id) => ({ id, hers: ROOMS[id].kind === 'her' })),
+    async open(room) {
+      await deviceStore.prepare?.();
+      if (!roomHistory.existingHead(room)) roomSource.resolve(ROOM_PACKAGES[room as keyof typeof ROOM_PACKAGES]);
+    },
+    history: roomHistory,
+    check: checkChange,
+    view: (r) => herView.view(r),
+    here: presence.here,
+    move: presence.move,
+  }),
+  ...recordTools(deviceStore),
+  manualTool,
+];

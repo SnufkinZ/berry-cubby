@@ -1,7 +1,23 @@
 import { dataLimits, type StoredCheckpoint, type StorageRoom } from '../protocol/persistence';
 import { compileQuery } from './query';
-import { DataError, fieldsFor, reject, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type Write } from './schema';
+import { checkType, DataError, fieldsFor, reject, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type Write } from './schema';
 import { grant } from './permissions';
+import { canonical } from '../protocol/canonical';
+
+export type HerWrite =
+  | { op: 'create'; type: TypeName; owner: 'user' | 'me'; fields: Fields }
+  | { op: 'update'; type: TypeName; id: string; fields: FieldPatch }
+  | { op: 'delete'; type: TypeName; id: string };
+/** Enough to take one of her writes back; `updatedAt` is the record's value right after the write. */
+export interface RecordUndo { op: HerWrite['op']; type: TypeName; id: string; updatedAt: string; before: FieldPatch }
+/** `fields`: what the write set. No `undo` when nothing changed. */
+export type ActResult =
+  | { ok: true; id: string; title: string; undo?: RecordUndo; fields: FieldPatch }
+  | { ok: false; reason: 'changed' | 'duplicate' };
+export interface StoredRecord {
+  id: string; type: TypeName; owner: string; createdAt: string; updatedAt: string; deletedAt: string | null; fields: Fields;
+}
+const ACT_KEY_DAYS = 30;
 
 type Param = string | number | null;
 export interface SqlConnection {
@@ -31,12 +47,18 @@ function transaction<T>(db: SqlConnection, action: () => T) {
   } catch (error) { db.execSync('ROLLBACK'); throw error; }
 }
 
-function applyWrite(db: SqlConnection, w: Write, now: string): FieldPatch {
+/** A record's `updatedAt` always rises when it is written (data layer §5.8). */
+function nextStamp(db: SqlConnection, id: string, now: string) {
+  const last = db.getFirstSync<{ updatedAt: string }>('SELECT updatedAt FROM records WHERE id=?', id)?.updatedAt;
+  return last !== undefined && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
+}
+
+function applyWrite(db: SqlConnection, w: Write, now: string, owner = 'user'): FieldPatch {
   if (typeof w.id !== 'string' || !w.id) reject('Expected record id');
   if (w.op === 'remove') {
     const row = db.getFirstSync('SELECT id FROM records WHERE id=? AND type=? AND deletedAt IS NULL', w.id, w.type);
     if (!row) reject('Record does not exist');
-    db.runSync('UPDATE records SET deletedAt=?,updatedAt=? WHERE id=?', now, now, w.id);
+    db.runSync('UPDATE records SET deletedAt=?,updatedAt=? WHERE id=?', now, nextStamp(db, w.id, now), w.id);
     return {};
   }
   if (w.op !== 'insert' && w.op !== 'update') reject('Unknown write operation');
@@ -44,7 +66,7 @@ function applyWrite(db: SqlConnection, w: Write, now: string): FieldPatch {
   if (typeof fields.goal === 'string' && !db.getFirstSync("SELECT id FROM records WHERE type='goal' AND id=? AND deletedAt IS NULL", fields.goal))
     reject('Referenced goal does not exist');
   if (w.op === 'insert') {
-    db.runSync("INSERT INTO records VALUES(?,?,'user',?,?,?,NULL)", w.id, w.type, now, now, JSON.stringify(fields));
+    db.runSync("INSERT INTO records VALUES(?,?,?,?,?,?,NULL)", w.id, w.type, owner, now, now, JSON.stringify(fields));
     return fields;
   }
   const prior = db.getFirstSync<{ fields: string }>('SELECT fields FROM records WHERE id=? AND type=? AND deletedAt IS NULL', w.id, w.type);
@@ -57,8 +79,22 @@ function applyWrite(db: SqlConnection, w: Write, now: string): FieldPatch {
     if (value === null) delete stored[key];
     else stored[key] = value;
   }
-  db.runSync('UPDATE records SET fields=?,updatedAt=? WHERE id=?', JSON.stringify(stored), now, w.id);
+  db.runSync('UPDATE records SET fields=?,updatedAt=? WHERE id=?', JSON.stringify(stored), nextStamp(db, w.id, now), w.id);
   return changed;
+}
+
+type LogEntry = { time: string; actor: 'user' | 'her'; room?: string; hash?: string; op: Write['op'] | 'restore'; type: TypeName; id: string; fields: FieldPatch };
+function appendLog(db: SqlConnection, e: LogEntry) {
+  const entry = JSON.stringify(e);
+  const bytes = new TextEncoder().encode(entry).length + 8;
+  db.runSync('INSERT INTO change_log(entry,bytes) VALUES(?,?)', entry, bytes);
+  return bytes;
+}
+
+function storedRecord(db: SqlConnection, id: string): StoredRecord | null {
+  const row = db.getFirstSync<Omit<StoredRecord, 'fields'> & { fields: string }>(
+    'SELECT id,type,owner,createdAt,updatedAt,deletedAt,fields FROM records WHERE id=?', id);
+  return row && { ...row, fields: JSON.parse(row.fields) };
 }
 
 function trimLog(db: SqlConnection, added: number) {
@@ -85,10 +121,10 @@ export class DataStore {
     const version = () => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
     const hasOwners = () => !!db.getFirstSync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owners'");
     const initial = version();
-    if (initial > 3) throw new Error('Unsupported database version');
-    if (initial < 3 || !hasOwners()) transaction(db, () => {
+    if (initial > 4) throw new Error('Unsupported database version');
+    if (initial < 4 || !hasOwners()) transaction(db, () => {
       const from = version();
-      if (from > 3) throw new Error('Unsupported database version');
+      if (from > 4) throw new Error('Unsupported database version');
       if (!from) db.execSync(`
       CREATE TABLE records (id TEXT PRIMARY KEY, type TEXT NOT NULL, owner TEXT NOT NULL,
         createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, fields TEXT NOT NULL, deletedAt TEXT);
@@ -115,6 +151,10 @@ export class DataStore {
       CREATE TABLE layouts(id TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, time TEXT NOT NULL, version INTEGER NOT NULL);
       CREATE INDEX room_layouts ON layouts(room,time);
       PRAGMA user_version=3;
+      `);
+      if (from < 4) db.execSync(`
+      CREATE TABLE acts(key TEXT PRIMARY KEY, time TEXT NOT NULL, write TEXT NOT NULL, result TEXT NOT NULL);
+      PRAGMA user_version=4;
       `);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
@@ -203,10 +243,7 @@ export class DataStore {
           grant(pkg.data, w.type, true);
           if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
           const changed = applyWrite(db, w, now);
-          const entry = JSON.stringify({ time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
-          const bytes = new TextEncoder().encode(entry).length + 8;
-          db.runSync('INSERT INTO change_log(entry,bytes) VALUES(?,?)', entry, bytes);
-          logBytes += bytes;
+          logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
         }
         if (logBytes) trimLog(db, logBytes);
         if (stateChanged) db.runSync('INSERT INTO room_state(room,hash,checkpoint,revision) VALUES(?,?,?,?) ON CONFLICT(room) DO UPDATE SET hash=excluded.hash, checkpoint=excluded.checkpoint, revision=excluded.revision', pkg.id, pkg.hash, encoded, revision + 1);
@@ -214,5 +251,87 @@ export class DataStore {
       });
     });
   }
-}
 
+  // ── her writes (docs/design_data_layer.md §5.8) ──────────────────────────
+
+  record(id: string): StoredRecord | null {
+    return this.read(db => storedRecord(db, id));
+  }
+  /** Every live record is readable on her behalf. */
+  records(q: Query) {
+    const types = [q.type];
+    return this.query({ id: 'her', hash: '', data: { read: types, write: [] } }, q) as { total: number; items: Row[] };
+  }
+  /** Whether a write was committed under this key. */
+  acted(key: string): boolean {
+    return this.read(db => !!db.getFirstSync('SELECT 1 FROM acts WHERE key=?', key));
+  }
+  act(r: { key: string; write: HerWrite; expect?: string }, time = new Date().toISOString()): ActResult {
+    const w = r.write;
+    const newId = w.op === 'create' ? this.idBase() + '-1' : w.id;
+    let touched = false;
+    const result = this.write((db): ActResult => {
+      checkType(w.type);
+      const written = canonical(w);
+      const prior = db.getFirstSync<{ write: string; result: string }>('SELECT write,result FROM acts WHERE key=?', r.key);
+      if (prior) return prior.write === written ? JSON.parse(prior.result) : { ok: false, reason: 'duplicate' };
+      const before = w.op === 'create' ? null : storedRecord(db, w.id);
+      if (w.op !== 'create' && (!before || before.deletedAt !== null || before.type !== w.type)) reject('Record does not exist');
+      if (before && r.expect !== undefined && before.updatedAt !== r.expect) return { ok: false, reason: 'changed' };
+      const op = w.op === 'create' ? 'insert' as const : w.op === 'delete' ? 'remove' as const : 'update' as const;
+      let changes: FieldPatch = {};
+      const unchanged = w.op === 'update' && Object.entries(fieldsFor(w.type, w.fields, false)).every(([k, v]) => (before!.fields[k] ?? null) === v);
+      if (!unchanged) {
+        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, w.op === 'create' ? w.owner : undefined);
+        trimLog(db, appendLog(db, { time, actor: 'her', op, type: w.type, id: newId, fields: changes }));
+        touched = true;
+      }
+      const after = storedRecord(db, newId)!;
+      const done: ActResult = {
+        ok: true, id: newId, title: String(after.fields.title ?? after.fields.body ?? ''), fields: changes,
+        ...(!unchanged && { undo: { op: w.op, type: w.type, id: newId, updatedAt: after.updatedAt,
+          before: Object.fromEntries(Object.keys(changes).map(k => [k, before?.fields[k] ?? null])) } }),
+      };
+      db.runSync('DELETE FROM acts WHERE time<?', new Date(Date.parse(time) - ACT_KEY_DAYS * 86_400_000).toISOString());
+      db.runSync('INSERT INTO acts VALUES(?,?,?,?)', r.key, time, written, JSON.stringify(done));
+      return done;
+    });
+    if (touched) this.changed(w.type);
+    return result;
+  }
+  /** The user takes one of her writes back, unless the record has changed since. */
+  takeBack({ key, undo: u }: { key: string; undo: RecordUndo }, time = new Date().toISOString()): { ok: true } | { ok: false; reason: 'changed' | 'refused' } {
+    let touched = false;
+    let result: { ok: true } | { ok: false; reason: 'changed' | 'refused' };
+    try {
+      result = this.write((db) => {
+        const written = canonical({ takeBack: u });
+        const prior = db.getFirstSync<{ write: string }>('SELECT write FROM acts WHERE key=?', key);
+        if (prior) return prior.write === written ? { ok: true as const } : { ok: false as const, reason: 'refused' as const };
+        const row = storedRecord(db, u.id);
+        if (!row || row.updatedAt !== u.updatedAt) return { ok: false as const, reason: 'changed' as const };
+        const entry = { time, actor: 'user' as const, type: u.type, id: u.id };
+        let bytes: number;
+        if (u.op === 'delete') {
+          db.runSync('UPDATE records SET deletedAt=NULL,updatedAt=? WHERE id=?', nextStamp(db, u.id, time), u.id);
+          bytes = appendLog(db, { ...entry, op: 'restore', fields: {} });
+        } else {
+          const w: Write = u.op === 'create' ? { op: 'remove', type: u.type, id: u.id } : { op: 'update', type: u.type, id: u.id, fields: u.before };
+          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time) });
+        }
+        trimLog(db, bytes);
+        db.runSync('INSERT INTO acts VALUES(?,?,?,?)', key, time, written, '{}');
+        touched = true;
+        return { ok: true as const };
+      });
+    } catch (e) {
+      if (e instanceof DataError && e.code === 'data_rejected') return { ok: false, reason: 'refused' };
+      throw e;
+    }
+    if (touched) this.changed(u.type);
+    return result;
+  }
+  private changed(type: TypeName) {
+    for (const listener of [...this.listeners]) listener(new Set([type]));
+  }
+}

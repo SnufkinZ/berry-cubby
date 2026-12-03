@@ -10,15 +10,15 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import type { Mind, MindEvent, MindStatus, NoticeCode, Withdrawn } from '../agent/mind';
+import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Withdrawn } from '../agent/mind';
 import { bubbleId, bubbles } from '../agent/mind';
 import type { LoggedMessage } from '../agent/log/sessionLog';
 import type { Pacing } from '../agent/prompts';
 
 export type SystemItem =
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
-  | { kind: 'consent'; request: string; question: string; state: 'open' | 'allowed' | 'declined' | 'expired' }
-  | { kind: 'undo'; notice: string; summary: string; state: 'open' | 'undone' | 'expired' }
+  | { kind: 'consent'; request: string; question: string; about: Deed; state: ItemState }
+  | { kind: 'undo'; notice: string; deed: Deed; state: ItemState; restore?: boolean }
   | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] };
 
 export type Message =
@@ -77,6 +77,8 @@ export interface MindBinding extends Mind {
   earlier?(before: string): Promise<LoggedMessage[]>;
   retry(message: string): void;
   deleteMessages(ids: string[]): Promise<void>;
+  answer?(request: string, granted: boolean): Promise<void>;
+  undo?(notice: string): Promise<void>;
 }
 
 export interface Timers {
@@ -118,7 +120,16 @@ export function createMindConversation(options: {
   let turnRunning = false;
   let deliveredInRun = false;
 
+  /** Consent and undo items come under what she says in their turn. */
+  let held: Message[] = [];
+  const release = () => {
+    const items = held;
+    held = [];
+    items.forEach((m) => store.add(m));
+  };
+
   const sync = () => {
+    if (held.length && !queue.length && !turnRunning) release();
     store.setTyping(queue.length > 0 || turnRunning);
     store.setStatus(mind.status());
   };
@@ -154,6 +165,22 @@ export function createMindConversation(options: {
         });
         schedule();
         break;
+      case 'consent-request':
+        held.push({ id: event.request, from: 'system', at: now(), item: { kind: 'consent', request: event.request, question: event.question, about: event.about, state: 'open' } });
+        break;
+      case 'undo-offer':
+        held.push({ id: event.notice, from: 'system', at: now(), item: { kind: 'undo', notice: event.notice, deed: event.deed, state: 'open' } });
+        break;
+      case 'item-state': {
+        const { id, state, restore } = event;
+        const next = (m: Message): Message =>
+          m.id !== id || m.from !== 'system' ? m
+          : m.item.kind === 'undo' ? { ...m, item: { ...m.item, state, restore } }
+          : m.item.kind === 'consent' ? { ...m, item: { ...m.item, state } } : m;
+        held = held.map(next);
+        store.update(next);
+        break;
+      }
       case 'notice':
         store.add({
           id: newId(),
@@ -212,6 +239,7 @@ export function createMindConversation(options: {
       const trimmed = text.trim();
       if (!trimmed) return;
       const withdrawn = withdraw();
+      release();
       const id = newId();
       const at = now();
       store.add({ id, from: 'user', text: trimmed, at, context });
@@ -219,9 +247,8 @@ export function createMindConversation(options: {
       sync();
       mind.perceive({ kind: 'message', id, text: trimmed, at: at.toISOString(), context, ...(withdrawn.length ? { withdrawn } : {}) });
     },
-    // Consent chips and undo notices arrive with her building tools (W6).
-    answer: () => {},
-    undo: () => {},
+    answer: (request: string, granted: boolean) => void mind.answer?.(request, granted),
+    undo: (notice: string) => void mind.undo?.(notice),
     retry(message: string) {
       store.update((m) => (m.from === 'system' && m.item.kind === 'notice' && m.item.retry === message ? { ...m, item: { ...m.item, retry: undefined } } : m));
       turnRunning = true;
@@ -243,6 +270,11 @@ function fromLog(m: LoggedMessage): Message {
   const at = new Date(m.at);
   if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context };
   if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn };
+  if ('consent' in m) {
+    const { request, question, about } = m.consent;
+    return { id: m.id, from: 'system', at, item: { kind: 'consent', request, question, about, state: m.state } };
+  }
+  if ('undo' in m) return { id: m.id, from: 'system', at, item: { kind: 'undo', notice: m.undo.notice, deed: m.undo.deed, state: m.state, restore: m.restore } };
   return {
     id: m.id,
     from: 'system',

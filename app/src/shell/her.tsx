@@ -32,7 +32,7 @@ import { BodyGestureArea } from './BodyGestureArea';
 import { HEADER_ROW, useBottomInset } from './chrome';
 import { atPointer, bodyBox, PEEK_WIDTH, stepBody, type BodyAction, type Point } from './body';
 import { ROOMS, WORLD } from './config';
-import { useMessages, useTyping, type Message } from './conversation';
+import { useMessages, useTyping, type Message, type SystemItem } from './conversation';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
 
@@ -232,6 +232,7 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
   const shell = useShell();
   const t = useT();
   const s = useTheme().semantic;
+  if (m.item.kind === 'consent' || m.item.kind === 'undo') return <DeedRow item={m.item} />;
   if (m.item.kind !== 'notice') return null;
   const { code, retry } = m.item;
   const toSettings = code === 'no-key' || code === 'bad-key';
@@ -247,6 +248,51 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
           {retry ? <Button size="small" tone="ghost" onPress={() => shell.conversation.retry(retry)}>{t('shell.notice_retry')}</Button> : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** Something she did or asks to do, worded by the system, with its buttons (navigation §4.7). */
+function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo' }> }) {
+  const shell = useShell();
+  const t = useT();
+  const s = useTheme().semantic;
+  const deed = item.kind === 'consent' ? item.about : item.deed;
+  const name = shell.herName;
+  const value = (v: unknown) =>
+    v === null || v === undefined || v === '' ? t('shell.deed_none') : v === true ? t('shell.deed_yes') : v === false ? t('shell.deed_no') : String(v);
+  const ask = item.kind === 'consent' ? '_ask' : '';
+  const title = deed.kind === 'room' ? ROOMS[deed.room]?.title : undefined;
+  const line = deed.kind === 'room'
+    ? t(`shell.deed_room${ask}`, { name, room: title ? shell.text(title) : deed.room })
+    : t(`shell.deed_${deed.op}${ask}`, { name, type: t(`shell.deed_type_${deed.type}`), title: deed.title });
+  const open = item.state === 'open';
+  return (
+    <View
+      role="status"
+      testID={`${item.kind}-item`}
+      style={{ alignSelf: 'center', maxWidth: '92%', gap: space.xs, alignItems: 'center', paddingVertical: space.s, paddingHorizontal: space.m, borderRadius: radius.m, backgroundColor: s['surface-sunken'] }}
+    >
+      <Text role="caption" align="center">{line}</Text>
+      {deed.kind === 'record' ? deed.changes.map((c) => (
+        <Text key={c.field} role="caption" color="muted" align="center">
+          {t('shell.deed_field', { field: t(`shell.deed_field_${c.field}`), from: value(c.from), to: value(c.to) })}
+        </Text>
+      )) : null}
+      {item.kind === 'consent' ? <Text role="caption" color="muted" align="center">{`${name}: ${item.question}`}</Text> : null}
+      {open && item.kind === 'undo' && item.restore ? <Text role="caption" color="muted" align="center">{t('shell.deed_restore_note')}</Text> : null}
+      {!open ? (
+        <Text role="caption" color="muted" align="center">{t(item.kind === 'consent' ? `shell.consent_${item.state}` : `shell.deed_${item.state}`)}</Text>
+      ) : item.kind === 'consent' ? (
+        <View style={{ flexDirection: 'row', gap: space.s }}>
+          <Button size="small" tone="soft" onPress={() => shell.conversation.answer(item.request, true)}>{t('shell.consent_allow')}</Button>
+          <Button size="small" tone="ghost" onPress={() => shell.conversation.answer(item.request, false)}>{t('shell.consent_decline')}</Button>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row' }}>
+          <Button size="small" tone="ghost" onPress={() => shell.conversation.undo(item.notice)}>{t(item.restore ? 'shell.deed_restore' : 'shell.deed_undo')}</Button>
+        </View>
+      )}
     </View>
   );
 }

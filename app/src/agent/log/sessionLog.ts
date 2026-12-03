@@ -6,14 +6,21 @@
  * `readMessages`, the one read filter.
  */
 import type { Clock } from '../foundation/clock';
-import { bubbleId, bubbles, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
+import { bubbleId, bubbles, type Deed, type ItemState, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
 import type { Item } from '../model/types';
+import type { ConsentTarget, UndoAction } from '../tools/deeds';
 import type { Files } from './files';
 
 export type LogLine =
   | { t: 'meta'; session: string; character: string; model: string; prompts: Record<string, string>; at: string }
-  /** A message perception, written before anything else happens (§6.9). */
-  | { t: 'perceived'; at: string; perception: Extract<Perception, { kind: 'message' }> }
+  /** A message perception, written before anything else happens (§6.9); or a consent, after its call ran (§4.6). */
+  | { t: 'perceived'; at: string; perception: TurnPerception }
+  /** A stored call that waits for the user (§4.6). */
+  | { t: 'consent'; at: string; request: string; key: string; tool: string; args: string; question: string; about: Deed; target: ConsentTarget }
+  | { t: 'consent-answer'; at: string; request: string; granted: boolean }
+  /** Something she did that the user can take back (§4.5). */
+  | { t: 'undo'; at: string; notice: string; deed: Deed; action: UndoAction }
+  | { t: 'undone'; at: string; notice: string }
   | { t: 'item'; item: Item }
   | { t: 'turn-start'; turn: string; at: string; cause: string }
   | { t: 'turn-end'; turn: string; at: string; reason: TurnEndReason }
@@ -23,6 +30,10 @@ export type LogLine =
   | { t: 'notice'; at: string; code: NoticeCode; replyTo?: string }
   /** The history from here on is `items`, then later item lines (§5.4). */
   | { t: 'compaction'; at: string; items: Item[] };
+
+export type TurnPerception = Extract<Perception, { kind: 'message' | 'consent' }>;
+export type ConsentLine = Extract<LogLine, { t: 'consent' }>;
+export type UndoLine = Extract<LogLine, { t: 'undo' }>;
 
 export interface SessionRef {
   session: string;
@@ -34,7 +45,9 @@ export interface SessionRef {
 export type LoggedMessage =
   | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string } }
   | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
-  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string };
+  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string }
+  | { id: string; from: 'system'; at: string; consent: ConsentLine; state: ItemState }
+  | { id: string; from: 'system'; at: string; undo: UndoLine; state: ItemState; restore?: boolean };
 
 /** A session ends after 3 hours idle, or at the local 04:00 day boundary (§4.7). */
 export const IDLE_MS = 3 * 60 * 60 * 1000;
@@ -108,9 +121,9 @@ export class SessionLog {
   }
 }
 
-/** The time of a line, for idle checks. A deletion is not activity in the session. */
+/** The time of a line, for idle checks. A deletion or a late answer is not activity in the session. */
 export function lineAt(line: LogLine): string | undefined {
-  if (line.t === 'deleted') return undefined;
+  if (line.t === 'deleted' || line.t === 'consent-answer' || line.t === 'undone') return undefined;
   return line.t === 'item' ? line.item.meta.at : 'at' in line ? line.at : undefined;
 }
 
@@ -127,10 +140,23 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
       for (const w of line.withdrawn) withdrawnFrom.set(w.message, Math.min(w.from, withdrawnFrom.get(w.message) ?? Infinity));
     }
   }
+  const answers = new Map(lines.flatMap((l) => (l.t === 'consent-answer' ? [[l.request, l.granted] as const] : [])));
+  const undone = new Set(lines.flatMap((l) => (l.t === 'undone' ? [l.notice] : [])));
   const out: LoggedMessage[] = [];
+  /** Items of a turn come under what she said in it. */
+  let held: LoggedMessage[] = [];
   for (const line of lines) {
-    if (line.t === 'perceived') {
+    if (line.t === 'consent') {
+      const granted = answers.get(line.request);
+      held.push({ id: line.request, from: 'system', at: line.at, consent: line, state: granted === undefined ? 'open' : granted ? 'allowed' : 'declined' });
+    } else if (line.t === 'undo') {
+      held.push({ id: line.notice, from: 'system', at: line.at, undo: line, state: undone.has(line.notice) ? 'undone' : 'open' });
+    } else if (line.t === 'turn-end') {
+      out.push(...held);
+      held = [];
+    } else if (line.t === 'perceived') {
       const p = line.perception;
+      if (p.kind !== 'message') continue;
       if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context });
     } else if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'assistant' && line.item.meta.message) {
       const { message, turn, at } = line.item.meta;
@@ -143,7 +169,7 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
       out.push({ id: `notice:${line.at}:${line.code}`, from: 'system', at: line.at, code: line.code, replyTo: line.replyTo });
     }
   }
-  return out;
+  return [...out, ...held];
 }
 
 /**
@@ -188,8 +214,21 @@ export function unfinishedTurn(lines: LogLine[]): string | null {
   return open;
 }
 
-/** Message perceptions logged but never taken into a turn (no user item carries their id). */
-export function untakenMessages(lines: LogLine[]): Extract<Perception, { kind: 'message' }>[] {
+/** Perceptions logged but never taken into a turn (no user item carries their id). */
+export function untakenMessages(lines: LogLine[]): TurnPerception[] {
   const taken = new Set(lines.flatMap((line) => (line.t === 'item' && line.item.meta.perception ? [line.item.meta.perception] : [])));
-  return lines.flatMap((line) => (line.t === 'perceived' && !taken.has(line.perception.id) ? [line.perception] : []));
+  return lines.flatMap((line) => (line.t === 'perceived' && !taken.has(perceptionId(line.perception)) ? [line.perception] : []));
+}
+
+export const perceptionId = (p: TurnPerception) => (p.kind === 'message' ? p.id : p.request);
+
+/** Granted consents whose outcome never reached her: the app closed while the call ran (§4.6). */
+export function unfinishedConsents(lines: LogLine[], perceived: ReadonlySet<string>): ConsentLine[] {
+  const granted = new Set(lines.flatMap((l) => (l.t === 'consent-answer' && l.granted ? [l.request] : [])));
+  return lines.flatMap((l) => (l.t === 'consent' && granted.has(l.request) && !perceived.has(l.request) ? [l] : []));
+}
+
+/** Whether the turn has taken a message of the user's (§4.5). */
+export function messageTurn(lines: LogLine[], turn: string | null): boolean {
+  return lines.some((l) => l.t === 'item' && l.item.type === 'message' && l.item.meta.turn === turn && l.item.meta.source === 'user');
 }

@@ -7,20 +7,46 @@
  */
 import { isAbortError, type Clock } from '../foundation/clock';
 import type { Random } from '../foundation/random';
-import { hasCompaction, lineAt, readHistory, readMessages, sessionEnded, unfinishedTurn, untakenMessages, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
+import {
+  hasCompaction, lineAt, messageTurn, perceptionId, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages,
+  type ConsentLine, type LoggedMessage, type LogLine, type SessionLog, type SessionRef, type TurnPerception, type UndoLine,
+} from '../log/sessionLog';
+import { hashObject } from '../../history/objects';
 import { capabilityFor } from '../model/capabilities';
 import { compact, compactionThreshold, dropOldestTurns, requestTokens } from './compaction';
-import type { Mind, MindEvent, MindStatus, NoticeCode, Perception, TurnEndReason, Withdrawn } from '../mind';
+import type { ConsentTarget, Deeds, UndoAction } from '../tools/deeds';
+import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Perception, TurnEndReason, Withdrawn } from '../mind';
 import type { ModelProfile } from '../model/client';
 import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
-import type { Item, Meta, ModelAdapter, ModelRequest, ToolSpec } from '../model/types';
+import type { Effort, Item, Meta, ModelAdapter, ModelRequest, ToolSpec } from '../model/types';
 import { CONSTITUTION, MANUAL_INDEX, personaLayer, promptVersions, type Character } from '../prompts';
 import { momentBlock, userItemText } from './moment';
 
+export interface ToolContext {
+  turn: string;
+  /** Stable for this call, across a re-run after a resume (§5.3). */
+  key: string;
+  /** The user wrote to her in this turn (§4.5). */
+  byMessage: boolean;
+  /** The user allowed this stored call (§4.6). */
+  consented?: ConsentTarget;
+}
+
+export interface ToolResult {
+  ok: boolean;
+  output: string;
+  /** Something the user can take back. */
+  undo?: { deed: Deed; action: UndoAction };
+  /** The call must wait for the user; `output` is replaced. */
+  consent?: { question: string; about: Deed; target: ConsentTarget };
+  /** The work level the rest of the turn needs (§4.12). */
+  effort?: Effort;
+}
+
 export interface Tool {
   spec: ToolSpec;
-  run(args: unknown, signal: AbortSignal): Promise<{ ok: boolean; output: string }>;
+  run(args: unknown, signal: AbortSignal, ctx: ToolContext): Promise<ToolResult>;
 }
 
 export interface AgentMindOptions {
@@ -33,6 +59,10 @@ export interface AgentMindOptions {
   random: Random;
   hasKey: () => Promise<boolean>;
   tools?: Tool[];
+  /** What became of her deeds, and how they are taken back. */
+  deeds?: Deeds;
+  /** Where her body is, in words, for the moment block. */
+  body?: (room?: string) => string | undefined;
   locale?: () => string;
   timeZone?: string;
   /** Layer 4, `summary.md` (§4.8). */
@@ -48,13 +78,18 @@ export interface AgentMindOptions {
   onAppOpened?: () => void;
 }
 
-type MessagePerception = Extract<Perception, { kind: 'message' }>;
+/** A consent or undo item the conversation may act on. */
+type LiveItem = { ref: SessionRef; line: ConsentLine | UndoLine; settled?: ItemState; shown?: string };
 
 /** Caps (§5.2). */
 export const MAX_SAMPLES = 12;
 export const MAX_TOOL_CALLS = 24;
 const CARRY_OVER = 6;
+/** Room work writes art and thinks longer; both count as output. */
+const BUILD_OUTPUT_TOKENS = 16_000;
 const OUTPUT_LIMIT = 4096;
+const CONSENT_MS = 24 * 60 * 60 * 1000;
+const EFFORTS: Effort[] = ['low', 'medium', 'high'];
 
 export class AgentMind implements Mind {
   private readonly listeners = new Set<(e: MindEvent) => void>();
@@ -62,10 +97,15 @@ export class AgentMind implements Mind {
   private history: Item[] = [];
   private lastActivity = 0;
   private lastHerAt: number | undefined;
-  private queue: MessagePerception[] = [];
+  private queue: TurnPerception[] = [];
+  private consents: LiveItem[] = [];
+  private readonly items = new Map<string, LiveItem>();
+  private byMessage = false;
+  private effort: Effort = 'low';
   private passive: string[] = [];
   private running = false;
   private resumeTurn = false;
+  private resumeByMessage = false;
   private retryFor: string | null = null;
   private request: AbortController | null = null;
   private cancelledForMessage = false;
@@ -79,7 +119,9 @@ export class AgentMind implements Mind {
   /** Serializes log writes made outside the turn loop. */
   private writes: Promise<void> = Promise.resolve();
 
-  constructor(private readonly o: AgentMindOptions) {}
+  constructor(private readonly o: AgentMindOptions) {
+    o.deeds?.onChange(() => this.refreshItems());
+  }
 
   // ─── Mind ──────────────────────────────────────────────────────────────
 
@@ -113,7 +155,7 @@ export class AgentMind implements Mind {
   /** The current session's messages through the read filter, for the conversation after a restart. */
   async messages() {
     await this.start();
-    return this.ref ? readMessages(await this.o.log.read(this.ref)) : [];
+    return this.ref ? this.withItems(readMessages(await this.o.log.read(this.ref)), this.ref) : [];
   }
 
   /** The messages of the session before the earliest one returned so far (`Conversation.loadEarlier`). */
@@ -124,7 +166,8 @@ export class AgentMind implements Mind {
     this.earlierCursor ??= current < 0 ? sessions.length : current;
     while (this.earlierCursor > 0) {
       this.earlierCursor--;
-      const shown = readMessages(await this.o.log.read(sessions[this.earlierCursor]));
+      const ref = sessions[this.earlierCursor];
+      const shown = this.withItems(readMessages(await this.o.log.read(ref)), ref);
       if (shown.length) return shown;
     }
     return [];
@@ -175,23 +218,135 @@ export class AgentMind implements Mind {
     }
   }
 
+  // ─── consent and undo (§4.5, §4.6) ─────────────────────────────────────
+
+  /** A consent chip was tapped. The stored call runs before her next turn. */
+  async answer(request: string, granted: boolean): Promise<void> {
+    await this.start();
+    const item = this.items.get(request);
+    if (item?.line.t !== 'consent') return;
+    const open = this.stateOf(item).state === 'open';
+    if (!open) return this.refreshItems();
+    item.settled = granted ? 'allowed' : 'declined';
+    await this.o.log.append(item.ref, { t: 'consent-answer', at: this.nowIso(), request, granted });
+    this.refreshItems();
+    this.consents.push(item);
+    void this.pump();
+  }
+
+  /** The user takes one of her deeds back. */
+  async undo(notice: string): Promise<void> {
+    await this.start();
+    const item = this.items.get(notice);
+    if (item?.line.t !== 'undo' || !this.o.deeds) return;
+    const now = this.stateOf(item);
+    if (now.state !== 'open') return this.refreshItems();
+    if (this.o.deeds.undo(notice, item.line.action, !!now.restore)) {
+      item.settled = 'undone';
+      await this.o.log.append(item.ref, { t: 'undone', at: this.nowIso(), notice });
+      const { deed } = item.line;
+      // A room change reaches her as `room-changed`.
+      if (deed.kind === 'record') this.passive.push(`They undid your ${deed.op} of the ${deed.type} "${deed.title}" (${clockTime(this.nowIso())}).`);
+    }
+    this.refreshItems();
+  }
+
+  private stateOf({ line, settled }: LiveItem): { state: ItemState; restore?: boolean } {
+    if (settled) return { state: settled };
+    if (line.t === 'undo') return this.o.deeds?.undoState(line.action) ?? { state: 'expired' };
+    const late = this.o.clock.now() - Date.parse(line.at) >= CONSENT_MS;
+    return { state: !late && this.o.deeds?.valid(line.target) ? 'open' : 'expired' };
+  }
+
+  private register(line: ConsentLine | UndoLine, ref: SessionRef, settled?: ItemState) {
+    const id = line.t === 'consent' ? line.request : line.notice;
+    const item = this.items.get(id) ?? { ref, line, ...(settled && { settled }) };
+    this.items.set(id, item);
+    return item;
+  }
+
+  private withItems(messages: LoggedMessage[], ref: SessionRef): LoggedMessage[] {
+    return messages.map((m) => {
+      if (m.from !== 'system' || 'code' in m) return m;
+      const item = this.register('consent' in m ? m.consent : m.undo, ref, m.state === 'open' ? undefined : m.state);
+      const state = this.stateOf(item);
+      item.shown = JSON.stringify(state);
+      return { ...m, ...state };
+    });
+  }
+
+  /** Tells the conversation about items whose state changed. */
+  private refreshItems() {
+    for (const [id, item] of this.items) {
+      const state = this.stateOf(item);
+      const key = JSON.stringify(state);
+      if (key === item.shown) continue;
+      item.shown = key;
+      this.emit({ kind: 'item-state', id, ...state });
+    }
+  }
+
+  /** Runs an allowed call exactly as stored, then lets her know. Its key makes a second run harmless. */
+  private async settleConsent(item: LiveItem) {
+    const line = item.line as ConsentLine;
+    const granted = item.settled === 'allowed';
+    await this.ensureSession();
+    let outcome: string | undefined;
+    if (granted) {
+      const result = await this.execute(line.tool, line.args, { turn: line.request, key: line.key, byMessage: false, consented: line.target });
+      outcome = result.output;
+      if (result.undo) await this.offerUndo(line.key, result.undo);
+    }
+    const perception: TurnPerception = { kind: 'consent', request: line.request, granted, at: this.nowIso(), ...(outcome !== undefined && { outcome }) };
+    await this.write({ t: 'perceived', at: perception.at, perception });
+    this.lastActivity = this.o.clock.now();
+    this.queue.push(perception);
+  }
+
+  private async offerUndo(key: string, { deed, action }: NonNullable<ToolResult['undo']>) {
+    const notice = `undo_${key}`;
+    if (!this.ref || this.items.has(notice)) return;
+    const line: UndoLine = { t: 'undo', at: this.nowIso(), notice, deed, action };
+    await this.write(line);
+    this.register(line, this.ref).shown = JSON.stringify({ state: 'open' });
+    this.emit({ kind: 'undo-offer', notice, deed });
+    this.refreshItems();
+  }
+
   // ─── startup ───────────────────────────────────────────────────────────
 
   private async load() {
     if (!(await this.o.hasKey())) this.currentStatus = 'needs-key';
+    await this.o.deeds?.ready().catch((error) => console.warn('[agent] records are not readable', error));
     const sessions = await this.o.log.sessions();
     const last = sessions.at(-1);
     if (!last) return;
     const lines = await this.o.log.read(last);
     const lastAt = lines.map(lineAt).filter(Boolean).at(-1);
     this.lastHerAt = lastHerTime(lines);
+    await this.loadItems(sessions);
+    if (this.consents.length) queueMicrotask(() => void this.pump());
     if (!lastAt || sessionEnded(Date.parse(lastAt), this.o.clock.now())) return;
     this.ref = last;
     this.history = readHistory(lines);
     this.lastActivity = Date.parse(lastAt);
     this.queue = untakenMessages(lines);
-    this.resumeTurn = unfinishedTurn(lines) !== null && this.queue.length === 0;
+    const unfinished = unfinishedTurn(lines);
+    this.resumeTurn = unfinished !== null && this.queue.length === 0;
+    this.resumeByMessage = messageTurn(lines, unfinished);
     if (this.resumeTurn || this.queue.length) queueMicrotask(() => void this.pump());
+  }
+
+  /** Consents of the last day may still be answered or unfinished; undo items of this session are found again. */
+  private async loadItems(sessions: SessionRef[]) {
+    const since = this.o.clock.now() - 2 * CONSENT_MS;
+    const recent = await Promise.all(sessions.filter((s, i) => i === sessions.length - 1 || Date.parse(s.startedAt) >= since)
+      .map(async (ref) => ({ ref, lines: await this.o.log.read(ref) })));
+    const perceived = new Set(recent.flatMap(({ lines }) => lines.flatMap((l) => (l.t === 'perceived' ? [perceptionId(l.perception)] : []))));
+    for (const { ref, lines } of recent) {
+      this.withItems(readMessages(lines), ref);
+      for (const line of unfinishedConsents(lines, perceived)) this.consents.push(this.items.get(line.request)!);
+    }
   }
 
   private async ensureSession() {
@@ -250,7 +405,15 @@ export class AgentMind implements Mind {
       void this.pump();
     } else if (p.kind === 'app-opened') {
       this.o.onAppOpened?.();
+      this.refreshItems();
       this.passive.push(`They opened the app (${clockTime(p.at)}).`);
+    } else if (p.kind === 'body') {
+      const e = p.event;
+      this.passive.push(e.kind === 'dragged' ? `They moved you in room "${e.room}" (${clockTime(p.at)}).` : `They ${e.kind} you in room "${e.room}" (${clockTime(p.at)}).`);
+    } else if (p.kind === 'room-changed') {
+      const { changes, kind } = p.entry;
+      const ids = [...changes.added.map((i) => '+' + i), ...changes.removed.map((i) => '-' + i), ...changes.changed.map((i) => '~' + i)];
+      this.passive.push(`They changed something of yours in room "${p.room}" (${kind}: ${ids.slice(0, 8).join(' ')}) (${clockTime(p.at)}).`);
     } else if (p.kind === 'room-opened') {
       this.passive.push(`They opened room "${p.room}" (${clockTime(p.at)}).`);
     }
@@ -260,16 +423,24 @@ export class AgentMind implements Mind {
 
   private async pump() {
     if (this.running) return;
-    while (this.queue.length || this.resumeTurn || this.retryFor) {
-      const cause = this.queue.length ? 'message' : this.resumeTurn ? 'resume' : 'retry';
+    while (this.queue.length || this.resumeTurn || this.retryFor || this.consents.length) {
+      this.running = true;
+      // A stored call runs between turns, so it never races a tool (§6.1).
+      const consent = this.resumeTurn ? undefined : this.consents.shift();
+      if (consent) await this.settleConsent(consent).catch((error) => console.warn('[agent] consent failed', error));
+      const cause = this.queue.length ? (this.queue.some((p) => p.kind === 'message') ? 'message' : 'consent') : this.resumeTurn ? 'resume' : 'retry';
+      if (!this.queue.length && !this.resumeTurn && !this.retryFor) continue;
+      this.byMessage = this.resumeTurn ? this.resumeByMessage : cause === 'retry' && this.lastUserSource() === 'user';
       this.resumeTurn = false;
       this.retryFor = null;
       await this.runTurn(cause);
     }
+    this.running = false;
   }
 
   private async runTurn(cause: string) {
     this.running = true;
+    this.effort = 'low';
     this.interrupted = false;
     const turn = this.o.random.id('turn');
     await this.ensureSession();
@@ -282,7 +453,6 @@ export class AgentMind implements Mind {
     });
     if (reason === 'done') await this.maybeCompact(turn).catch((error) => console.warn('[agent] compaction failed', error));
     await this.write({ t: 'turn-end', turn, at: this.nowIso(), reason });
-    this.running = false;
     this.request = null;
     if (this.currentStatus === 'thinking') this.setStatus('ready');
     this.emit({ kind: 'turn-end', turn, reason });
@@ -423,9 +593,9 @@ export class AgentMind implements Mind {
       history: this.history,
       tools: (this.o.tools ?? []).map((tool) => tool.spec),
       toolChoice,
-      effort: 'low',
+      effort: this.effort,
       cacheKey: `berrycubby:${this.profile().id}:${this.o.character.id}`,
-      maxOutputTokens: this.o.maxOutputTokens ?? 4096,
+      maxOutputTokens: this.o.maxOutputTokens ?? (this.effort === 'low' ? 4096 : BUILD_OUTPUT_TOKENS),
     };
   }
 
@@ -434,20 +604,32 @@ export class AgentMind implements Mind {
     const taken = this.queue.splice(0);
     for (const [i, p] of taken.entries()) {
       const last = i === taken.length - 1;
-      const withdrawn: Withdrawn[] = taken.flatMap((q) => q.withdrawn ?? []);
+      const withdrawn: Withdrawn[] = taken.flatMap((q) => (q.kind === 'message' ? q.withdrawn ?? [] : []));
+      const said = p.kind === 'message' ? p.text : this.consentText(p);
       const text = last
-        ? userItemText(p.text, momentBlock({
+        ? userItemText(said, momentBlock({
             now: this.o.clock.now(),
             timeZone: this.o.timeZone,
             locale: this.o.locale?.(),
             lastHerAt: this.lastHerAt,
-            context: p.context,
+            ...(p.kind === 'message' && { context: p.context, body: this.o.body?.(p.context.room) }),
             since: this.passive.splice(0),
             withdrawn,
           }))
-        : p.text;
-      await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
+        : said;
+      if (p.kind === 'message') {
+        this.byMessage = true;
+        await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
+      } else {
+        await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'system'), at: p.at, perception: p.request } });
+      }
     }
+  }
+
+  private consentText(p: Extract<TurnPerception, { kind: 'consent' }>): string {
+    const line = this.items.get(p.request)?.line;
+    const asked = line?.t === 'consent' ? `"${line.question}" (${line.tool})` : p.request;
+    return p.granted ? `[They allowed what you asked: ${asked}. It ran, and the result is: ${p.outcome ?? 'done'}]` : `[They declined what you asked: ${asked}. Nothing was changed.]`;
   }
 
   /** After a resume, calls with no output are run again (§5.3). */
@@ -459,24 +641,36 @@ export class AgentMind implements Mind {
   }
 
   private async runCall(turn: string, call: Extract<Item, { type: 'tool-call' }>) {
-    const tool = (this.o.tools ?? []).find((t) => t.spec.name === call.name);
-    let result: { ok: boolean; output: string };
-    if (!tool) {
-      result = { ok: false, output: `Unknown tool ${call.name}` };
-    } else {
-      const args = parseArgs(call.args, tool.spec.parameters);
-      if (!args.ok) result = { ok: false, output: args.error };
-      else {
-        try {
-          result = await tool.run(args.value, new AbortController().signal);
-        } catch (error) {
-          result = { ok: false, output: error instanceof Error ? error.message : 'Tool failed' };
-        }
+    const key = hashObject([this.ref?.session, call.call]).slice(0, 28);
+    const result = await this.execute(call.name, call.args, { turn, key, byMessage: this.byMessage });
+    if (result.effort && EFFORTS.indexOf(result.effort) > EFFORTS.indexOf(this.effort)) this.effort = result.effort;
+    if (result.consent && this.ref) {
+      const request = `consent_${key}`;
+      result.ok = false;
+      result.output = `waiting for consent: ${request}`;
+      if (!this.items.has(request)) {
+        const line: ConsentLine = { t: 'consent', at: this.nowIso(), request, key, tool: call.name, args: call.args, ...result.consent };
+        await this.write(line);
+        this.register(line, this.ref).shown = JSON.stringify({ state: 'open' });
+        this.emit({ kind: 'consent-request', request, question: line.question, tool: line.tool, about: line.about });
       }
     }
+    if (result.undo) await this.offerUndo(key, result.undo);
     const output = result.output.length > OUTPUT_LIMIT ? `${result.output.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]` : result.output;
     await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, meta: this.meta(turn, 'tool') });
     this.emit({ kind: 'act', call: call.call, tool: call.name, summary: call.name, ok: result.ok });
+  }
+
+  private async execute(name: string, rawArgs: string, ctx: ToolContext): Promise<ToolResult> {
+    const tool = (this.o.tools ?? []).find((t) => t.spec.name === name);
+    if (!tool) return { ok: false, output: `Unknown tool ${name}` };
+    const args = parseArgs(rawArgs, tool.spec.parameters);
+    if (!args.ok) return { ok: false, output: args.error };
+    try {
+      return await tool.run(args.value, new AbortController().signal, ctx);
+    } catch (error) {
+      return { ok: false, output: error instanceof Error ? error.message : 'Tool failed' };
+    }
   }
 
   private async failed(error: unknown) {
@@ -544,6 +738,10 @@ export class AgentMind implements Mind {
       if (item.type === 'message' && item.role === 'user') return item.meta.perception;
     }
     return undefined;
+  }
+
+  private lastUserSource(): Meta['source'] | undefined {
+    return this.history.findLast((item) => item.type === 'message' && item.role === 'user')?.meta.source;
   }
 
   private async appendItem(item: Item) {

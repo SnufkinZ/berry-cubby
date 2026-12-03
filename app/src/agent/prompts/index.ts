@@ -21,8 +21,8 @@ export function personaLayer(character: Character): string {
   return `${SHARED_RULES}\n${character.card}`;
 }
 
-/** Layer 3. The manual arrives with her building tools (W6); until then it is empty. */
-export const MANUAL_INDEX = '';
+/** Layer 3. */
+export { MANUAL_INDEX } from '../tools/manual';
 
 /** Version ids for the session log's meta line. */
 export function promptVersions(character: Character) {

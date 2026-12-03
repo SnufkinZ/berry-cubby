@@ -17,7 +17,9 @@ import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
 import { MemoryPipeline } from './memory/pipeline';
 import { MemoryStore } from './memory/store';
+import { buildingTools, deeds } from './tools/app';
 import { memoryTools } from './tools/memoryTools';
+import { presence } from './tools/presence';
 
 const files = serialized(appFiles());
 const ids = seededRandom(freshSeed());
@@ -54,7 +56,10 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     clock: systemClock,
     random: seededRandom(freshSeed()),
     hasKey: async () => !!(await keyStore.get(currentProfile().id)),
-    tools: memoryTools(store, chat),
+    tools: [...memoryTools(store, chat), ...buildingTools],
+    deeds,
+    // On a screen that is not a room (Chat, Settings) she stands nowhere.
+    body: (room) => (presence.here()?.room === room ? presence.body(room) : undefined),
     known: () => summary,
     locale,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

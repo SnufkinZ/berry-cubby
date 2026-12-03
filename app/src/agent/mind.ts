@@ -2,6 +2,11 @@
  * The `Mind` interface the app talks to (design_agent §4.1). This agent is
  * one implementation; the closed mind will be another.
  */
+import type { Json } from '../protocol';
+import type { TypeName } from '../protocol/persistence';
+import type { HistoryEntry } from '../history/types';
+import type { BodyEvent } from '../shell/body';
+
 export type Perception =
   // these start a turn (§5.2)
   | {
@@ -17,7 +22,16 @@ export type Perception =
   | { kind: 'wake'; wake: string; at: string }
   // these never start a turn; they wait for the next one
   | { kind: 'app-opened'; at: string }
+  | { kind: 'body'; event: BodyEvent; at: string }
+  | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
   | { kind: 'room-opened'; room: string; at: string };
+
+/** One thing she did or asks to do, as data; the shell words it in the UI language. */
+export type Deed =
+  | { kind: 'room'; room: string; version?: number }
+  | { kind: 'record'; op: 'create' | 'update' | 'delete'; type: TypeName; id: string; title: string; changes: { field: string; from?: Json; to?: Json }[] };
+
+export type ItemState = 'open' | 'allowed' | 'declined' | 'undone' | 'expired';
 
 /** Bubbles of one `say`, from index `from` on, that were never shown. */
 export interface Withdrawn {
@@ -35,7 +49,10 @@ export type MindEvent =
   | { kind: 'say-delta'; message: string; text: string }
   | { kind: 'say'; message: string; text: string; turn: string }
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
-  | { kind: 'consent-request'; request: string; question: string; tool: string }
+  | { kind: 'consent-request'; request: string; question: string; tool: string; about: Deed }
+  | { kind: 'undo-offer'; notice: string; deed: Deed }
+  /** An open consent or undo item changed. */
+  | { kind: 'item-state'; id: string; state: ItemState; restore?: boolean }
   | { kind: 'model-reasoning'; text: string }
   /** `replyTo`: the user message a failure is about; `retry` is offered for it. */
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; replyTo?: string }
