@@ -18,9 +18,16 @@ import { RoomSession } from '../../render/session';
 // Exercise the same SQL and migrations as the installed app, with an isolated database.
 let mockDb: SqlConnection;
 jest.mock('expo-sqlite', () => ({
-  openDatabaseSync: () => {
-    mockDb = jest.requireActual('../../data/__tests__/nodeSqlite').testDatabase().connection;
-    return mockDb;
+  openDatabaseAsync: async (name: string) => {
+    const db = jest.requireActual('../../data/__tests__/nodeSqlite').testDatabase().connection;
+    if (name === 'rooms.db') mockDb = db;
+    return {
+      ...db,
+      execAsync: async (sql: string) => db.execSync(sql),
+      runAsync: async (sql: string, ...p: never[]) => db.runSync(sql, ...p),
+      getFirstAsync: async (sql: string, ...p: never[]) => db.getFirstSync(sql, ...p),
+      getAllAsync: async (sql: string, ...p: never[]) => db.getAllSync(sql, ...p),
+    };
   },
 }));
 
@@ -96,6 +103,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   await i18n.initI18n();
   const { deviceStore } = jest.requireActual('../../data/sqlite');
+  await deviceStore.prepare();
   deviceStore.load('today');
   mockDb.execSync("DELETE FROM room_state; DELETE FROM records; INSERT INTO records VALUES('2','task','user','2026-01-01','2026-01-01','{\"title\":\"Morning walk\",\"done\":false,\"important\":false}',NULL)");
 });

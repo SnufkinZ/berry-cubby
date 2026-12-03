@@ -524,7 +524,7 @@ it('migrates a version 2 store with records and an existing checkpoint atomicall
     checkpoint: { state: { draft: 'text' } },
   });
   expect(f.connection.getFirstSync('SELECT fields FROM records')).toEqual({ fields: 'original' });
-  expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 4 });
+  expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 5 });
   expect(hashObject({ b: 1, a: 2 })).toBe(hashObject({ a: 2, b: 1 }));
   f.close();
 });

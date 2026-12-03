@@ -15,6 +15,7 @@ import '../view/app';
 import { Dock } from '../shell/chrome';
 import { CompanionBody, FloatingDialog } from '../shell/her';
 import { ROUTE } from '../shell/routes';
+import { RecoveryNotice } from '../shell/dataSettings';
 import { ShellProvider } from '../shell/ShellProvider';
 
 /** Everything in the shell follows the reading direction (§5.9). */
@@ -51,6 +52,7 @@ export default function RootLayout() {
               <Dock />
               <FloatingDialog />
               <MeasureHost />
+              <RecoveryNotice />
             </ShellRoot>
           </ShellProvider>
         </DesignProvider>

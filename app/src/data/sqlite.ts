@@ -1,5 +1,7 @@
-import { openDatabaseSync } from 'expo-sqlite';
-import { DataStore } from './store';
+import { createDevice } from './deviceDatabase';
 
-export const deviceStore = new DataStore(() => openDatabaseSync('rooms.db'));
-
+export const { store: deviceStore, backups, recovery } = createDevice(
+  (db) => db,
+  // Synchronous, so that it never falls inside one of the store's transactions.
+  (db) => db.serializeSync(),
+);

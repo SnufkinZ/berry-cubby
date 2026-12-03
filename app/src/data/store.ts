@@ -18,6 +18,17 @@ export interface StoredRecord {
   id: string; type: TypeName; owner: string; createdAt: string; updatedAt: string; deletedAt: string | null; fields: Fields;
 }
 const ACT_KEY_DAYS = 30;
+/** How long a value that was written over can be put back from the store itself. */
+const KEPT_DAYS = 90;
+export const DATABASE_VERSION = 5;
+export const RECORD_COLUMNS = 'id,type,owner,createdAt,updatedAt,deletedAt,fields';
+/** Who wrote: the user through a room, or her. */
+interface Writer { actor: 'user' | 'her'; room?: string; hash?: string }
+/** One write that can be taken back: the record before it, or null when the write made it. */
+export interface KeptWrite {
+  seq: number; time: string; actor: string; room: string | null; hash: string | null; op: string;
+  type: TypeName; id: string; before: StoredRecord | null; after: string;
+}
 
 type Param = string | number | null;
 export interface SqlConnection {
@@ -53,7 +64,27 @@ function nextStamp(db: SqlConnection, id: string, now: string) {
   return last !== undefined && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
 }
 
-function applyWrite(db: SqlConnection, w: Write, now: string, owner = 'user'): FieldPatch {
+export function decodeRecord(row: Omit<StoredRecord, 'fields'> & { fields: string }): StoredRecord {
+  return { ...row, fields: JSON.parse(row.fields) };
+}
+
+/** Keeps what a write replaced (data layer §5.11). `before` is read before the write, and this runs after it. */
+function keep(db: SqlConnection, by: Writer, op: string, before: StoredRecord | null, id: string, now: string) {
+  const after = storedRecord(db, id)!;
+  db.runSync('INSERT INTO kept(time,actor,room,hash,op,type,id,before,after) VALUES(?,?,?,?,?,?,?,?,?)',
+    now, by.actor, by.room ?? null, by.hash ?? null, op, after.type, id, before && JSON.stringify(before), after.updatedAt);
+  db.runSync('DELETE FROM kept WHERE time<?', new Date(Date.parse(now) - KEPT_DAYS * 86_400_000).toISOString());
+}
+
+/** The write itself, with what it replaced kept in the same transaction. */
+function applyWrite(db: SqlConnection, w: Write, now: string, by: Writer, owner = 'user'): FieldPatch {
+  const before = typeof w.id === 'string' ? storedRecord(db, w.id) : null;
+  const changed = writeRecord(db, w, now, owner);
+  if (w.op !== 'update' || Object.keys(changed).length) keep(db, by, w.op, before, w.id, now);
+  return changed;
+}
+
+function writeRecord(db: SqlConnection, w: Write, now: string, owner: string): FieldPatch {
   if (typeof w.id !== 'string' || !w.id) reject('Expected record id');
   if (w.op === 'remove') {
     const row = db.getFirstSync('SELECT id FROM records WHERE id=? AND type=? AND deletedAt IS NULL', w.id, w.type);
@@ -93,8 +124,8 @@ function appendLog(db: SqlConnection, e: LogEntry) {
 
 function storedRecord(db: SqlConnection, id: string): StoredRecord | null {
   const row = db.getFirstSync<Omit<StoredRecord, 'fields'> & { fields: string }>(
-    'SELECT id,type,owner,createdAt,updatedAt,deletedAt,fields FROM records WHERE id=?', id);
-  return row && { ...row, fields: JSON.parse(row.fields) };
+    `SELECT ${RECORD_COLUMNS} FROM records WHERE id=?`, id);
+  return row && decodeRecord(row);
 }
 
 function trimLog(db: SqlConnection, added: number) {
@@ -107,6 +138,23 @@ function trimLog(db: SqlConnection, added: number) {
     size -= cutoff.removed;
   }
   db.runSync('UPDATE log_usage SET bytes=?', size);
+}
+
+/** Makes a record what it was, as a new recorded change; null means it did not exist yet. Returns its type if anything changed. */
+function setRecord(db: SqlConnection, id: string, to: StoredRecord | null, actor: 'user' | 'her', time: string): TypeName | undefined {
+  const now = storedRecord(db, id);
+  if (to) checkType(to.type);
+  if (!to && (!now || now.deletedAt !== null)) return undefined;
+  if (to && now && now.type === to.type && now.deletedAt === to.deletedAt && now.owner === to.owner && canonical(now.fields) === canonical(to.fields)) return undefined;
+  const stamp = nextStamp(db, id, time);
+  if (!to) db.runSync('UPDATE records SET deletedAt=?,updatedAt=? WHERE id=?', time, stamp, id);
+  else db.runSync(`INSERT INTO records(${RECORD_COLUMNS}) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+    type=excluded.type,owner=excluded.owner,updatedAt=excluded.updatedAt,deletedAt=excluded.deletedAt,fields=excluded.fields`,
+    id, to.type, to.owner, to.createdAt, stamp, to.deletedAt, JSON.stringify(to.fields));
+  const type = (to ?? now!).type;
+  keep(db, { actor }, 'restore', now, id, time);
+  trimLog(db, appendLog(db, { time, actor, op: 'restore', type, id, fields: to?.fields ?? {} }));
+  return type;
 }
 
 export class DataStore {
@@ -123,10 +171,10 @@ export class DataStore {
     const version = () => db.getFirstSync<{ user_version: number }>('PRAGMA user_version')!.user_version;
     const hasOwners = () => !!db.getFirstSync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owners'");
     const initial = version();
-    if (initial > 4) throw new Error('Unsupported database version');
-    if (initial < 4 || !hasOwners()) transaction(db, () => {
+    if (initial > DATABASE_VERSION) throw new Error('Unsupported database version');
+    if (initial < DATABASE_VERSION || !hasOwners()) transaction(db, () => {
       const from = version();
-      if (from > 4) throw new Error('Unsupported database version');
+      if (from > DATABASE_VERSION) throw new Error('Unsupported database version');
       if (!from) db.execSync(`
       CREATE TABLE records (id TEXT PRIMARY KEY, type TEXT NOT NULL, owner TEXT NOT NULL,
         createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, fields TEXT NOT NULL, deletedAt TEXT);
@@ -157,6 +205,14 @@ export class DataStore {
       if (from < 4) db.execSync(`
       CREATE TABLE acts(key TEXT PRIMARY KEY, time TEXT NOT NULL, write TEXT NOT NULL, result TEXT NOT NULL);
       PRAGMA user_version=4;
+      `);
+      if (from < 5) db.execSync(`
+      CREATE TABLE kept(seq INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, actor TEXT NOT NULL, room TEXT, hash TEXT,
+        op TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, before TEXT, after TEXT NOT NULL);
+      CREATE INDEX kept_record ON kept(id,seq);
+      CREATE INDEX kept_room ON kept(room,time);
+      CREATE INDEX kept_time ON kept(time);
+      PRAGMA user_version=5;
       `);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
@@ -244,7 +300,7 @@ export class DataStore {
         for (const w of writes) {
           grant(pkg.data, w.type, true);
           if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-          const changed = applyWrite(db, w, now);
+          const changed = applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash });
           logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
         }
         if (logBytes) trimLog(db, logBytes);
@@ -292,7 +348,7 @@ export class DataStore {
       let changes: FieldPatch = {};
       const unchanged = w.op === 'update' && Object.entries(fieldsFor(w.type, w.fields, false)).every(([k, v]) => (before!.fields[k] ?? null) === v);
       if (!unchanged) {
-        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, w.op === 'create' ? w.owner : undefined);
+        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, { actor: 'her' }, w.op === 'create' ? w.owner : undefined);
         trimLog(db, appendLog(db, { time, actor: 'her', op, type: w.type, id: newId, fields: changes }));
         touched = true;
       }
@@ -324,10 +380,11 @@ export class DataStore {
         let bytes: number;
         if (u.op === 'delete') {
           db.runSync('UPDATE records SET deletedAt=NULL,updatedAt=? WHERE id=?', nextStamp(db, u.id, time), u.id);
+          keep(db, { actor: 'user' }, 'restore', row, u.id, time);
           bytes = appendLog(db, { ...entry, op: 'restore', fields: {} });
         } else {
           const w: Write = u.op === 'create' ? { op: 'remove', type: u.type, id: u.id } : { op: 'update', type: u.type, id: u.id, fields: u.before };
-          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time) });
+          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time, { actor: 'user' }) });
         }
         trimLog(db, bytes);
         db.runSync('INSERT INTO acts VALUES(?,?,?,?)', key, time, written, '{}');
@@ -341,7 +398,95 @@ export class DataStore {
     if (touched) this.changed(u.type);
     return result;
   }
+
+  // ── getting things back (docs/design_data_layer.md §5.11) ────────────────
+
+  /** Equal keys mean equal stored data. */
+  stateKey(): string {
+    return this.read(db => JSON.stringify([
+      db.getFirstSync("SELECT (SELECT seq FROM sqlite_sequence WHERE name='change_log') AS a, (SELECT seq FROM sqlite_sequence WHERE name='kept') AS b, (SELECT count(*) FROM records) AS c"),
+      db.getFirstSync('SELECT count(*) AS n, sum(revision) AS r FROM room_state'),
+      db.getFirstSync('SELECT count(*) AS v FROM versions'),
+      db.getFirstSync('SELECT count(*) AS p, max(time) AS t FROM pins'),
+      db.getFirstSync('SELECT count(*) AS l, max(time) AS t FROM layouts'),
+    ]));
+  }
+  /** Removed records, latest first. They stay until the user empties the trash. */
+  trash(limit = 50): { total: number; items: StoredRecord[] } {
+    return this.read(db => ({
+      total: db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM records WHERE deletedAt IS NOT NULL')!.n,
+      items: db.getAllSync<Parameters<typeof decodeRecord>[0]>(
+        `SELECT ${RECORD_COLUMNS} FROM records WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC,id LIMIT ?`, limit).map(decodeRecord),
+    }));
+  }
+  /** Physically deletes what is in the trash. Only the user's tap calls this. */
+  emptyTrash(): number {
+    return this.write(db => {
+      const n = db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM records WHERE deletedAt IS NOT NULL')!.n;
+      db.runSync('DELETE FROM kept WHERE id IN (SELECT id FROM records WHERE deletedAt IS NOT NULL)');
+      db.runSync('DELETE FROM records WHERE deletedAt IS NOT NULL');
+      return n;
+    });
+  }
+  /** Writes that can be taken back, latest first. */
+  kept(f: { type?: TypeName; id?: string; room?: string; limit?: number } = {}): KeptWrite[] {
+    const where = (['type', 'id', 'room'] as const).filter(k => f[k] !== undefined);
+    return this.read(db => db.getAllSync<Omit<KeptWrite, 'before'> & { before: string | null }>(
+      `SELECT * FROM kept${where.length ? ' WHERE ' + where.map(k => k + '=?').join(' AND ') : ''} ORDER BY seq DESC LIMIT ?`,
+      ...where.map(k => f[k]!), f.limit ?? 50).map(row => ({ ...row, before: row.before === null ? null : JSON.parse(row.before) })));
+  }
+  /** Puts one record back as it was before a kept write, or out of the trash. */
+  putBack(target: { seq: number } | { id: string }, actor: 'user' | 'her', time = new Date().toISOString()): StoredRecord | null {
+    let type: TypeName | undefined;
+    const result = this.write(db => {
+      if ('seq' in target) {
+        const row = db.getFirstSync<{ id: string; before: string | null }>('SELECT id,before FROM kept WHERE seq=?', target.seq);
+        if (!row) return null;
+        type = setRecord(db, row.id, row.before === null ? null : JSON.parse(row.before), actor, time);
+        return storedRecord(db, row.id);
+      }
+      const row = storedRecord(db, target.id);
+      if (!row || row.deletedAt === null) return null;
+      type = setRecord(db, row.id, { ...row, deletedAt: null }, actor, time);
+      return storedRecord(db, row.id);
+    });
+    if (type) this.changed(type);
+    return result;
+  }
+  /** Takes back everything a room wrote since a time. Records written by others since are left, and named. */
+  takeBackRoom(r: { room: string; since: string; actor: 'user' | 'her' }, time = new Date().toISOString()): { restored: string[]; left: string[] } {
+    const types = new Set<TypeName>();
+    const result = this.write(db => {
+      const first = db.getAllSync<{ seq: number; id: string; before: string | null }>(
+        'SELECT seq,id,before FROM kept WHERE seq IN (SELECT min(seq) FROM kept WHERE room=? AND time>=? GROUP BY id) ORDER BY seq', r.room, r.since);
+      const restored: string[] = [], left: string[] = [];
+      for (const k of first) {
+        const others = db.getFirstSync('SELECT 1 FROM kept WHERE id=? AND seq>? AND (room IS NULL OR room<>?)', k.id, k.seq, r.room);
+        if (others) { left.push(k.id); continue; }
+        const type = setRecord(db, k.id, k.before === null ? null : JSON.parse(k.before), r.actor, time);
+        if (type) types.add(type);
+        restored.push(k.id);
+      }
+      return { restored, left };
+    });
+    if (types.size) this.notify(types);
+    return result;
+  }
+  /** Brings records back exactly as given, in one transaction. Returns how many changed. */
+  setRecords(records: StoredRecord[], actor: 'user' | 'her', time = new Date().toISOString()): number {
+    const types = new Set<TypeName>();
+    const n = this.write(db => records.filter(r => {
+      const type = setRecord(db, r.id, r, actor, time);
+      if (type) types.add(type);
+      return !!type;
+    }).length);
+    if (types.size) this.notify(types);
+    return n;
+  }
   private changed(type: TypeName) {
-    for (const listener of [...this.listeners]) listener(new Set([type]));
+    this.notify(new Set([type]));
+  }
+  private notify(types: Set<TypeName>) {
+    for (const listener of [...this.listeners]) listener(types);
   }
 }

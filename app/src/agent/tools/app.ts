@@ -1,10 +1,11 @@
 /** Her building tools over the app's own rooms, records and checker. */
 import { checkChange } from '../../checker/app';
-import { deviceStore } from '../../data/sqlite';
+import { backups, deviceStore } from '../../data/sqlite';
 import { ROOM_PACKAGES, ROOMS } from '../../shell/config';
 import { roomHistory, roomSource } from '../../shell/roomHistory';
 import { herView } from '../../view/app';
 import type { Tool } from '../runner/agentMind';
+import { dataTools } from './dataTools';
 import { createDeeds } from './deeds';
 import { manualTool } from './manual';
 import { presence } from './presence';
@@ -29,5 +30,6 @@ export const buildingTools: Tool[] = [
     move: presence.move,
   }),
   ...recordTools(deviceStore),
+  ...dataTools(deviceStore, backups),
   manualTool,
 ];

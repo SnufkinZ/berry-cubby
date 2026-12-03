@@ -28,7 +28,7 @@ import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
 import { onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
-import { deviceStore } from '../data/sqlite';
+import { backups, deviceStore } from '../data/sqlite';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 
@@ -147,7 +147,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // Titles carry her name in the UI language.
   useEffect(() => void syncNotifications(localeTag), [localeTag, character]);
   useEffect(() => {
-    const opened = () => mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+    const opened = () => {
+      mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+      void backups.periodic();
+    };
     opened();
     // Coming back from the background is opening it again (design_agent §4.11).
     let away = false;

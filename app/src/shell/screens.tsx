@@ -31,6 +31,7 @@ import { useMessages } from './conversation';
 import { Composer, MessageBubble, TypingBubble } from './her';
 import { entryFromRoute } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
+import { DataSettingsCard } from './dataSettings';
 import { NotificationSettingsCard } from './notificationSettings';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
@@ -262,6 +263,7 @@ export function SettingsScreen() {
       <CharacterSettingsCard />
       <NotificationSettingsCard />
       <ModelSettingsCard />
+      <DataSettingsCard />
       {__DEV__ ? (
         <>
           <Card padding="m">
