@@ -16,9 +16,9 @@ n1  stack  gap=2
     n10  me  cell=38,26 21×21
   plant-flow  stack  gap=2  padding=3
     n11  stack  padding=1  skin=bubble
-      n12  text-frame  "rooms.me.bubble"
-    n13  text-frame  colour=cocoa  "rooms.me.plant"
-    water  button  "rooms.me.water"
+      n12  text-frame  "rooms.me.bubble"  written "{{ t('rooms.me.bubble') }}"
+    n13  text-frame  colour=cocoa  "rooms.me.plant"  written "{{ t('rooms.me.plant', {count: watered}) }}"
+    water  button  @click=water  "rooms.me.water"  written "{{ t('rooms.me.water') }}"
 
 [map]
 15×11 cells, each 9×9 blocks; page 130×99 blocks
@@ -108,16 +108,16 @@ n1  page  gap=2
     n8  stack  art=desk  cell=0,34 94×4
   task-flow  stack  gap=2  padding=3
     n9  stack  gap=1  skin=notebook
-      n10  text-frame  font=short  size=title  "rooms.today.focus_title"
-      n11  text-frame  colour=cocoa  "rooms.today.focus_body"
+      n10  text-frame  font=short  size=title  "rooms.today.focus_title"  written "{{ t('rooms.today.focus_title') }}"
+      n11  text-frame  colour=cocoa  "rooms.today.focus_body"  written "{{ t('rooms.today.focus_body', {count: left}) }}"
       n12  list  gap=1
-        n13  checkbox  of=tasks  checked={task.done}  label={task.title}  (0 items)
-      n14  button  if=more  "{{ t('rooms.today.more') }}"  (not shown)
-      n15  button  if=cursor  "{{ t('rooms.today.first') }}"  (not shown)
-    add  button  "rooms.today.add"
+        n13  checkbox  for="task in tasks" key=task.id  checked={task.done}  label={task.title}  @change=setDone(task.id, $event)  (0 items)
+      n14  button  if=more  @click=nextPage  "{{ t('rooms.today.more') }}"  (not shown)
+      n15  button  if=cursor  @click=firstPage  "{{ t('rooms.today.first') }}"  (not shown)
+    add  button  @click=startAdd  "rooms.today.add"  written "{{ t('rooms.today.add') }}"
     n16  canvas
       n17  me  cell=0,0 21×21
-      n18  text-frame  cell=0,4 64×10  "rooms.today.hint"
+      n18  text-frame  cell=0,4 64×10  "rooms.today.hint"  written "{{ t('rooms.today.hint') }}"
 
 [map]
 15×12 cells, each 9×9 blocks; page 130×107 blocks

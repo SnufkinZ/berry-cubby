@@ -100,7 +100,7 @@ describe('her view of the bundled rooms', () => {
 it('a task updated on the same head shows in the next view at once', async () => {
   const w = world();
   try {
-    const items = async () => (await w.view.view({ room: 'today', parts: ['units'] })).match(/of=tasks .*\((\d+) items?\)/)?.[1];
+    const items = async () => (await w.view.view({ room: 'today', parts: ['units'] })).match(/for="task in tasks" .*\((\d+) items?\)/)?.[1];
     expect(await items()).toBe('0');
     expect(await items()).toBe('0');
     expect(w.renders()).toBe(1);

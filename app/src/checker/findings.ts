@@ -4,7 +4,7 @@ import type { VariantName } from '../view/trialRender';
 
 export type FindingCode =
   | PatchFailure | 'stale' | 'pinned'
-  | 'unknown-block' | 'unknown-type' | 'unknown-prop' | 'bad-value' | 'bad-sheet' | 'grain' | 'variant-missing'
+  | 'unknown-block' | 'unknown-type' | 'unknown-prop' | 'unknown-name' | 'unknown-event' | 'bad-order' | 'bad-value' | 'bad-sheet' | 'grain' | 'variant-missing'
   | 'depth' | 'data-steps' | 'pairing' | 'one-me'
   | 'skin-fit' | 'text-overflow' | 'tap-size' | 'control-covered' | 'me-covered' | 'containment' | 'text-covered'
   | 'contrast' | 'canvas-width'

@@ -5,7 +5,9 @@ import { allowedText } from '../blocks/gate';
 import type { Art, RGB, Sheet, StylePack } from '../blocks/types';
 import type { RoomDocument } from '../history/types';
 import { BLOCK_VOCABULARY, checkValue, VOCABULARY } from '../render/vocabulary';
-import type { TreeNode } from '../template/ast';
+import { EVENT_VALUE, HELPERS, PAGE_PARAMS, type Expr, type Handler, type TreeNode } from '../template/ast';
+import { namesIn } from '../template/names';
+import { CHROME, SKY } from '../template/skyBindings';
 import type { Finding } from './findings';
 
 export const DEPTH_CAP = 16;
@@ -133,11 +135,47 @@ function facesOf(art: Art): string[] {
   return [...new Set(rows.join(''))].filter(ch => ch !== '.' && top.legend[ch]).map(ch => top.legend[ch]);
 }
 
+/** The names a room's script gives its pages: the compiler writes them in the script's last line. */
+export function scriptNames(script: string): string[] {
+  const last = script.slice(script.lastIndexOf('\n') + 1);
+  return /^return \{(.*)\};$/.exec(last)?.[1].split(',').map(s => s.trim()).filter(Boolean) ?? [];
+}
+
+/** Every name a node's expressions use exists: in the script, the page or a v-for around it (block world §7.1). */
+function checkNames(tree: TreeNode, script: string[], add: (n: TreeNode, code: Finding['code'], message: string, fix?: string) => void) {
+  (function walk(n: TreeNode, outer: ReadonlySet<string>) {
+    const missing = new Set<string>();
+    const reads = (e: Expr | undefined, scope: ReadonlySet<string>, event = false) => {
+      if (!e) return;
+      for (const name of namesIn(e)) if (!scope.has(name) && !(event && name === EVENT_VALUE)) missing.add(name);
+    };
+    reads(n.for?.in, outer);
+    const inner = n.for ? new Set([...outer, n.for.each, ...(n.for.index ? [n.for.index] : [])]) : outer;
+    reads(n.for?.key, inner);
+    for (const e of [n.if, n.elseIf, n.model, ...Object.values(n.bind ?? {})]) reads(e, inner);
+    for (const t of n.text ?? []) if (typeof t !== 'string') reads(t.e, inner);
+    const steady = new Set([...inner].filter(name => name !== SKY && name !== CHROME));
+    for (const h of Object.values(n.on ?? {}) as Handler[]) {
+      if (!script.includes(h.f)) missing.add(h.f);
+      h.args?.forEach(e => reads(e, steady, true));
+    }
+    if (missing.size) add(n, 'unknown-name', `this room has no ${[...missing].map(m => `"${m}"`).join(', ')} here.`, `Available: ${[...inner].join(', ')}.`);
+    const kids = n.children ?? [];
+    kids.forEach((c, i) => {
+      const before = kids[i - 1];
+      if ((c.elseIf || c.else) && !before?.if && !before?.elseIf) add(c, 'bad-order', 'else and elseIf must follow a sibling with if or elseIf.');
+      walk(c, inner);
+    });
+  })(tree, new Set([...script, ...HELPERS, PAGE_PARAMS, SKY, CHROME]));
+}
+
 export function checkVocabulary(document: RoomDocument, pack: StylePack): Finding[] {
   const out: Finding[] = [];
   for (const [name, art] of Object.entries(document.arts)) checkArt(name, art, pack, out);
   const vocabulary = document.blocks ? BLOCK_VOCABULARY : VOCABULARY;
+  const script = scriptNames(document.script);
   for (const { name: page, tree } of document.pages) {
+    checkNames(tree, script, (n, code, message, fix) => out.push({ layer: 2, code, severity: 'error', page, node: n.id, message, ...(fix && { fix }) }));
     const mes: string[] = [];
     (function walk(n: TreeNode, skin: Art | undefined) {
       const add = (code: Finding['code'], message: string, fix?: string, severity: Finding['severity'] = 'error') =>
@@ -150,6 +188,10 @@ export function checkVocabulary(document: RoomDocument, pack: StylePack): Findin
         for (const key of [...Object.keys(n.props ?? {}), ...Object.keys(n.bind ?? {})])
           if (!COMMON_PROPS.has(key) && !specOf(key))
             add('unknown-prop', `${n.type} has no prop "${key}".`, `Available: ${Object.keys(spec.props).join(', ') || 'none'}.`);
+        for (const event of Object.keys(n.on ?? {}))
+          if (!spec.events.includes(event))
+            add('unknown-event', `${n.type} has no event "${event}".`, `Available: ${spec.events.join(', ') || 'none'}.`);
+        if (n.model && n.type !== 'input') add('bad-value', 'model is only for input.');
         for (const [key, value] of Object.entries(n.props ?? {})) {
           const p = specOf(key);
           const valid = p && checkValue(p.type, value);

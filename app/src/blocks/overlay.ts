@@ -5,7 +5,7 @@
  * deterministic: it reads no pack, density, language, data or time.
  */
 import type { Cell, Json } from '../protocol/index.ts';
-import type { Expr, TreeNode } from '../template/ast.ts';
+import type { Expr, Handler, TreeNode } from '../template/ast.ts';
 import type { Art } from './types.ts';
 
 export interface RoomPage {
@@ -38,6 +38,7 @@ export type PatchOp =
   | { op: 'move'; node: string; parent?: string; at: Place }
   | { op: 'set'; node: string; props: Record<string, Json | null> }
   | { op: 'bind'; node: string; bind: Record<string, Expr | null> }
+  | { op: 'on'; node: string; on: Record<string, Handler | null> }
   | { op: 'text'; node: string; text: TreeNode['text'] }
   | { op: 'hide'; node: string; hidden: boolean }
   | { op: 'art.put'; name: string; art: Art }
@@ -185,6 +186,17 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       }
       if (Object.keys(bind).length) n.bind = bind;
       else delete n.bind;
+      return;
+    }
+    case 'on': {
+      const n = target(idx, op.node);
+      const on = { ...(n.on ?? {}) };
+      for (const [k, h] of Object.entries(op.on)) {
+        if (h === null) delete on[k];
+        else on[k] = structuredCopy(h);
+      }
+      if (Object.keys(on).length) n.on = on;
+      else delete n.on;
       return;
     }
     case 'text': {

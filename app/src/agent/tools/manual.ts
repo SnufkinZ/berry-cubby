@@ -1,5 +1,7 @@
 /** Her manual (building system §15): chapters read on demand, made from the definitions the checker uses. */
 import { BLOCK_TYPES } from '../../blocks/catalog';
+import { EFFECT_TYPES } from '../../blocks/effects';
+import { narrowestColumn } from '../../blocks/grid';
 import { BLOCK_VOCABULARY, type PropKind } from '../../render/vocabulary';
 import type { Tool } from '../runner/agentMind';
 import { LIMITS } from '../wakes/wakes';
@@ -14,7 +16,7 @@ function components() {
   return [
     'Components of a block room. Sizes are whole blocks. Containers hold children; a canvas places them by cell, the others flow.',
     ...Object.entries(BLOCK_VOCABULARY).map(([type, s]) =>
-      `${type}${s.container ? ' (container)' : ''}: ${Object.entries(s.props).map(([k, p]) => `${k}${p.required ? '!' : ''}=${kindText(p.type)}`).join(' ') || 'no props'}`),
+      `${type}${s.container ? ' (container)' : ''}: ${Object.entries(s.props).map(([k, p]) => `${k}${p.required ? '!' : ''}=${kindText(p.type)}`).join(' ') || 'no props'}${s.events.length ? ` events=${s.events.join('|')}` : ''}`),
   ].join('\n');
 }
 
@@ -28,18 +30,42 @@ Ops, applied in order, all or nothing:
 {"op":"remove","node":id}
 {"op":"move","node":id,"parent":id?,"at":place}
 {"op":"set","node":id,"props":{"gap":2,"art":null}}   null removes a prop
-{"op":"text","node":id,"text":"…"}
+{"op":"bind","node":id,"bind":{"art-value":"progress","disabled":null}}   a prop that follows an expression; null removes it
+{"op":"on","node":id,"on":{"click":"startAdd"}}   what an event runs; null removes it
+{"op":"text","node":id,"text":"{{ left }} to go"}
 {"op":"hide","node":id,"hidden":true}
 {"op":"art.put","name":"new.2","art":{"grain":"block","base":[{"w":2,"h":2,"legend":{"a":"wool:cream"},"rows":["aa",".a"]}]}}
 {"op":"art.remove","name":name}
 place: {"after":id} {"before":id} {"first":true} {"last":true} in a flow; {"cell":{"x":0,"y":0,"w":6,"h":4}} in a canvas.
 Art is drawn in blocks: each row has w characters, "." is empty, the legend maps a letter to a block. Put the art before the node that uses it, then name it in the node's art or skin prop. art is drawn as it is; skin is drawn behind the node's content and stretches when its sheet has "stretch":{"kind":"nine","top":1,"right":1,"bottom":1,"left":1}.
+Making a thing that moves or follows the room: chapter alive.
 A note is a stack with a skin and a text-frame inside.
 A finding line is: ✗ error or ⚠ warning, the layer, where, what is wrong, and often how to fix it. ✗ must be fixed; ⚠ is advice.
 Pinned nodes are the user's to move. Big changes, and removing what the user made, wait for the user.`;
 
+const ALIVE = `Making your own things that move, and follow what happens in the room. No code is needed.
+
+Expressions are written as text, in Vue's way: names, a.b, a[0], + - * / %, comparisons, && || ?? !, a ? b : c, lists, calls of the room's functions. No assignment.
+Names you can use: what room.view units shows in {…} and after @, and the ones a finding lists as available; params; $sky.hour (0–24) and $sky.daylight (0–1); loop names. t('key') is only for the official texts. Every name must exist or the change is refused.
+In a new node:
+{"type":"text-frame","id":"new.3","text":"{{ left }} to go"}
+{"type":"button","id":"new.4","text":"New","on":{"click":"startAdd"}}
+{"type":"stack","id":"new.5","for":"task in tasks","key":"task.id","if":"!task.done","children":[…]}   one copy per item
+Also elseIf and else on the next sibling, and model on an input. An event may pass values: "setDone(task.id, $event)". Events: button and portal click, checkbox and switch change, input input and submit, tap-area tap. Handlers can only run functions the room has.
+
+Art takes no room of its own. Give it a place on a canvas, with a cell as large as the drawing. In a flow (stack, row, list, page) a node with art and nothing inside is not seen; add a canvas there first and put it on that.
+Art that follows a value (data steps): "steps":{"at":[0,0.5,1],"sheets":[[sheet],[sheet],[sheet]]} — one list of sheets per step, at most 12, rising. The last step whose "at" is not above the value is drawn. Give the node art, and bind art-value to the value.
+Art that moves (frames): "frames":{"fps":4,"sheets":[[sheet],[sheet]]} — fps 4, 6, 8 or 12. While frames exist they replace base and steps; base must still be there. So a thing that both moves and follows a value is two nodes, one above the other: a still one with steps, a moving one with frames. A node can also appear only when a value is reached, with if.
+Art that answers touch (states): "states":{"pressed":{"offset":{"x":0,"y":1}},"checked":{"sheets":[sheet]},"disabled":{"sheets":[sheet],"replace":true}} — pressed, disabled, focus, checked, selected. sheets go on top; replace draws them instead.
+A control with your skin is a component of your own: a button, checkbox, switch or input keeps working whatever it looks like. tap-area turns any art into something to tap.
+depth far, mid or near says how far away a thing is (a view far, what is close to the eye near). Glass and water let you see what lies beneath; glow and fire give light.
+effect plays block particles (${EFFECT_TYPES.map((e) => e.id).join(', ')}): {"type":"effect","id":"new.6","props":{"type":"confetti"},"bind":{"play":"left"}} — each time the bound value changes.
+
+Redoing a whole page: the page keeps working because its controls keep their events. Change their skins, colours and places instead of removing them. What you remove is gone with what it did. New art first, then the nodes that use it, and several smaller changes are easier to get right than one very large one. Draw a large area as one sheet with "stretch":{"kind":"repeat","x":[0,4],"y":[0,4]} or as a page skin; small sheets for single things. A page is at least ${narrowestColumn()} blocks wide inside its padding.`;
+
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
+  alive: { about: 'making your own things that move, follow values and answer touch, and redoing a whole page', text: () => ALIVE },
   components: { about: 'every component and its props', text: components },
   wakes: {
     about: 'how to wake yourself later, and the limits',

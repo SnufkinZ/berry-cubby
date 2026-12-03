@@ -8,7 +8,8 @@ import type { HistoryEntry, Provenance, RoomDocument } from '../history/types';
 import type { Box, PageBox } from '../render/blocks/pageLayout';
 import type { Row, TypeName } from '../protocol/persistence';
 import { schema } from '../data/schema';
-import type { Expr, TreeNode } from '../template/ast';
+import type { TreeNode } from '../template/ast';
+import { exprText, handlerText } from '../template/exprText';
 import type { Render } from './trialRender';
 
 export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history';
@@ -117,22 +118,6 @@ function copies(render: Render | undefined, id: string) {
   return [...render.nodes.keys()].filter(k => k === id || (k.startsWith(id + '#')));
 }
 
-function exprText(e: Expr): string {
-  switch (e.t) {
-    case 'lit': return typeof e.v === 'string' ? `'${e.v}'` : String(e.v);
-    case 'undef': return 'undefined';
-    case 'id': return e.n;
-    case 'mem': return exprText(e.o) + (e.p.t === 'lit' && typeof e.p.v === 'string' ? '.' + e.p.v : `[${exprText(e.p)}]`);
-    case 'un': return e.op + exprText(e.a);
-    case 'bin': case 'log': return `${exprText(e.l)} ${e.op} ${exprText(e.r)}`;
-    case 'cond': return `${exprText(e.c)} ? ${exprText(e.a)} : ${exprText(e.b)}`;
-    case 'call': return `${e.f}(${e.args.map(exprText).join(', ')})`;
-    case 'arr': return `[${e.items.map(exprText).join(', ')}]`;
-    case 'obj': return `{${e.props.map(p => p.k + ': ' + exprText(p.v)).join(', ')}}`;
-    case 'tpl': return '`' + e.quasis.map((q, i) => q + (i < e.exprs.length ? '${' + exprText(e.exprs[i]) + '}' : '')).join('') + '`';
-  }
-}
-
 const cut40 = (s: string) => (s.length > TEXT_MAX ? s.slice(0, TEXT_MAX - 1) + '…' : s);
 const SHOWN_PROPS = 8;
 
@@ -153,16 +138,22 @@ function units(c: Ctx): string {
   const lines: string[] = [];
   (function walk(n: TreeNode, depth: number) {
     const bits = [n.id, n.type];
-    if (n.for) bits.push(`of=${exprText(n.for.in)}`);
+    if (n.for) bits.push(`for=${JSON.stringify(`${n.for.index ? `(${n.for.each}, ${n.for.index})` : n.for.each} in ${exprText(n.for.in)}`)} key=${exprText(n.for.key)}`);
     if (n.if) bits.push(`if=${exprText(n.if)}`);
+    if (n.elseIf) bits.push(`elseIf=${exprText(n.elseIf)}`);
+    if (n.else) bits.push('else');
+    if (n.model) bits.push(`model=${exprText(n.model)}`);
     const props = Object.entries(n.props ?? {}).filter(([k, v]) => k !== 'hidden' && k !== 'prefer-not-to-move' && (typeof v !== 'object' || v === null));
     for (const [k, v] of props.slice(0, SHOWN_PROPS)) bits.push(`${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`);
-    for (const [k, e] of Object.entries(n.bind ?? {}).slice(0, SHOWN_PROPS)) bits.push(`${k}={${cut40(exprText(e))}}`);
+    for (const [k, e] of Object.entries(n.bind ?? {}).slice(0, SHOWN_PROPS)) bits.push(`${k}={${exprText(e)}}`);
+    for (const [k, h] of Object.entries(n.on ?? {})) bits.push(`@${k}=${handlerText(h)}`);
     if (n.cell) bits.push(`cell=${n.cell.x},${n.cell.y}` + (n.cell.w || n.cell.h ? ` ${n.cell.w ?? '?'}×${n.cell.h ?? '?'}` : ''));
     const shown = copies(c.render, n.id);
     const label = shown.length ? c.render!.labels.get(shown[0])?.text : undefined;
-    const text = label ?? n.text?.map(t => (typeof t === 'string' ? t : `{{ ${exprText(t.e)} }}`)).join('');
+    const written = n.text?.map(t => (typeof t === 'string' ? t : `{{ ${exprText(t.e)} }}`)).join('');
+    const text = label ?? written;
     if (text) bits.push(JSON.stringify(cut40(text)));
+    if (written && written !== text && n.text!.some(t => typeof t !== 'string')) bits.push(`written ${JSON.stringify(written)}`);
     if (n.for) bits.push(`(${shown.length} item${shown.length === 1 ? '' : 's'})`);
     else if (c.render && !shown.length) bits.push('(not shown)');
     bits.push(...marks(c, n, pins));

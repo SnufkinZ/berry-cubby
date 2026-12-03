@@ -20,6 +20,7 @@ import { CHARACTERS } from '../../prompts';
 import { AgentMind, type ToolContext } from '../../runner/agentMind';
 import { createDeeds } from '../deeds';
 import { manualTool, MANUAL_INDEX } from '../manual';
+import * as exprParser from '../../../template/expr';
 import { readOps } from '../patchOps';
 import { recordTools } from '../recordTools';
 import { roomTools } from '../roomTools';
@@ -55,6 +56,7 @@ function home() {
       rooms: () => [{ id: 'board', hers: false }],
       open: async () => {},
       history,
+      parser: async () => exprParser,
       check: (r) => { checks++; return checker.check(r); },
       view: async (r) => JSON.stringify(r),
       here: () => ({ room: 'board', page: 'main', params: {} }),
@@ -355,10 +357,46 @@ describe('records', () => {
 });
 
 it('says what is wrong with malformed ops', () => {
-  const error = (ops: unknown) => (readOps(ops, 'p') as { error: string }).error;
+  const error = (ops: unknown) => (readOps(ops, 'p', exprParser) as { error: string }).error;
   expect(error([{ op: 'paint' }])).toContain('unknown op "paint"');
   expect(error([{ op: 'add', parent: 'root', at: { last: true }, node: { type: 'stack', id: 'x' } }])).toContain('needs an id like "new.1"');
   expect(error([{ op: 'move', node: 'a', at: {} }])).toContain('ops[0].at');
   expect(error([{ op: 'art.put', name: 'new.1', art: { base: [{ rows: 1 }] } }])).toContain('must be {w, h, legend, rows}');
   expect(error([{ op: 'set', node: 'a' }])).toContain('set needs "props"');
+});
+
+it('reads expressions, handlers, loops and conditions she wrote as text', () => {
+  const r = readOps([
+    { op: 'add', parent: 'root', at: { last: true }, node: {
+      type: 'stack', id: 'new.1', for: '(task, i) in tasks', key: 'task.id', if: '!task.done', bind: { 'art-value': 'i + 1' },
+      children: [{ type: 'button', id: 'new.2', text: 'Do {{ task.title }}!', on: { click: 'setDone(task.id, $event)' } }, { type: 'stack', id: 'new.3', else: true }],
+    } },
+    { op: 'bind', node: 'a', bind: { 'art-value': 'progress', gap: null } },
+    { op: 'on', node: 'a', on: { click: 'save', tap: null } },
+  ], 'p', exprParser);
+  expect(r).toMatchObject({ ok: true, ops: [
+    { node: { id: 'u.p.1', for: { each: 'task', index: 'i', in: { t: 'id', n: 'tasks' }, key: { t: 'mem' } }, if: { t: 'un', op: '!' }, bind: { artValue: { t: 'bin', op: '+' } },
+      children: [{ text: ['Do ', { e: { t: 'mem' } }, '!'], on: { click: { f: 'setDone' } } }, { else: true }] } },
+    { bind: { artValue: { t: 'id', n: 'progress' }, gap: null } },
+    { on: { click: { f: 'save', args: null }, tap: null } },
+  ] });
+  const error = (node: object) => (readOps([{ op: 'add', parent: 'root', at: { last: true }, node: { type: 'stack', id: 'new.1', ...node } }], 'p', exprParser) as { error: string }).error;
+  expect(error({ bind: { gap: 'a =' } })).toContain('node.bind.gap');
+  expect(error({ bind: { gap: { t: 'id', n: 'a' } } })).toContain('written as a string');
+  expect(error({ on: { click: 'a + b' } })).toContain('must name a function');
+  expect(error({ text: '{{ x.constructor }}' })).toContain('not allowed');
+  expect(error({ for: 'tasks', key: 'id' })).toContain('item in list');
+  expect(error({ for: 'a in b' })).toContain('needs a key');
+  expect(error({ vIf: 'a' })).toContain('no field "vIf"');
+});
+
+it('refuses names, events and else branches the room does not have', async () => {
+  const h = home();
+  const run = (ops: unknown) => h.tool('room.change').run({ room: 'board', base: 1, ops, reason: 'r' }, signal, ctx());
+  expect((await run([{ op: 'text', node: 'a', text: '{{ nope }}' }])).output).toContain('this room has no "nope" here');
+  expect((await run([{ op: 'on', node: 'root', on: { click: 'go' } }])).output).toContain('stack has no event "click"');
+  h.history.change({ room: 'board', base: 1, actor: 'user', size: 'small', patch: { id: 'x', ops: [{ op: 'hide', node: 'd', hidden: false }] } });
+  expect((await h.tool('room.change').run({ room: 'board', base: h.history.head('board').version, ops: [{ op: 'add', parent: 'root', at: { first: true }, node: { type: 'stack', id: 'new.1', else: true } }], reason: 'r' }, signal, { ...ctx(), turn: 'other' })).output).toContain('must follow a sibling');
+  const ok = await h.tool('room.change').run({ room: 'board', base: h.history.head('board').version, ops: [{ op: 'text', node: 'a', text: 'At {{ $sky.hour }}' }], reason: 'r' }, signal, { ...ctx(), turn: 'third' });
+  expect(ok.ok).toBe(true);
 });

@@ -3,6 +3,8 @@
  * shape, and turns `new.1`, `new.2`, … into the ids her patch may create.
  */
 import type { PatchOp } from '../../blocks/overlay';
+import type { TextPart } from '../../template/ast';
+import type { parseExpr, parseHandler } from '../../template/expr';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -12,7 +14,15 @@ const MAX_DEPTH = 20;
 
 export type OpsResult = { ok: true; ops: PatchOp[]; names: string[] } | { ok: false; error: string };
 
-export function readOps(input: unknown, patch: string): OpsResult {
+/** The template's own expression parser, loaded when she first changes a room. */
+export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof parseHandler }
+
+const FOR = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([A-Za-z_$][\w$]*)\s*)?\)|([A-Za-z_$][\w$]*))\s+(?:in|of)\s+([\s\S]+)$/;
+/** A node's fields, as she may write them. */
+const NODE_KEYS = new Set(['type', 'id', 'props', 'bind', 'on', 'text', 'children', 'cell', 'if', 'elseIf', 'else', 'for', 'key', 'model']);
+const propName = (k: string) => (k === 'art-value' ? 'artValue' : k);
+
+export function readOps(input: unknown, patch: string, parser: ExprParser): OpsResult {
   if (!Array.isArray(input) || !input.length) return { ok: false, error: 'ops: give at least one operation' };
   const names = new Map<string, string>();
   const name = (written: string) => {
@@ -25,15 +35,37 @@ export function readOps(input: unknown, patch: string): OpsResult {
   let error: string | undefined;
   const fail = (where: string, problem: string) => { error ??= `${where}: ${problem}`; };
 
-  const textParts = (v: unknown, where: string): unknown => {
-    if (v === undefined || v === null) return undefined;
-    if (typeof v === 'string') return [v];
-    if (Array.isArray(v) && v.every((p) => typeof p === 'string' || isObj(p))) return v;
-    fail(where, 'text must be a string');
-    return undefined;
+  const parsed = <T>(read: (src: string) => T, v: unknown, where: string): T | undefined => {
+    if (typeof v !== 'string') {
+      fail(where, 'must be an expression written as a string');
+      return undefined;
+    }
+    try {
+      return read(v);
+    } catch (e) {
+      fail(where, e instanceof Error ? e.message : 'cannot be read');
+      return undefined;
+    }
   };
+  const expr = (v: unknown, where: string) => parsed(parser.parseExpr, v, where);
+  const textParts = (v: unknown, where: string): TextPart[] | undefined => {
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== 'string') {
+      fail(where, 'text must be a string');
+      return undefined;
+    }
+    const parts = v.split(/\{\{([\s\S]*?)\}\}/).map((part, i): TextPart => {
+      const e = i % 2 ? expr(part.trim(), `${where}.text`) : undefined;
+      return e ? { e } : part;
+    });
+    return parts.filter((p) => p !== '');
+  };
+  const binds = (v: Obj, where: string, nulls: boolean): Obj =>
+    Object.fromEntries(Object.entries(v).map(([k, e]) => [propName(k), nulls && e === null ? null : expr(e, `${where}.bind.${k}`)]));
+  const handlers = (v: Obj, where: string, nulls: boolean): Obj =>
+    Object.fromEntries(Object.entries(v).map(([k, h]) => [k, nulls && h === null ? null : parsed(parser.parseHandler, h, `${where}.on.${k}`)]));
   const props = (v: Obj): Obj =>
-    Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'art' || k === 'skin') && typeof x === 'string' ? name(x) : x]));
+    Object.fromEntries(Object.entries(v).map(([k, x]) => [propName(k), (k === 'art' || k === 'skin') && typeof x === 'string' ? name(x) : x]));
   const cell = (v: unknown, where: string) => {
     if (!isObj(v) || !['x', 'y', 'w', 'h'].every((k) => Number.isSafeInteger(v[k]))) fail(where, 'cell must be {x, y, w, h} in whole blocks');
     return v;
@@ -52,10 +84,27 @@ export function readOps(input: unknown, patch: string): OpsResult {
     for (const key of ['props', 'bind', 'on']) if (v[key] !== undefined && !isObj(v[key])) fail(where, `${key} must be an object`);
     if (v.cell !== undefined) cell(v.cell, where);
     if (v.children !== undefined && !Array.isArray(v.children)) fail(where, 'children must be a list');
-    const { text: written, ...rest } = v;
-    const text = textParts(written, where);
+    for (const key of Object.keys(v)) if (!NODE_KEYS.has(key)) fail(where, `has no field "${key}". Fields: ${[...NODE_KEYS].join(', ')}`);
+    const text = textParts(v.text, where);
+    let each: Obj | undefined;
+    if (v.for !== undefined) {
+      const m = typeof v.for === 'string' ? FOR.exec(v.for) : null;
+      if (!m) fail(`${where}.for`, 'must look like "item in list" or "(item, index) in list"');
+      else if (v.key === undefined) fail(where, 'for needs a key');
+      else each = { each: m[1] ?? m[3], ...(m[2] && { index: m[2] }), in: expr(m[4], `${where}.for`), key: expr(v.key, `${where}.key`) };
+    }
+    const model = v.model === undefined ? undefined : expr(v.model, `${where}.model`);
+    if (model && model.t !== 'id' && model.t !== 'mem') fail(`${where}.model`, 'must name a value');
     return {
-      ...rest,
+      type: v.type,
+      ...(v.cell !== undefined && { cell: v.cell }),
+      ...(each && { for: each }),
+      ...(v.if !== undefined && { if: expr(v.if, `${where}.if`) }),
+      ...(v.elseIf !== undefined && { elseIf: expr(v.elseIf, `${where}.elseIf`) }),
+      ...(v.else === true && { else: true }),
+      ...(model && { model }),
+      ...(isObj(v.bind) && { bind: binds(v.bind, where, false) }),
+      ...(isObj(v.on) && { on: handlers(v.on, where, false) }),
       id: name(String(v.id)),
       ...(isObj(v.props) && { props: props(v.props) }),
       ...(text !== undefined && { text }),
@@ -128,7 +177,8 @@ export function readOps(input: unknown, patch: string): OpsResult {
       case 'remove': return { op: 'remove', node: target('node') };
       case 'move': return { op: 'move', node: target('node'), ...(op.parent != null && { parent: target('parent') }), at: place(op.at, `${where}.at`) };
       case 'set': return { op: 'set', node: target('node'), props: props(object('props')) };
-      case 'bind': return { op: 'bind', node: target('node'), bind: object('bind') };
+      case 'bind': return { op: 'bind', node: target('node'), bind: binds(object('bind'), where, true) };
+      case 'on': return { op: 'on', node: target('node'), on: handlers(object('on'), where, true) };
       case 'text': {
         const text = textParts(op.text, where);
         return { op: 'text', node: target('node'), ...(text !== undefined && { text }) };
@@ -141,7 +191,7 @@ export function readOps(input: unknown, patch: string): OpsResult {
         return { op: 'art.put', name: target('name'), art: op.art };
       case 'art.remove': return { op: 'art.remove', name: target('name') };
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, text, hide, art.put, art.remove`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove`);
         return {};
     }
   });

@@ -6,7 +6,7 @@ import type { Params } from '../../protocol';
 import type { BodyPlacement } from '../../shell/body';
 import { VIEW_PARTS, ViewError, type ViewRequest } from '../../view/herView';
 import type { Tool, ToolContext, ToolResult } from '../runner/agentMind';
-import { readOps } from './patchOps';
+import { readOps, type ExprParser } from './patchOps';
 
 export interface RoomToolDeps {
   /** The installed rooms, and whether each is her own. */
@@ -14,6 +14,7 @@ export interface RoomToolDeps {
   /** Installs a room nobody has opened yet. */
   open(room: string): Promise<void>;
   history: RoomHistory;
+  parser(): Promise<ExprParser>;
   check(r: CheckRequest): Promise<CheckResult>;
   view(r: ViewRequest): Promise<string>;
   /** The page the user is on. */
@@ -42,7 +43,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       failures.rooms.set(room, (failures.rooms.get(room) ?? 0) + 1);
       return { ok: false, output, effort: 'high' };
     };
-    const read = readOps(ops, ctx.key);
+    const read = readOps(ops, ctx.key, await d.parser());
     if (!read.ok && (failures.rooms.get(room) ?? 0) < MAX_FAILURES) return fail(read.error);
     const patch = { id: ctx.key, ops: read.ok ? read.ops : [] };
     const done = (version: number, notes: string[] = []): ToolResult => ({

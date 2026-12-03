@@ -24,6 +24,7 @@ export const buildingTools: Tool[] = [
       if (!roomHistory.existingHead(room)) roomSource.resolve(ROOM_PACKAGES[room as keyof typeof ROOM_PACKAGES]);
     },
     history: roomHistory,
+    parser: () => import('../../template/expr'),
     check: checkChange,
     view: (r) => herView.view(r),
     here: presence.here,
