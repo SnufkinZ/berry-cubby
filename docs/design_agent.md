@@ -404,6 +404,9 @@ Longer output is cut, and the cut is stated in the output.
 | `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
 | `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
 | `records.write` | `op`: `create` \| `update` \| `delete`, with `type`, `id`, `fields`, `mine?` (create only), `reason` | data layer | the record id, or a consent request (§4.6) |
+| `data.history` | `what` (`changes` \| `trash`), `type?`, `id?`, `room?`, `limit?` | data layer §5.11 | earlier values or the trash |
+| `data.backups` | `backup?`, `type?`, `limit?` | data layer §5.11 | the backups, or the records in one |
+| `data.restore` | `from` (`history` \| `trash` \| `room` \| `backup`) with `seq`, `id`, `room` and `since`, or `backup`, `type?` and `id?` | data layer §5.11; a backup is made first | what came back. No consent and no notice |
 | `memory.list` | — | her memory directory (§4.8) | paths with one-line descriptions |
 | `memory.read` | `path` | her memory directory | the file text; counts a use (§5.6) |
 | `memory.write` | `path`, `content`, `mode: 'replace' \| 'append'` | her memory directory: `notebook/` only | ok |

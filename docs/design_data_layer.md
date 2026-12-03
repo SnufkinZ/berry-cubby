@@ -70,7 +70,6 @@ A room reads records and computes what it needs itself.
 - Aggregation, full-text search, joins.
 - Images and other files.
 - Our own encrypted backup and sync between devices (ADR-0003).
-- Undo of record changes; a user-visible trash; purging deleted records.
 - Anything stored on the server.
 
 ## 3. Boundary and Ownership
@@ -247,7 +246,7 @@ turn's effects budget (engine §5.5).
 - The room history shares this connection. `read` and `write` run an action
   on it, `write` inside one transaction; there is no second database.
 - Removing a record sets `deletedAt`; removed records are invisible to
-  queries and `useRecord`. Nothing is physically deleted in this version.
+  queries and `useRecord`. It stays in the trash (§5.11).
 - On the web, `expo-sqlite`'s WebAssembly build is used. It requires the
   cross-origin isolation headers of its documentation and is a development
   target, like the web engine. Its install script checks the reviewed
@@ -362,13 +361,16 @@ Results delivered to a room also count against its memory cap.
   A migration runs in one transaction at open; failure reports
   `data_unavailable` and leaves the file untouched. Migration 1 creates the
   records, room state and change log; 2 adds the room state revision; 3
-  adds the room history's tables; 4 adds the keys of her writes (§5.8). A version-3 file without `owners` gets it
+  adds the room history's tables; 4 adds the keys of her writes (§5.8); 5 adds what writes replaced (§5.11).
+  A database that needs a migration is backed up first, and is not migrated
+  without the backup. A version-3 file without `owners` gets it
   at open, filled from `versions`.
 - The database lives in the app's default data directory, which both
   platforms include in their app-data backup. The first version relies on
   that (ADR-0003). Android's cloud backup quota is 25 MB per app; above it,
   new cloud backups stop. The store stays well below it (the change log is
-  capped), and files (deferred) will live outside it.
+  capped), and files (deferred) will live outside it. `backups.db` (§5.11)
+  must be excluded from Android's cloud backup in the device pass.
 
 ### 5.8 On whose behalf
 
@@ -434,6 +436,40 @@ render output.
 | Built-in types | The shared contract between rooms, her and conversation |
 | Not provided: sums, averages, grouping, money arithmetic, domain types | A room computes these from its results. Aggregation over more records than fit in the sandbox would pass the test; it is judged again when her own types arrive |
 
+### 5.11 Trash, earlier values and backups
+
+What exists and what is removed is the content owners' business. That it can be
+got back is the platform's promise, so it never depends on a room's code or on
+her care: neither can reach what this section stores.
+
+- **Trash.** Removed records stay until the user empties the trash in the
+  settings, after a second tap. Emptying also deletes their earlier values.
+  Backups made before may still hold them until they rotate.
+- **Earlier values.** Every write also stores, in the same transaction, the
+  record as it was before (nothing, for an insert), the time, the actor, and for
+  a room's write the room and its package hash (table `kept`). They go after 90
+  days.
+- **Putting back** is a new recorded change (`restore`) whose replaced value is
+  kept too. One record returns to what it was before a kept write, or out of the
+  trash. Everything one room wrote since a time can be taken back at once; a
+  record that something else wrote after it is left, and named.
+- **Backups.** A backup is a copy of the whole database, opened and checked
+  before it counts, in a second database `backups.db`. Tags say why it is kept:
+  before a change that could lose much (20 kept), the first of a local day (14),
+  week (8) and month (12). A backup stays while one tag keeps it. Equal data in
+  the same period makes no new copy. Periodic ones are due on opening the app and
+  on coming back to it. A failed one is tried again then.
+- **Restoring from a backup:** one record, one type or all records. The state now
+  is backed up first; if that fails, nothing changes. Records made since stay.
+  Records the backup holds as removed are not removed again. Rooms are not
+  restored by it; they have their own history.
+- **A damaged database.** Opening checks the file. Only damage, not a full disk or
+  a newer version, opens the newest backup that passes its check, under a new
+  file name that is remembered. The damaged file stays. The user is told once,
+  with the backup's time.
+- **Who sees it.** Nothing is shown unless the user opens Data in the settings,
+  or asks her. Her tools are in design_agent §4.5.
+
 ## 6. Invariants
 
 1. A room's persisted state, its record writes and their change-log entries
@@ -447,12 +483,14 @@ render output.
 5. A new or changed subscription receives its results without waiting for
    a write; a result reaches only the subscription that still asks for it.
 6. Every committed write has a change-log entry with its actor and room.
-7. No record is physically deleted; removal sets `deletedAt`.
-8. Migrations only add; a failed migration leaves the file unchanged.
-9. Persisted room state survives closing, restarting and package upgrades;
+7. Removal sets `deletedAt`. Only the user emptying the trash deletes a record
+   physically. No room and no tool of hers can.
+8. What a write replaced is kept in the same transaction (§5.11).
+9. Migrations only add; a failed migration leaves the file unchanged.
+10. Persisted room state survives closing, restarting and package upgrades;
    a failed upgrade load leaves it untouched.
-10. System fields (`id`, `type`, `owner`, times) are set only by the host.
-11. The data layer provides no domain logic (§5.10).
+11. System fields (`id`, `type`, `owner`, times) are set only by the host.
+12. The data layer provides no domain logic (§5.10).
 
 ## 7. Failure Modes and Validation
 
@@ -520,7 +558,6 @@ room state return as of that backup.
   events).
 - Reads inside handlers; aggregation and search, if the sandbox test ever
   justifies them.
-- Undo, a user-visible trash and purge policy for removed records.
 - Our end-to-end encrypted backup and multi-device sync, built on the change
   log.
 - Exporting the user's data.

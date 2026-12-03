@@ -29,5 +29,6 @@ docs/in_process/
 |-- plan_roadmap.md  # phases, MVP scope, open questions
 |-- plan_block_world.md # pixel blocks as the visual system (ADR-0004)
 |-- plan_patch_log.md   # room history: versions, undo/redo, restore, saved layouts
-`-- plan_agent.md       # showcase agent (ADR-0007): work units W1–W11
+|-- plan_agent.md       # showcase agent (ADR-0007): work units W1–W11
+`-- plan_her_scripts.md # she writes room code: draft for review
 ```
