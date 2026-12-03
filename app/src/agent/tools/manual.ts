@@ -46,7 +46,8 @@ const CHAPTERS: Record<string, { about: string; text: () => string }> = {
     text: () => `wake.set wakes you at a local time ({"at":"2026-12-04T09:00"}), or when they open a room, change a record, or have not written for some hours. Triggers fire once. A time wake may repeat daily.
 Waking is a turn of your own. You may speak, act quietly, or do nothing. Changing the user's records then needs their yes.
 You wake only while the app is open. A time missed by less than 12 hours comes when it opens; later ones are skipped and you are told.
-Limits: ${LIMITS.perDay} self-started turns a day (the daily greeting counts), at least ${LIMITS.gapMs / 60_000} minutes apart, ${LIMITS.pending} pending wakes, ${LIMITS.repeating} repeating. A wake that comes too soon after the last turn of yours waits. Wakes are dropped after ${LIMITS.daysKept} days unless you say otherwise.`,
+notify on a time wake shows your text as a notification at that time if the app is closed. You write it now; nothing runs then. Others may see it on their lock screen. The user decides whether you may, and may set rules (quiet times, how many a day, how far apart); wake.set tells you when one blocks it. On Android it may come some minutes late.
+Limits: the user sets how many self-started turns you have a day (the daily greeting counts) and how far apart they are; wake.list shows both. Also ${LIMITS.pending} pending wakes, ${LIMITS.repeating} repeating. A wake that comes too soon after the last turn of yours waits. Wakes are dropped after ${LIMITS.daysKept} days unless you say otherwise.`,
   },
   blocks: { about: 'every block and its colours', text: blocks },
 };

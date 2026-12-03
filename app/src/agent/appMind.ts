@@ -19,6 +19,8 @@ import { MemoryPipeline } from './memory/pipeline';
 import { MemoryStore } from './memory/store';
 import { deviceStore } from '../data/sqlite';
 import { greetingOn, loadGreeting } from './greeting';
+import { loadNotificationSettings, notificationSettings, subscribeNotificationSettings } from '../notifications/settings';
+import { noteLine, notesTo, offerNotifications, notifications, rulesChanged } from './wakes/wakeNotifications';
 import { wakeTools } from './wakes/wakeTools';
 import { Wakes } from './wakes/wakes';
 import { buildingTools, deeds } from './tools/app';
@@ -31,6 +33,7 @@ const ids = seededRandom(freshSeed());
 /** Ids for the user's messages (their perception ids). */
 export const newMessageId = () => ids.id('u');
 const minds = new Map<string, AgentMind>();
+const wakesOf = new Map<string, Wakes>();
 
 export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
@@ -57,9 +60,15 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     path: `agent/${character.id}/wakes.json`,
     clock: systemClock,
     random: seededRandom(freshSeed()),
-    fire: (p) => mind!.perceive(p),
+    fire: (p) => {
+      mind!.perceive(p);
+      if (p.kind === 'wake') void notifications.dismiss('wakes', p.wake.slice(0, p.wake.lastIndexOf(':') + 1));
+    },
+    limits: () => ({ perDay: notificationSettings().wakesPerDay, gapMs: notificationSettings().wakeGapMinutes * 60_000 }),
+    zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    onChange: () => void syncNotifications(locale()),
     // Only the character who lives here wakes.
-    ready: async () => currentCharacter().id === character.id && !!(await keyStore.get(currentProfile().id)),
+    ready: async () => (await loadNotificationSettings(), currentCharacter()).id === character.id && !!(await keyStore.get(currentProfile().id)),
     lastUserAt: () => mind!.lastUserAt(),
     greeting: async () => {
       await loadGreeting();
@@ -74,10 +83,16 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     clock: systemClock,
     random: seededRandom(freshSeed()),
     hasKey: async () => !!(await keyStore.get(currentProfile().id)),
-    tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes)],
+    tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes, async (w) => {
+      void offerNotifications();
+      return noteLine(w, await wakes.list());
+    })],
     deeds,
     wakes: () => wakes.moment(),
-    onPassive: (p) => void wakes.perceive(p),
+    onPassive: (p) => {
+      const done = wakes.perceive(p);
+      if (p.kind === 'app-opened') void done.then(() => syncNotifications(locale()));
+    },
     here: presence.here,
     recordTitle: (id) => {
       const fields = deviceStore.record(id)?.fields;
@@ -100,7 +115,39 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     void wakes.tick();
   });
   minds.set(character.id, mind);
+  wakesOf.set(character.id, wakes);
   return mind;
+}
+
+// ─── notifications ─────────────────────────────────────────────────────────
+
+/** Makes the phone's queue match the chosen character's wakes, which cancels any other's (design_notifications §3). */
+export async function syncNotifications(locale: string): Promise<void> {
+  await loadNotificationSettings();
+  const character = currentCharacter();
+  const wakes = wakesOf.get(character.id);
+  if (!wakes) return;
+  const list = await wakes.list();
+  // The character may have changed meanwhile.
+  if (currentCharacter() === character) await notesTo(list, character.name[locale.startsWith('zh') ? 'zh-Hans' : 'en']);
+}
+
+/** A notification was tapped (design_notifications §3). */
+export function notificationTapped(id: string) {
+  void loadCharacter().then(() => wakesOf.get(currentCharacter().id)?.tapped(id));
+}
+
+/** Follows the user's settings: tells her what changed, then syncs. */
+export function followNotificationSettings(locale: () => string): () => void {
+  return subscribeNotificationSettings((next, before) => {
+    const wakes = wakesOf.get(currentCharacter().id);
+    if (!wakes) return;
+    void (async () => {
+      for (const line of await rulesChanged(await wakes.list(), before, next)) await wakes.tell(line);
+      await syncNotifications(locale());
+      await wakes.tick();
+    })();
+  });
 }
 
 /** The pipeline calls the model, so it waits for a key. */

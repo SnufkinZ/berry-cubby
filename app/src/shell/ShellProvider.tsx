@@ -17,7 +17,8 @@ import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
 import { DEFAULT_BODY, ROOMS, WORLD, type Text } from './config';
-import { currentCharacter, loadCharacter, mindFor, newMessageId, subscribeCharacter } from '../agent/appMind';
+import { currentCharacter, followNotificationSettings, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
+import { allowNotifications, notifications, onNotificationOffer } from '../agent/wakes/wakeNotifications';
 import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
@@ -132,9 +133,19 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       mind: mindFor(character, locale),
       pacing: () => pacingFor(character, locale()),
       newId: newMessageId,
+      notifications: { onOffer: onNotificationOffer, allow: allowNotifications },
     });
   }, [character]);
   useEffect(() => () => conversation.dispose(), [conversation]);
+  // A tapped notification's wake goes before the others that opening fires, so this comes first.
+  const [taps, setTaps] = useState(0);
+  useEffect(() => notifications.onTap(({ id }) => {
+    notificationTapped(id);
+    setTaps((n) => n + 1);
+  }), []);
+  useEffect(() => followNotificationSettings(() => getI18nState().locale.tag), []);
+  // Titles carry her name in the UI language.
+  useEffect(() => void syncNotifications(localeTag), [localeTag, character]);
   useEffect(() => {
     const opened = () => mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
     opened();
@@ -281,6 +292,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       if (target) router.push(hrefFor(target) as never);
     }, 0);
   }, [stack, router, catalogReady]);
+
+  // ── a tapped notification opens Chat, above Today on a cold start (§5.1) ─
+  const handledTaps = useRef(0);
+  useEffect(() => {
+    if (!catalogReady || !launched.current || !stack.length || handledTaps.current === taps) return;
+    handledTaps.current = taps;
+    setTimeout(() => apply('', openChat(stackRef.current.map((x) => x.entry)), 'notification'), 0);
+  }, [taps, stack, catalogReady, apply]);
 
   // ── Android back (§5.2): the dialog first, then the stack rules at a base ─
   useEffect(() => {

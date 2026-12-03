@@ -9,7 +9,7 @@ import { closed } from '../../model/shared';
 import type { ModelAdapter, ModelEvent, ModelRequest } from '../../model/types';
 import { CHARACTERS } from '../../prompts';
 import { AgentMind } from '../../runner/agentMind';
-import { LIMITS, Wakes, type WakeRequest } from '../wakes';
+import { LIMITS, wakeNotes, Wakes, type WakeRequest } from '../wakes';
 import { wakeTools } from '../wakeTools';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -24,10 +24,11 @@ function setup(o: { files?: ReturnType<typeof memoryFiles>; clock?: ManualClock;
   const files = o.files ?? memoryFiles();
   const clock = o.clock ?? new ManualClock(NINE);
   const fired: Extract<Perception, { kind: 'wake' | 'greeting' }>[] = [];
-  const world = { ready: true, greeting: o.greeting ?? false, lastUser: NINE as number | undefined, timer: null as null | { fn: () => void; ms: number } };
+  const world = { ready: true, greeting: o.greeting ?? false, lastUser: NINE as number | undefined, perDay: 6, gapMs: 30 * MIN, zone: 'A', changes: 0, timer: null as null | { fn: () => void; ms: number } };
   const wakes = new Wakes({
     files, path: 'w.json', clock, random: seededRandom(1), fire: (p) => fired.push(p),
     ready: async () => world.ready, lastUserAt: async () => world.lastUser, greeting: async () => world.greeting,
+    limits: () => world, zone: () => world.zone, onChange: () => void world.changes++,
     timers: { set: (fn, ms) => (world.timer = { fn, ms }), clear: () => { world.timer = null; } },
   });
   const at = (offset: number, extra: Partial<WakeRequest> = {}) => wakes.set({ note: `+${offset / MIN}`, when: { at: local(clock.now() + offset) }, ...extra });
@@ -325,5 +326,75 @@ describe('a turn she starts', () => {
     for (const p of [{ kind: 'app-opened' }, { kind: 'room-opened', room: 'today' }, { kind: 'record-changed', type: 'task', id: 'x', by: 'user' }]) t.mind.perceive({ ...p, at: new Date(NINE).toISOString() } as Perception);
     await new Promise((r) => setTimeout(r, 20));
     expect(t.events).toEqual([]);
+  });
+});
+
+describe('notifications', () => {
+  const only = async (t: ReturnType<typeof setup>) => (await t.wakes.list())[0];
+
+  it('a time wake has one notification; other wakes cannot notify', async () => {
+    const t = setup();
+    expect((await t.wakes.set({ note: 'n', notify: 'Hi', when: { trigger: 'idle', hours: 2 } })).ok).toBe(false);
+    await t.at(HOUR, { notify: 'Hi' });
+    expect(t.world.changes).toBeGreaterThan(0);
+    const w = await only(t);
+    expect(wakeNotes(w, 'Berry', NINE)).toEqual([{ id: `${w.id}:${NINE + HOUR}`, at: NINE + HOUR, title: 'Berry', body: 'Hi' }]);
+    expect(wakeNotes(w, 'Berry', NINE + HOUR)).toEqual([]);
+    await t.at(3 * HOUR);
+    expect((await t.wakes.list()).flatMap((x) => wakeNotes(x, '', NINE))).toHaveLength(1);
+  });
+
+  it('a daily wake has its next ones, up to its expiry and at most 7', async () => {
+    const t = setup();
+    await t.at(HOUR, { notify: 'Hi', repeat: 'daily', expires: local(NINE + 30 * DAY) });
+    await t.at(2 * HOUR, { notify: 'Ho', repeat: 'daily', expires: local(NINE + 2 * DAY + 3 * HOUR) });
+    const counts = (await t.wakes.list()).map((w) => wakeNotes(w, '', NINE).length);
+    expect(counts).toEqual([7, 3]);
+  });
+
+  it('a tap fires that wake before an earlier one, once, within the limits', async () => {
+    const t = setup();
+    await t.at(HOUR, { notify: 'first' });
+    await t.at(2 * HOUR, { notify: 'second' });
+    const second = (await t.wakes.list())[1];
+    t.clock.advance(3 * HOUR);
+    const id = `${second.id}:${second.due}`;
+    void t.wakes.tapped(id);
+    await t.open();
+    await t.wakes.tapped(id);
+    expect(t.notes()).toEqual(['+120']);
+    t.world.perDay = 1;
+    t.clock.advance(HOUR);
+    await t.wakes.tapped(`${(await t.wakes.list())[0].id}:0`);
+    expect(t.notes()).toEqual(['+120']);
+  });
+
+  it("follows the user's wake limits", async () => {
+    const t = setup();
+    t.world.perDay = 1;
+    t.world.gapMs = 0;
+    expect((await t.at(HOUR)).ok).toBe(true);
+    expect(await t.at(HOUR + MIN)).toEqual({ ok: false, limit: 'self-started turns per day: at most 1' });
+    t.world.perDay = 2;
+    expect((await t.at(HOUR + MIN)).ok).toBe(true);
+  });
+
+  it('keeps the local time after a change of time zone', async () => {
+    const t = setup();
+    await t.open();
+    await t.at(HOUR, { repeat: 'daily' });
+    const w = await only(t);
+    const due = w.due!;
+    w.due = due - 3 * HOUR + DAY; // as another zone worked it out
+    t.world.zone = 'B';
+    await t.open();
+    expect((await only(t)).due).toBe(due + DAY);
+  });
+
+  it('tells her a changed rule once', async () => {
+    const t = setup();
+    await t.wakes.tell('The user changed it.');
+    expect((await t.wakes.moment()).skipped).toEqual(['The user changed it.']);
+    expect((await t.wakes.moment()).skipped).toEqual([]);
   });
 });

@@ -233,6 +233,7 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
   const t = useT();
   const s = useTheme().semantic;
   if (m.item.kind === 'consent' || m.item.kind === 'undo') return <DeedRow item={m.item} />;
+  if (m.item.kind === 'notifications') return <NotificationsRow state={m.item.state} />;
   if (m.item.kind !== 'notice') return null;
   const { code, retry } = m.item;
   const toSettings = code === 'no-key' || code === 'bad-key';
@@ -253,6 +254,27 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
 }
 
 /** Something she did or asks to do, worded by the system, with its buttons (navigation §4.7). */
+function NotificationsRow({ state }: { state: Extract<SystemItem, { kind: 'notifications' }>['state'] }) {
+  const shell = useShell();
+  const t = useT();
+  const s = useTheme().semantic;
+  return (
+    <View
+      role="status"
+      testID="notifications-item"
+      style={{ alignSelf: 'center', maxWidth: '92%', gap: space.xs, alignItems: 'center', paddingVertical: space.s, paddingHorizontal: space.m, borderRadius: radius.m, backgroundColor: s['surface-sunken'] }}
+    >
+      <Text role="caption" align="center">{t('shell.notify_ask', { name: shell.herName })}</Text>
+      {state === 'open' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
+          <Button size="small" tone="soft" onPress={() => void shell.conversation.allowNotifications(true)}>{t('shell.consent_allow')}</Button>
+          <Button size="small" tone="ghost" onPress={() => void shell.conversation.allowNotifications(false)}>{t('shell.notify_not_now')}</Button>
+        </View>
+      ) : <Text role="caption" color="muted" align="center">{t(`shell.notify_${state}`)}</Text>}
+    </View>
+  );
+}
+
 function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo' }> }) {
   const shell = useShell();
   const t = useT();

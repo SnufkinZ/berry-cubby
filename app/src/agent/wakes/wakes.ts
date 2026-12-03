@@ -8,6 +8,7 @@ import type { Random } from '../foundation/random';
 import type { Files } from '../log/files';
 import type { Perception } from '../mind';
 import type { TypeName } from '../../protocol/persistence';
+import type { Note } from '../../notifications/rules';
 
 export type When =
   | { at: string }
@@ -19,6 +20,8 @@ export interface WakeRequest {
   note: string;
   when: When;
   repeat?: 'daily';
+  /** Time wakes: the text of a notification, written now (design_notifications). */
+  notify?: string;
   expires?: string;
 }
 export interface Wake extends WakeRequest {
@@ -34,6 +37,8 @@ export interface Wake extends WakeRequest {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 export const LIMITS = { perDay: 6, pending: 10, gapMs: 30 * 60_000, repeating: 3, lateMs: 12 * HOUR, daysKept: 7 } as const;
+/** A daily wake's notifications are scheduled this far ahead: the app may stay closed. */
+const DAYS_AHEAD = 7;
 /** A local day starts at 04:00, as a session's does (§4.7). */
 const DAY_START = 4 * HOUR;
 
@@ -49,6 +54,11 @@ export interface WakeSources {
   /** When the user last wrote. */
   lastUserAt(): Promise<number | undefined>;
   greeting(): Promise<boolean>;
+  /** The user's limits; the defaults without it. */
+  limits?: () => { perDay: number; gapMs: number };
+  /** Her wakes changed. */
+  onChange?: () => void;
+  zone?: () => string;
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
 }
 
@@ -59,6 +69,8 @@ interface State {
   skipped: string[];
   /** The last local day that was greeted. */
   greeted?: string;
+  /** The time zone the due times were worked out in. */
+  zone?: string;
 }
 
 export const localDay = (ms: number) => {
@@ -81,6 +93,8 @@ export class Wakes {
   private state: State = { wakes: [], started: [], skipped: [] };
   private loaded: Promise<void> | null = null;
   private tail: Promise<void> = Promise.resolve();
+  /** The wake whose notification was tapped goes first. */
+  private tappedId: string | null = null;
   private timer: unknown = null;
   /** The day the app was opened on, until it is greeted. */
   private openedDay: string | null = null;
@@ -95,7 +109,9 @@ export class Wakes {
       this.dropExpired(now);
       const refuse = (limit: string) => ({ ok: false as const, limit });
       const { wakes, started } = this.state;
+      const { perDay, gapMs } = this.limits;
       if (wakes.length >= LIMITS.pending) return refuse(`pending wakes: at most ${LIMITS.pending}`);
+      if (r.notify !== undefined && !('at' in r.when)) return refuse('only time wakes notify');
       if (r.repeat && !('at' in r.when)) return refuse('only time wakes repeat');
       if (r.repeat && wakes.filter((w) => w.repeat).length >= LIMITS.repeating) return refuse(`repeating wakes: at most ${LIMITS.repeating}`);
       const wake: Wake = { ...r, id: this.s.random.id('wake'), setAt: now, expiresAt: now + LIMITS.daysKept * DAY };
@@ -104,20 +120,20 @@ export class Wakes {
         if (Number.isNaN(due)) return refuse('at must be a local time like 2026-12-04T09:00');
         while (r.repeat && due <= now) due = nextDay(due);
         if (due <= now) return refuse('that time has passed');
-        const near = (a: number, b: number) => Math.abs(a - b) < LIMITS.gapMs;
+        const near = (a: number, b: number) => Math.abs(a - b) < gapMs;
         const clash = (w: Wake) => {
           if (w.due === undefined) return false;
           if (near(w.due, due)) return true;
           if (!w.repeat && !r.repeat) return false;
           const apart = Math.abs(w.due - due) % DAY;
-          return Math.min(apart, DAY - apart) < LIMITS.gapMs && (!!w.repeat && w.due <= due || !!r.repeat && due <= w.due);
+          return Math.min(apart, DAY - apart) < gapMs && (!!w.repeat && w.due <= due || !!r.repeat && due <= w.due);
         };
         const other = wakes.find(clash);
-        if (other) return refuse(`minimum gap: ${LIMITS.gapMs / 60_000} minutes between wakes (${other.id} is at ${stamp(other.due!)})`);
+        if (other) return refuse(`minimum gap: ${gapMs / 60_000} minutes between wakes (${other.id} is at ${stamp(other.due!)})`);
         const day = localDay(due);
         const planned = wakes.filter((w) => w.due !== undefined && (localDay(w.due) === day || (w.repeat && w.due <= due && w.expiresAt >= due))).length;
         const had = started.filter((at) => localDay(at) === day).length;
-        if (planned + had >= LIMITS.perDay) return refuse(`self-started turns per day: at most ${LIMITS.perDay}`);
+        if (planned + had >= perDay) return refuse(`self-started turns per day: at most ${perDay}`);
         wake.due = due;
         wake.expiresAt = Math.max(wake.expiresAt, due + LIMITS.lateMs);
       }
@@ -161,6 +177,14 @@ export class Wakes {
     });
   }
 
+  /** A line for her next moment block. */
+  tell(line: string): Promise<void> {
+    return this.serial(async () => {
+      this.state.skipped = cap([...this.state.skipped, line], LIMITS.pending);
+      await this.save();
+    });
+  }
+
   // ─── the app's side ────────────────────────────────────────────────────
 
   /** A passive perception: the app was opened, or something her triggers wait for. */
@@ -176,6 +200,14 @@ export class Wakes {
           (when.trigger === 'record-changed' && p.kind === 'record-changed' && p.type === when.type && (!when.id || when.id === p.id));
         if (came) w.came = now;
       }
+      await this.step();
+    });
+  }
+
+  /** A notification was tapped; its wake fires now if it has not yet and the limits allow. */
+  tapped(note: string): Promise<void> {
+    return this.serial(async () => {
+      this.tappedId = note.slice(0, note.lastIndexOf(':'));
       await this.step();
     });
   }
@@ -199,6 +231,7 @@ export class Wakes {
     const before = JSON.stringify(st);
     st.started = st.started.filter((at) => now - at < 2 * DAY);
     this.dropExpired(now);
+    this.rebase(now);
     for (const w of [...st.wakes]) {
       // Of a daily wake's missed days, only the latest counts.
       while (w.repeat && w.due !== undefined && nextDay(w.due) <= now) w.due = nextDay(w.due);
@@ -215,7 +248,7 @@ export class Wakes {
     const ready = st.wakes.flatMap((w) => {
       const at = dueAt(w);
       return at !== undefined && at <= now ? [{ w, at }] : [];
-    }).sort((a, b) => a.at - b.at);
+    }).sort((a, b) => Number(b.w.id === this.tappedId) - Number(a.w.id === this.tappedId) || a.at - b.at);
 
     let fired: Parameters<WakeSources['fire']>[0] | undefined;
     if (ready.length && this.left(now) === 0) {
@@ -240,7 +273,10 @@ export class Wakes {
         fired = { kind: 'greeting', id: `greeting:${today}`, at: new Date(now).toISOString() };
       }
     }
-    if (fired) st.started.push(now);
+    if (fired) {
+      st.started.push(now);
+      this.tappedId = null;
+    }
     // Saved before the turn starts, so a wake never fires twice.
     if (JSON.stringify(st) !== before) await this.save();
     if (fired) this.s.fire(fired);
@@ -249,11 +285,11 @@ export class Wakes {
 
   private left(now: number) {
     const today = localDay(now);
-    return Math.max(0, LIMITS.perDay - this.state.started.filter((at) => localDay(at) === today).length);
+    return Math.max(0, this.limits.perDay - this.state.started.filter((at) => localDay(at) === today).length);
   }
 
   private gapEnd() {
-    return Math.max(0, ...this.state.started) + LIMITS.gapMs;
+    return Math.max(0, ...this.state.started) + this.limits.gapMs;
   }
 
   /** A wake has had its turn: a daily one moves on, any other is removed. */
@@ -264,6 +300,32 @@ export class Wakes {
       if (w.due <= w.expiresAt) return;
     }
     this.state.wakes = this.state.wakes.filter((x) => x !== w);
+  }
+
+  /** After a change of time zone, times mean the new local time. */
+  private rebase(now: number) {
+    const zone = this.s.zone?.();
+    if (!zone || zone === this.state.zone) return;
+    const moved = this.state.zone !== undefined;
+    this.state.zone = zone;
+    if (!moved) return;
+    for (const w of this.state.wakes) {
+      if (w.due === undefined || !('at' in w.when)) continue;
+      const said = new Date(w.when.at);
+      if (!w.repeat) {
+        w.expiresAt += Math.max(0, said.getTime() - w.due);
+        w.due = said.getTime();
+        continue;
+      }
+      const due = new Date(w.due);
+      due.setHours(said.getHours(), said.getMinutes(), 0, 0);
+      w.due = due.getTime();
+      if (w.due <= now) w.due = nextDay(w.due);
+    }
+  }
+
+  get limits() {
+    return this.s.limits?.() ?? LIMITS;
   }
 
   private skip(w: Wake, why: string) {
@@ -318,9 +380,21 @@ export class Wakes {
     }
   }
 
-  private save() {
-    return this.s.files.write(this.s.path, JSON.stringify(this.state));
+  private async save() {
+    await this.s.files.write(this.s.path, JSON.stringify(this.state));
+    this.s.onChange?.();
   }
+}
+
+/** The notifications a wake asks for, its next ones only (design_notifications §3). */
+export function wakeNotes(w: Wake, title: string, now: number): Note[] {
+  if (w.notify === undefined || w.due === undefined) return [];
+  const out: Note[] = [];
+  for (let at = w.due; at <= w.expiresAt && out.length < DAYS_AHEAD; at = nextDay(at)) {
+    if (at > now) out.push({ id: `${w.id}:${at}`, at, title, body: w.notify });
+    if (!w.repeat) break;
+  }
+  return out;
 }
 
 /** A wake in her words. */
@@ -331,5 +405,5 @@ export function wakeLine(w: Wake): string {
     : when.trigger === 'room-opened' ? `when they open room "${when.room}"`
     : when.trigger === 'record-changed' ? `when ${when.id ? `the ${when.type} ${when.id}` : `a ${when.type}`} changes`
     : `when they have not written for ${when.hours} h`;
-  return `${w.id} ${what}, until ${stamp(w.expiresAt)}: ${w.note}`;
+  return `${w.id} ${what}, until ${stamp(w.expiresAt)}: ${w.note}${w.notify === undefined ? '' : ` (notification: "${w.notify}")`}`;
 }

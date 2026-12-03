@@ -19,6 +19,7 @@ export type SystemItem =
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
   | { kind: 'consent'; request: string; question: string; about: Deed; state: ItemState }
   | { kind: 'undo'; notice: string; deed: Deed; state: ItemState; restore?: boolean }
+  | { kind: 'notifications'; state: 'open' | 'allowed' | 'declined' | 'blocked' }
   | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] };
 
 export type Message =
@@ -36,6 +37,8 @@ export interface Conversation {
   send(text: string, context: { room: string; page: string }): void;
   answer(request: string, granted: boolean): void;
   undo(notice: string): void;
+  /** Answers the notifications item. */
+  allowNotifications(yes: boolean): Promise<void>;
   retry(message: string): void;
   delete(ids: string[]): Promise<void>;
   subscribe(listener: () => void): () => void;
@@ -63,6 +66,7 @@ export function createConversation(placeholderReply: () => string): Conversation
     },
     answer: () => {},
     undo: () => {},
+    allowNotifications: async () => {},
     retry: () => {},
     delete: async (ids: string[]) => store.remove(ids),
   });
@@ -110,6 +114,8 @@ export function createMindConversation(options: {
   newId: () => string;
   now?: () => Date;
   timers?: Timers;
+  /** Asking for notifications (design_notifications §3). */
+  notifications?: { onOffer(listener: () => void): () => void; allow(yes: boolean): Promise<'allowed' | 'declined' | 'blocked'> };
 }): Conversation & { dispose(): void } {
   const { mind, pacing, newId } = options;
   const now = options.now ?? (() => new Date());
@@ -196,6 +202,12 @@ export function createMindConversation(options: {
     sync();
   };
   const unsubscribe = mind.subscribe(onEvent);
+  const isOpenOffer = (m: Message) => m.from === 'system' && m.item.kind === 'notifications' && m.item.state === 'open';
+  const offOffer = options.notifications?.onOffer(() => {
+    if (held.some(isOpenOffer) || store.messages.some(isOpenOffer)) return;
+    held.push({ id: newId(), from: 'system', at: now(), item: { kind: 'notifications', state: 'open' } });
+    sync();
+  });
 
   // Restore the current session after a restart (navigation §4.7, "Persistence").
   void mind.start().then(async () => {
@@ -249,6 +261,10 @@ export function createMindConversation(options: {
     },
     answer: (request: string, granted: boolean) => void mind.answer?.(request, granted),
     undo: (notice: string) => void mind.undo?.(notice),
+    async allowNotifications(yes: boolean) {
+      const state = await options.notifications?.allow(yes);
+      if (state) store.update((m) => (isOpenOffer(m) ? ({ ...m, item: { kind: 'notifications', state } } as Message) : m));
+    },
     retry(message: string) {
       store.update((m) => (m.from === 'system' && m.item.kind === 'notice' && m.item.retry === message ? { ...m, item: { ...m.item, retry: undefined } } : m));
       turnRunning = true;
@@ -261,6 +277,7 @@ export function createMindConversation(options: {
     },
     dispose() {
       unsubscribe();
+      offOffer?.();
       if (timer !== null) timers.clear(timer);
     },
   });

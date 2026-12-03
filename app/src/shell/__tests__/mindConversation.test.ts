@@ -164,3 +164,28 @@ describe('consent and undo items', () => {
     expect(s.c.messages.slice(2)).toMatchObject([{ item: { kind: 'undo', state: 'open', restore: true } }, { item: { kind: 'consent', state: 'expired' } }]);
   });
 });
+
+it('asks about notifications under what she says, once, and shows the answer', async () => {
+  const f = fakeMind();
+  const t = fakeTimers();
+  let offer = () => {};
+  const answers: boolean[] = [];
+  const c = createMindConversation({
+    mind: f.mind, pacing: () => ({ charsPerSecond: 1000, pauseMs: 0 }), newId: () => `i${Math.random()}`, timers: t.timers,
+    notifications: {
+      onOffer: (l) => ((offer = l), () => {}),
+      allow: async (yes) => (answers.push(yes), 'blocked'),
+    },
+  });
+  f.mind.emit({ kind: 'turn-start', turn: 't' });
+  offer();
+  offer();
+  expect(c.messages).toHaveLength(0);
+  f.mind.emit({ kind: 'say', message: 'm', text: 'I will write at nine.', turn: 't' });
+  f.mind.emit({ kind: 'turn-end', turn: 't', reason: 'done' });
+  t.advance(10_000);
+  expect(c.messages.map((m) => m.from)).toEqual(['her', 'system']);
+  await c.allowNotifications(true);
+  expect(answers).toEqual([true]);
+  expect(c.messages[1]).toMatchObject({ item: { kind: 'notifications', state: 'blocked' } });
+});
