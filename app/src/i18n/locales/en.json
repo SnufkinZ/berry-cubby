@@ -81,6 +81,9 @@
   },
   "rooms": {
     "suspended": "This room is paused.",
+    "undo_code": "Undo {{name}}'s change",
+    "undo_code_whole": "Going back also removes changes made since to how this room looks.",
+    "afresh": "This room started afresh, because an older way of working could not read how it stood. Nothing was deleted: it comes back if the room works that way again.",
     "retry": "Retry",
     "fault_throw": "Test rollback",
     "fault_timeout": "Test time limit",
