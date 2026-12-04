@@ -20,6 +20,7 @@ import { EVENT_VALUE } from '../../template/ast.ts';
 import { evaluate, EvalError, HELPER_IMPLS, readProperty } from '../../logic/evaluate.ts';
 import type { SkyReading } from '../../blocks/skyClock.ts';
 import { CHROME, SKY, pageUsesChrome, pageUsesSky } from '../../template/skyBindings.ts';
+import { withLine } from './line.ts';
 import { pageBindings } from './skyPage.ts';
 import { expandTree, type Expansion, type NodeHandlers, type RoomExpansion } from '../../logic/expand.ts';
 
@@ -335,7 +336,7 @@ export class GuestRoom {
       return x;
     } catch (e) {
       this.renderDirty = false;
-      this.problem({ code: 'render_failed', detail: (e as Error).message });
+      this.problem({ code: 'render_failed', detail: withLine(e) });
       return null;
     } finally { this.data.endRender(); }
   }
@@ -378,7 +379,7 @@ export class GuestRoom {
       if (handler) this.call(handler, msg.value, h.locals);
       return true;
     } catch (e) {
-      this.problem({ node: msg.node, code: 'handler_failed', detail: (e as Error).message });
+      this.problem({ node: msg.node, code: 'handler_failed', detail: withLine(e) });
       return false;
     }
   }
@@ -428,7 +429,7 @@ export class GuestRoom {
             w.cb(unref(v), unref(old));
           }
         } catch (e) {
-          this.problem({ code: 'watch_failed', detail: (e as Error).message });
+          this.problem({ code: 'watch_failed', detail: withLine(e) });
           return false;
         }
       }

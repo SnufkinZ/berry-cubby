@@ -15,6 +15,8 @@ import { buildBlueprint, compileRoom } from '../../template/compile';
 import { fakeMeasurer } from '../../view/__tests__/fakeMeasurer';
 import { createTrialRender, variantFor, type Render } from '../../view/trialRender';
 import { createChecker } from '../checker';
+import { createCodeTrial } from '../codeTrial';
+import { herScript } from '../../template/script';
 import { classify } from '../classify';
 import { findingLine, findingLines, type Finding } from '../findings';
 import { checkLayout } from '../layer3';
@@ -37,6 +39,7 @@ function world(template: string, { script = '', timeoutMs, measure = true }: { s
   const room = 'board';
   openBlueprint(history, buildBlueprint(compileRoom(`<template blocks>${template}</template><script setup>${script}</script>`, room)), true);
   let renders = 0;
+  const acts: (string | undefined)[] = [];
   const checker = createChecker({
     head: r => history.head(r), pins: r => history.pins(r), provenance: (r, n) => history.provenance(r, n),
     pack: async () => (await measurer()).context().pack,
@@ -44,13 +47,14 @@ function world(template: string, { script = '', timeoutMs, measure = true }: { s
       renders++;
       return trial.render({ room: id, document, instance: { page, params }, variant: variantFor(variant, m.context()) });
     },
+    tryCode: createCodeTrial(r => { acts.push(r.act?.node); return engine.expand(r); }, async r => ({ instance: { page: r.page, params: r.params } })),
     ...(timeoutMs !== undefined && { timeoutMs }),
   });
   const check = (ops: PatchOp[], actor: Actor = 'her', base = history.head(room).version, id = 'p') =>
     checker.check({ room, base, patch: { id, ops }, actor, herRoom: false });
   const render = (variant: 'current' | 'narrow' = 'current') =>
     trial.render({ room, document: history.head(room).document, instance: { page: 'main', params: {} }, variant: variantFor(variant, m.context()) });
-  return { history, checker, check, render, room, renders: () => renders };
+  return { history, checker, check, render, room, store, acts, renders: () => renders };
 }
 const codes = (r: { errors: Finding[]; warnings: Finding[] }) => [...r.errors, ...r.warnings].map(f => f.code);
 const art = (over: Partial<Sheet> = {}, rest: Partial<Art> = {}): Art => ({ grain: 'block', base: [{ w: 2, h: 1, legend: { a: 'wool:cream' }, rows: ['aa'], ...over }], ...rest });
@@ -230,5 +234,62 @@ describe('arrange mode', () => {
     await page.move(1, cell(70));
     expect(failed).toHaveBeenLastCalledWith('stale');
     expect(w.history.head(w.room).version).toBe(2);
+  });
+});
+
+describe('code trial', () => {
+  const PAGE = '<stack id="root"><text-frame id="t">{{ n }}</text-frame><button id="b" @click="go">Go</button></stack>';
+  const START = "const n = useState('n', 0)\nfunction go() { n.value++ }";
+  const code = (written: string, data?: RoomDocument['data']): PatchOp[] => [{ op: 'script', ...herScript(written, data) }];
+  const tried = async (written: string, template = PAGE) => {
+    const w = world(template, { script: START });
+    return { w, r: await w.check(code(written)) };
+  };
+
+  it('passes code that works, and writes nothing while trying it', async () => {
+    const { w, r } = await tried("const n = useState('n', 0)\nfunction go() { n.value++; db.insert('note', { body: 'x' }) }");
+    expect(r.errors).toEqual([]);
+    expect(w.acts).toContain('trial/b');
+    expect(w.store.query({ id: 'x', hash: '', data: { read: ['note'], write: [] } }, { type: 'note' })).toMatchObject({ total: 0 });
+  });
+
+  it.each([
+    ['a crash when the page opens', "const n = computed(() => undefined.x)\nfunction go() {}", 'code-failed', /line 1/],
+    ['a crash in setup', "const n = 1\nmissing()\nfunction go() {}", 'code-failed', /line 2/],
+    ['a crash on tap', "const n = useState('n', 0)\nfunction go() {\n  n.value.a.b = 1\n}", 'control-failed', /line 3/],
+    ['an endless loop', "const n = useState('n', 0)\nfunction go() { for (;;) n.value++ }", 'control-failed', /timeout/],
+    ['a field that does not exist', "const n = useState('n', 0)\nfunction go() { db.insert('note', { nope: 'x' }) }", 'control-failed', /nope/],
+    ['a record that does not exist', "const n = useState('n', 0)\nfunction go() { db.update('note', 'none', { body: 'x' }) }", 'control-failed', /Record does not exist/],
+    ['a type the app cannot see', "const n = useState('n', 0)\nfunction go() { db.insert('no' + 'te', { body: 'x' }) }", 'control-failed', /cannot write note/],
+    ['state that grows too large', "const n = useState('n', 0)\nfunction go() { n.value = 'x'.repeat(70000) }", 'control-failed', /size limit/],
+  ])('finds %s', async (_what, written, finding, message) => {
+    const { w, r } = await tried(written);
+    expect(codes(r)).toEqual([finding]);
+    expect(r.ok).toBe(false);
+    expect(r.errors[0].message).toMatch(message);
+    expect(w.renders()).toBe(0);
+  });
+
+  it('only warns about a control that failed before', async () => {
+    const w = world(PAGE, { script: "const n = useState('n', 0)\nfunction go() { missing() }" });
+    const r = await w.check(code("const n = useState('n', 1)\nfunction go() { missing() }"));
+    expect([r.ok, codes(r)]).toEqual([true, ['control-failed']]);
+  });
+
+  it('tries different controls before copies, at most 40, and says how many it left', async () => {
+    const list = '<stack id="root"><stack v-for="i in items" :key="i" id="row"><button id="b" @click="go">Go</button></stack><button id="last" @click="go">Go</button></stack>';
+    const items = `const items = Array.from({ length: 45 }, (_, i) => i)\n${START}`;
+    const w = world(list, { script: items });
+    const r = await w.check(code(items + '\nconst more = 1'));
+    expect(r.errors.filter(f => f.code === 'control-failed')).toEqual([]);
+    expect(w.acts.filter(Boolean)).toHaveLength(40);
+    expect(w.acts.filter(Boolean).slice(0, 2)).toEqual(['trial/b#0', 'trial/last']);
+    expect(r.warnings.find(f => f.code === 'untried')?.message).toMatch(/^6 controls/);
+  });
+
+  it('is not run for a change of the picture', async () => {
+    const w = world(PAGE, { script: START });
+    await w.check([{ op: 'text', node: 't', text: ['Hi'] }]);
+    expect(w.acts).toEqual([]);
   });
 });

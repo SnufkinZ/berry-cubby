@@ -47,6 +47,8 @@ export interface CheckerSources {
   provenance(room: string, node: string): Provenance;
   pack(): Promise<StylePack>;
   render(r: { room: string; page: string; params: Params; document: RoomDocument; variant: VariantName }): Promise<Render>;
+  /** Runs changed code before it is committed; without it, code is only drawn. */
+  tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params }): Promise<Finding[]>;
   timeoutMs?: number;
 }
 
@@ -114,8 +116,11 @@ export function createChecker(src: CheckerSources) {
         }
         const vocabulary = checkVocabulary(document, pack);
         if (vocabulary.some(f => f.severity === 'error')) return { ...refuse(vocabulary, [], document), size, sizeReasons: reasons };
+        const tried = head.document.script !== document.script
+          ? await src.tryCode?.({ room: r.room, before: head.document, document, params: page => (r.instance?.page === page ? r.instance.params : {}) }) ?? [] : [];
+        if (tried.some(f => f.severity === 'error')) return { ...refuse([...vocabulary, ...tried], [], document), size, sizeReasons: reasons };
         const rendered = document.blocks ? await layout(r, head.document, document) : [];
-        const findings = [...vocabulary, ...mergeVariants(rendered)];
+        const findings = [...vocabulary, ...tried, ...mergeVariants(rendered)];
         const errors = findings.filter(f => f.severity === 'error');
         return { ok: !errors.length, errors, warnings: findings.filter(f => f.severity === 'warning'), size, sizeReasons: reasons,
           checked: document.blocks ? [...VARIANTS] : [], document };

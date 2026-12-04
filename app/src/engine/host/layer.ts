@@ -498,15 +498,17 @@ export type TrialResult =
   | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string }
   | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit'; detail: string };
 export type TrialInstance = Omit<PageInstance, 'instance'>;
+/** One thing the user could do; its node is an id of the expansion. */
+export type TrialAct = Extract<RenderMessage, { type: 'event' | 'input' }>;
 export interface TrialExpansion {
-  expand(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading }): Promise<TrialResult>;
+  expand(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; act?: TrialAct }): Promise<TrialResult>;
 }
 
-/** Runs a scratch runtime: load from the committed checkpoint, open one page, settle its queries, discard. */
+/** Runs a scratch runtime: load from the committed checkpoint, open one page, settle its queries, do one act, discard. */
 async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: RoomPackage,
-  instance: TrialInstance, sky: SkyReading | undefined): Promise<TrialResult> {
+  instance: TrialInstance, sky?: SkyReading, act?: TrialAct): Promise<TrialResult> {
   const fail = (e: unknown): TrialResult => e instanceof Fault ? { ok: false, reason: e.reason as Failure, detail: e.message }
-    : e instanceof DataError ? { ok: false, reason: e.code === 'data_limit' ? 'data_limit' : 'data_unavailable', detail: e.message }
+    : e instanceof DataError ? { ok: false, reason: e.code === 'data_limit' || e.code === 'data_unavailable' ? e.code : 'error', detail: e.message }
     : { ok: false, reason: 'error', detail: e instanceof Error ? e.message : 'Trial expansion failed' };
   let id: number | undefined;
   try {
@@ -543,6 +545,11 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
       if (render?.type === 'patch') tree = patchTree(tree.tree, render);
     }
     if (!tree.ok) throw new Error('Invalid trial render: ' + tree.reason);
+    if (act) {
+      const at = now(), idBase = store?.idBase() ?? 'trial';
+      const done = await run({ kind: 'message', msg: act, now: at, idBase, budgetMs: limits.messageMs });
+      store?.rehearse(pkg, done.checkpoint, done.writes ?? [], at, idBase);
+    }
     const root = tree.tree.roots[TRIAL_INSTANCE];
     if (root === undefined) throw new Error('Trial page has no root');
     return { ok: true, root, nodes: tree.tree.nodes, revision };
@@ -562,8 +569,8 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
   const schedule: Schedule = job => { tail = tail.then(job, job); };
   let unsubscribe: (() => void) | undefined;
   return {
-    expand({ pkg, instance, sky }) {
-      return new Promise<TrialResult>(resolve => schedule(async () => resolve(await expandTrial(core, store, pkg, instance, sky))));
+    expand({ pkg, instance, sky, act }) {
+      return new Promise<TrialResult>(resolve => schedule(async () => resolve(await expandTrial(core, store, pkg, instance, sky, act))));
     },
     open(room, props = {}) {
       const pkg = Object.hasOwn(bundled, room.id) ? bundled[room.id] : external?.enabled() ? external.resolve(room.id) : undefined;

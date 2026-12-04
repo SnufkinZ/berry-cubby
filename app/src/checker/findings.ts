@@ -8,6 +8,7 @@ export type FindingCode =
   | 'depth' | 'data-steps' | 'pairing' | 'one-me'
   | 'skin-fit' | 'text-overflow' | 'tap-size' | 'control-covered' | 'me-covered' | 'containment' | 'text-covered'
   | 'contrast' | 'canvas-width'
+  | 'code-failed' | 'control-failed' | 'untried'
   | 'render-failed' | 'render-problem' | 'unverified' | 'timeout';
 
 export interface Finding {

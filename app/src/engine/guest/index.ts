@@ -2,6 +2,7 @@ import { toRaw } from '@vue/reactivity';
 import type { Checkpoint, Turn } from '../types';
 import type { NavigateRequest } from '../../protocol';
 import { GuestRoom, type CompiledRoom } from './room';
+import { withLine } from './line';
 import { encode } from './wire';
 import { GuestData } from './data';
 import { DataError } from '../../data/schema';
@@ -64,8 +65,7 @@ let rebuilding: Checkpoint | undefined;
 let failure: string | undefined;
 
 function diagnostic(e: unknown) {
-  const value = e instanceof Error ? e.message : e;
-  return typeof value === 'string' ? value.slice(0, 300) : 'guest exception';
+  return withLine(e).slice(0, 300);
 }
 
 /** The native core retains the callable privately. No bridge is installed on the global object. */

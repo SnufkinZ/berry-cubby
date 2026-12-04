@@ -5,6 +5,7 @@ import { narrowestColumn } from '../../blocks/grid';
 import { BLOCK_VOCABULARY, type PropKind } from '../../render/vocabulary';
 import type { Tool } from '../runner/agentMind';
 import { LIMITS } from '../wakes/wakes';
+import { MAX_CONTROLS } from '../../checker/codeTrial';
 import { schema } from '../../data/schema';
 import { SCRIPTS_ON } from './scriptSwitch';
 
@@ -85,7 +86,7 @@ Record types: ${Object.entries(schema).map(([type, fields]) => `${type} {${Objec
 Anything the user would miss goes in records, not in useState; useState is for how the room stands now.
 Writes run only inside what the user's tap or input starts, at most 100 at once. Opening the room never writes. There are no timers, no clock ticks and no network: something that moves by itself is art frames.
 Removed and overwritten values can be got back: data.history, data.restore. With from room and version it takes back what that version's code wrote.
-What the check proves: the code can be read, the names the pages use exist, and the pages can be drawn. It does not prove that it does what they asked. Think it through, and say so if you are not sure.
+What the check proves: the code can be read, the names the pages use exist, every page opens, and up to ${MAX_CONTROLS} controls were tried once in a scratch copy without a crash, a limit or a refused write. Nothing was written. A line number in a finding counts the lines room.view script shows. It does not prove that it does what they asked. Think it through, and say so if you are not sure.
 
 A whole example. Add a counter to a room:
 [{"op":"script.edit","find":"function save()","with":"const taps = useState('taps', 0)\\nfunction tap() { taps.value++ }\\n\\nfunction save()"},

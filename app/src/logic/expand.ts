@@ -73,7 +73,7 @@ export function expandTree(
       try {
         v = propValue(evaluateBinding(x, e, suffix));
       } catch (err) {
-        throw new EvalError(`${id} :${k}: ${(err as Error).message}`);
+        throw new EvalError(`${id} :${k}: ${(err as Error).message}`, { cause: err });
       }
       if (v !== undefined) props[k] = v;
     }
@@ -113,7 +113,7 @@ export function expandTree(
           try {
             segs.push(...toSegments(evaluateBinding(part.e, e, suffix)));
           } catch (err) {
-            throw new EvalError(`${id} text: ${(err as Error).message}`);
+            throw new EvalError(`${id} text: ${(err as Error).message}`, { cause: err });
           }
         }
       }
