@@ -1,6 +1,6 @@
 import { dataLimits, type RoomTypes, type StoredCheckpoint, type StorageRoom } from '../protocol/persistence';
 import { compileQuery } from './query';
-import { Catalog, fieldsToIds, fieldsToNames, nameIn, queryToIds, rowToNames, specOfDef, writeToIds } from './catalog';
+import { Catalog, isBuiltIn, fieldsToIds, fieldsToNames, nameIn, queryToIds, rowToNames, specOfDef, writeToIds } from './catalog';
 import { checkType, DataError, fieldsFor, reject, sameValue, specsOf, type Bindings, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type TypeSpec, type Types, type Write } from './schema';
 import { migrateToIds, readCatalog, removedFields, removedTypes, restoreRemovedField, restoreRemovedType, reviveType } from './structures';
 import type { Entry } from './catalog';
@@ -176,9 +176,15 @@ export class DataStore {
     this.catalogCache ??= this.read(db => readCatalog(db));
     return this.catalogCache.with(pending);
   }
+  /** The store's types as a room's trial needs them: with what its change would make, and the types its binding names that the store never had. */
+  private catalogFor(room?: { types?: RoomTypes; pending?: RoomTypes }): Catalog {
+    const base = this.catalog();
+    const fresh = Object.entries(room?.types ?? {}).filter(([, d]) => d && typeof d.id === 'string' && !base.entry(d.id) && !isBuiltIn(d.id));
+    return fresh.length || room?.pending ? base.with({ ...Object.fromEntries(fresh), ...room?.pending }) : base;
+  }
   /** The types as a room sees them (§4.1.1); without a room, as she does. */
   view(room?: { types?: RoomTypes; pending?: RoomTypes }, hidden = false): Bindings {
-    return this.catalog(room?.pending).view(room?.types, hidden);
+    return this.catalogFor(room).view(room?.types, hidden);
   }
   /** Specs by the names a room, or she, uses. */
   types(room?: { types?: RoomTypes; pending?: RoomTypes }): Types {
@@ -204,7 +210,7 @@ export class DataStore {
   }
   /** Checks a room's query as `query` would. */
   checkQuery(pkg: StorageRoom, q: Query) {
-    compileQuery(queryToIds(this.view(pkg), q), this.catalog(pkg.pending).ids());
+    compileQuery(queryToIds(this.view(pkg), q), this.catalogFor(pkg).ids());
   }
   /** Call after a transaction that may have changed types. */
   typesChanged() {
@@ -331,7 +337,7 @@ export class DataStore {
   query(pkg: StorageRoom, q: Query, hidden = false): Results[string] {
     grant(pkg.data, q.type, false);
     const view = this.view(pkg, hidden);
-    const { where, args, limit, order } = compileQuery(queryToIds(view, q), this.catalog(pkg.pending).ids());
+    const { where, args, limit, order } = compileQuery(queryToIds(view, q), this.catalogFor(pkg).ids());
     const out = (row: RawRow) => rowToNames(view, decode(row));
     return available(() => {
       const db = this.db();
@@ -361,7 +367,7 @@ export class DataStore {
     if (new TextEncoder().encode(encoded).length > dataLimits.persistedBytes) throw new DataError('data_limit', 'Room state exceeds its size limit');
     const stateChanged = !previous || encoded !== persisted(previous);
     if (!stateChanged && !writes.length) return expectedRevision;
-    const view = this.view(pkg), cat = this.catalog(pkg.pending);
+    const view = this.view(pkg), cat = this.catalogFor(pkg);
     const committed = available(() => {
       const db = this.db();
       return transaction(db, () => {
@@ -399,7 +405,7 @@ export class DataStore {
     if (new TextEncoder().encode(JSON.stringify({ state: cp.state, dates: cp.dates, random: cp.random })).length > dataLimits.persistedBytes)
       throw new DataError('data_limit', 'Room state exceeds its size limit');
     if (!turns.some(t => t.writes.length)) return read();
-    const view = this.view(pkg), cat = this.catalog(pkg.pending);
+    const view = this.view(pkg), cat = this.catalogFor(pkg);
     return available(() => {
       const db = this.db();
       db.execSync('BEGIN IMMEDIATE');

@@ -251,6 +251,15 @@ describe('types', () => {
     expect(h.store.records({ type: 'expense' }).items[0]).toMatchObject({ type: 'expense', title: 'Lunch', amount: { minor: 1250, currency: 'EUR' } });
   });
 
+  it('renders a page whose code queries a type the same change defines', async () => {
+    const h = home();
+    const list = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'text-frame', id: 'new.2', text: '{{ spent.length }} spent' } };
+    const code = { op: 'script', script: "const all = useQuery({ type: 'expense' })\nconst spent = computed(() => all.value?.items ?? [])\nfunction add() { db.insert('expense', { title: 'Lunch', amount: { minor: 1, currency: 'EUR' } }) }" };
+    const result = await run(h, [expense, button, list, code]);
+    expect(result.output).toMatch(/Done/);
+    expect(h.store.storedTypes()).toHaveProperty('expense');
+  });
+
   it('leaves neither the type nor the code when either fails', async () => {
     const cases: unknown[][] = [
       [{ ...expense, fields: { amount: { kind: 'price' } } }, button, good],
