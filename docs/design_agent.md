@@ -103,8 +103,7 @@ How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
   leave a notification she wrote in advance (§4.11).
 - The mind's mechanisms: emotion, beliefs, subconscious, personality
   parameters, layer 4.
-- Source patches (her scripts) and data-schema patches. She makes structural
-  patches only, art included.
+- Data-schema patches, new rooms and new pages.
 - Live verification of providers other than OpenAI.
 
 ## 3. Boundary and Ownership
@@ -402,12 +401,12 @@ Longer output is cut, and the cut is stated in the output.
 | Tool | Arguments | Backed by | Returns |
 |---|---|---|---|
 | `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`, `script`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
-| `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
+| `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance`, `tells` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
 | `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
 | `records.write` | `op`: `create` \| `update` \| `delete`, with `type`, `id`, `fields`, `mine?` (create only), `reason` | data layer | the record id, or a consent request (§4.6) |
 | `data.history` | `what` (`changes` \| `trash`), `type?`, `id?`, `room?`, `limit?` | data layer §5.11 | earlier values or the trash |
 | `data.backups` | `backup?`, `type?`, `limit?` | data layer §5.11 | the backups, or the records in one |
-| `data.restore` | `from` (`history` \| `trash` \| `room` \| `backup`) with `seq`, `id`, `room` and `since`, or `backup`, `type?` and `id?` | data layer §5.11; a backup is made first | what came back. No consent and no notice |
+| `data.restore` | `from` (`history` \| `trash` \| `room` \| `backup`) with `seq`, `id`, `room` and `since` or `version`, or `backup`, `type?` and `id?` | data layer §5.11; a backup is made first | what came back. No consent and no notice |
 | `memory.list` | — | her memory directory (§4.8) | paths with one-line descriptions |
 | `memory.read` | `path` | her memory directory | the file text; counts a use (§5.6) |
 | `memory.write` | `path`, `content`, `mode: 'replace' \| 'append'` | her memory directory: `notebook/` only | ok |
@@ -438,6 +437,24 @@ shows her exactly what she placed.
   `elseIf`, `else`, `for` with `key`, and `model`. The tool parses them into the
   stored form. She sees them in the same form in `room.view`. Handlers name
   functions the room already has.
+- **She writes the room's code (ADR-0008).** Two more ops, `{op:'script',
+  script}` (the whole script) and `{op:'script.edit', find, with}` (`find` must
+  occur exactly once), each on the script as `room.view` shows it at `base`. The
+  tool parses the result, refuses imports, exports, top-level destructuring and
+  more than 32 KiB, adds the stored first and last line, and puts one `script`
+  patch op in the patch.
+  - **The manifest is made for her.** Each record type whose name the script
+    holds as a string is granted: to write if the script uses `db`, else to
+    read. Grants the room has already stay.
+  - **She tells, the user is not asked.** A call with code needs `tells`: one
+    sentence, in the user's language, on what works differently for them. The
+    undo notice shows it. The user is never shown code.
+  - The database is backed up before the change (data layer §5.11). If no copy
+    can be made, the change still runs: code alone touches no record.
+  - **Where it is off**, the ops are refused and the manual leaves the `code`
+    chapter out. One switch per platform: web on, Android and iOS off.
+  - `data.restore` from a room with `version` takes back what the room wrote
+    while that version's code ran, until the next version that changed the code.
 - **Record writes are idempotent too**, by a key derived from the tool call
   id (data layer §5.8). Every write is recorded with actor `her`.
 - **Who owns what she creates** (the author's decision, 2026-12-03). In a

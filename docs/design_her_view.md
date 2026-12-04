@@ -69,8 +69,8 @@ The showcase runs everything on the phone (ADR-0007; building system §12).
 
 **Non-goals**
 
-- Source patches and their script checks (building system §12). She makes
-  only structural patches here.
+- Type checks, tests she writes and a second model's review of her code
+  (building system §12).
 - The full release matrix: three locales, every pack, the lighting layer at
   every keyframe. That matrix belongs to the release gate for official
   content (block world §7.1).
@@ -230,10 +230,11 @@ stacked. A region is at most 48×48 blocks.
 
 **`history`**: the last 10 history entries (actor, kind, reason, changed ids)
 and, for `node`, its provenance. A user's undo or removal of something hers
-is marked `← undid yours` (patch_log §4.6).
+is marked `← undid yours` (patch_log §4.6). A version that changed the script
+is marked `(code)`.
 
 **`script`**: the room's script as it was written, so that she knows what a
-name holds before she uses it.
+name holds before she uses it. The app's own first and last line are left out.
 
 ### 4.4 Checker
 
@@ -345,6 +346,9 @@ These are the author's rules of 2026-11-28, for structural patches:
      least 3 nodes.
 3. **Everything else is `small`.**
 
+Code counts for nothing here: a change is sized by its picture alone
+(ADR-0008).
+
 `reasons` says which rule fired, naming the nodes. The agent copies the
 reasons into the consent question (design_agent §4.6). Undo and redo by her
 are classified on their outcome, as patch_log §4.4 requires.
@@ -438,7 +442,7 @@ The agent shows her "checking…" state while a check runs.
 | The room's bindings can't be read | Its runtime is opened for the check. If that fails, the check fails with `render-failed`; nothing is committed |
 | The renderer raises a problem during the trial render | It is reported as a layer-3 error, `render-problem`, with the renderer's message |
 | The patch touches a page that is not open | The page is rendered offscreen like any other |
-| The check exceeds 5 s | It fails with `timeout`; nothing is committed |
+| The check exceeds 5 s, or 15 s when the script changed (then every page is laid out) | It fails with `timeout`; nothing is committed |
 
 **Validation**
 

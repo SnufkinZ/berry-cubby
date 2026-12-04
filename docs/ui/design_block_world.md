@@ -691,7 +691,7 @@ How her changes reach the screen depends on the scripts switch (ADR-0001).
 
 **Scripts off: structural patches.** Changes to a room, hers and the user's
 from arrange mode, arrive as structural patches (building system §11). A
-patch never contains script code; handlers in a patch only name functions
+patch then contains no script code; handlers in a patch only name functions
 the room already has. The checker validates a patch before it is committed.
 
 ```ts
@@ -716,7 +716,14 @@ type PatchOp =
   | { op: 'hide'; node: string; hidden: boolean }             // arrange mode's Hide
   | { op: 'art.put'; name: string; art: Art }                  // add, or replace by name
   | { op: 'art.remove'; name: string }
+  | { op: 'script'; script: string; data?: DataManifest }      // hers, where scripts are on
 ```
+
+**Scripts on: code in the same patch (ADR-0008).** `script` replaces the
+room's whole stored script, and its data manifest. A patch may hold only
+picture, only code, or both; nothing ties a piece of code to a piece of
+picture. What she writes and how it becomes the stored script is
+design_agent §4.5. A `script` op from the user is `not-allowed`.
 
 A `cell` without `anchor` keeps the node's current anchor when it moves or
 resizes a node, and is `start` for a node it adds, so resizing a sign that

@@ -65,7 +65,6 @@ back with it (building system §11).
   content-addressed parts (ADR-0006).
 
 **Non-Goals (this version)**
-- Code changes: the timeline admits them, but her scripts are off.
 - Undoing one older change while keeping later ones (a revert).
 - Data-schema patches (building system §11).
 - Sync, backup, and a server copy of the history (ADR-0003).
@@ -229,6 +228,12 @@ type Result =
   outcome: the patched tree for a change, or the document the undo or redo
   would produce. A preview of that document is available from `outcome`
   (§4.6).
+- **Code changes** (ADR-0008). A patch with a `script` op is accepted from her
+  only; from the user it is `not-allowed`. A version is the whole document, so
+  undo, redo and restore carry the script like the rest. Its differences hold
+  `script: true` when the script changed, and `HistoryEntry.script` says so. A
+  version by the user that changes the script has `affectsHers`, since only she
+  writes code.
 - `needs-consent` is not final. The caller asks the user and calls again
   with the same request and `consent: true`. If anything changed meanwhile,
   the call returns `stale` instead, and the caller previews again.
@@ -624,7 +629,6 @@ block world `applyOverlay`):
 
 ## 8. Deferred Scope
 
-- Code changes on the same timeline, when her scripts are on.
 - Revert: applying the inverse of one older change as a new change.
 - Restore and saved layouts used by her.
 - Offering official updates as blueprints the user or she may adopt.
