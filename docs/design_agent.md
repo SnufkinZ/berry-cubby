@@ -150,6 +150,7 @@ type Perception =
   | { kind: 'wake'; wake: string; at: string }              // one of her own wakes fired (§4.11)
   // these never start a turn; they wait for the next one (§5.2)
   | { kind: 'app-opened'; at: string }
+  | { kind: 'called-over'; at: string }                     // the app moved to another window (§4.13)
   | { kind: 'body'; event: BodyEvent; at: string }          // navigation §4.8
   | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
       // only entries with actor 'user' and affectsHers (patch_log §4.6)
@@ -199,8 +200,8 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   not. The log records a `withdrawn` line, and the read filter (§4.7)
   treats withdrawn bubbles as never said: they are left out of
   `loadEarlier`, the carried-over messages, the chat index and phase 1.
-- Passive perceptions (`app-opened`, `body`, `room-changed`, `room-opened`,
-  `record-changed`) are collected. They appear in the next turn's moment
+- Passive perceptions (`app-opened`, `called-over`, `body`, `room-changed`,
+  `room-opened`, `record-changed`) are collected. They appear in the next turn's moment
   block as "since we last spoke…" lines, newest last, at most 20; older ones
   are counted, not listed. They also feed her trigger wakes (§4.11).
 - `perceive` returns at once. A `message` perception is written durably to
@@ -372,7 +373,7 @@ prefix cache covers as much as possible:
 | 3 | **Manual index**: one line per manual chapter (building system §15), read with `manual.read` | developer | app update |
 | 4 | **What I know**: `memory/summary.md` (§4.8), at most 8 KB | developer | consolidation runs (§5.6) |
 | 5 | **History**: items since the session started or since the last compaction | — | every turn, by appending |
-| 6 | **This moment**: a short block appended to the new user item. Local time to the second, and weekday; time since her last message; the room and page the user is looking at, with a one-line summary; where her body is; the passive perceptions collected since the last turn (§4.1); wakes skipped since then (§4.11); how many self-started turns are left today | user | every turn |
+| 6 | **This moment**: a short block appended to the new user item. Local time to the second, and weekday; time since her last message; where she is with the user (a room and page, the chat, or another screen); where her body is; the passive perceptions collected since the last turn (§4.1); wakes skipped since then (§4.11); how many self-started turns are left today | user | every turn |
 
 - The moment block stays in history as part of its user item. History is
   never rewritten between compactions, so earlier moment blocks never break
@@ -384,7 +385,7 @@ prefix cache covers as much as possible:
   character. Layer 2 is the shared rules followed by the card. Their
   version ids are written in the session log's meta line (§4.7).
 - The moment block lists the local time and weekday, the time since her
-  last message, the room and page the user is looking at, the passive
+  last message, where she is with the user, the passive
   perceptions since the last turn, and her words that were not sent
   (§4.1). It is marked `[moment]`, and the constitution tells her to treat
   it as what she notices, never as text to quote.
@@ -685,6 +686,28 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 - Model ids and their effort levels are settings with these defaults, so a
   renamed or retired model needs no code change. The ids are saved on the
   device per profile, and every request reads the current ones.
+
+### 4.13 There is one of her
+
+She is one continuous mind (the author's decision, 2026-12-03). She is in one
+place at a time, does one thing at a time, and moves between places.
+
+- **She knows where she is.** Each moment block says where she is with the
+  user. What she is doing is in her history. A change of scene reaches her as
+  a passive perception: `room-opened`, `app-opened`, `called-over`.
+- **The app lives in one window at a time.** On web, the first tab holds a
+  Web Lock and runs the app. Any other tab shows only that she is in another
+  window, with a button to call her over. It starts no mind, opens no
+  database and sends no request.
+- **Calling her over.** She first finishes the turn she is in, and the tab
+  that called says so. Then the old tab reloads into the waiting screen,
+  which frees the lock, and the new tab runs the app from the same log. She
+  is told by `called-over` and not `app-opened`, so a move is not an opening.
+- **A closed tab** frees the lock, and a waiting tab runs the app.
+- The key is kept as §5.7 says. A tab without one asks for it.
+- A browser without Web Locks runs the app as if it were the only tab.
+  Android and iOS have one window.
+- In development, replacing the code stops the old code's wakes.
 
 ## 5. Runtime / Lifecycle Semantics
 
