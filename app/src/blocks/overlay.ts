@@ -6,7 +6,7 @@
  */
 import type { Cell, Json } from '../protocol/index.ts';
 import type { Expr, Handler, TreeNode } from '../template/ast.ts';
-import type { DataManifest } from '../protocol/persistence.ts';
+import type { DataManifest, RoomTypes } from '../protocol/persistence.ts';
 import type { Art } from './types.ts';
 
 export interface RoomPage {
@@ -21,6 +21,8 @@ export interface RoomUi {
   arts: Record<string, Art>;
   script?: string;
   data?: DataManifest;
+  /** The record types the room's code defines (data layer §4.1.1). */
+  types?: RoomTypes;
 }
 
 export interface StructuralPatch {
@@ -46,7 +48,8 @@ export type PatchOp =
   | { op: 'hide'; node: string; hidden: boolean }
   | { op: 'art.put'; name: string; art: Art }
   | { op: 'art.remove'; name: string }
-  | { op: 'script'; script: string; data?: DataManifest };
+  | { op: 'script'; script: string; data?: DataManifest }
+  | { op: 'type.put'; name: string; fields: RoomTypes[string] };
 
 export type PatchFailure = 'missing-target' | 'duplicate-id' | 'bad-place' | 'not-allowed';
 
@@ -231,6 +234,14 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
     case 'art.remove': {
       if (!(op.name in room.arts)) throw new Fail('missing-target');
       delete room.arts[op.name];
+      return;
+    }
+    case 'type.put': {
+      if (room.script === undefined) throw new Fail('not-allowed');
+      const before = room.types?.[op.name] ?? {};
+      for (const [key, field] of Object.entries(op.fields))
+        if (Object.hasOwn(before, key) && JSON.stringify(before[key]) !== JSON.stringify(field)) throw new Fail('not-allowed');
+      room.types = { ...room.types, [op.name]: { ...before, ...structuredCopy(op.fields) } };
       return;
     }
     case 'script': {

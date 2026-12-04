@@ -1,6 +1,6 @@
-import { dataLimits, type StoredCheckpoint, type StorageRoom } from '../protocol/persistence';
+import { dataLimits, type RoomTypes, type StoredCheckpoint, type StorageRoom } from '../protocol/persistence';
 import { compileQuery } from './query';
-import { checkType, DataError, fieldsFor, reject, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type Write } from './schema';
+import { addsOnly, builtIn, checkType, checkTypeSpec, DataError, fieldsFor, joinSpec, reject, sameValue, specOf, TYPE_LIMITS, typesWith, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type TypeSpec, type Types, type Write } from './schema';
 import { grant } from './permissions';
 import { canonical } from '../protocol/canonical';
 
@@ -20,7 +20,7 @@ export interface StoredRecord {
 const ACT_KEY_DAYS = 30;
 /** How long a value that was written over can be put back from the store itself. */
 const KEPT_DAYS = 90;
-export const DATABASE_VERSION = 6;
+export const DATABASE_VERSION = 7;
 export const RECORD_COLUMNS = 'id,type,owner,createdAt,updatedAt,deletedAt,fields';
 /** Who wrote: the user through a room, or her. */
 interface Writer { actor: 'user' | 'her'; room?: string; hash?: string }
@@ -77,14 +77,14 @@ function keep(db: SqlConnection, by: Writer, op: string, before: StoredRecord | 
 }
 
 /** The write itself, with what it replaced kept in the same transaction. */
-function applyWrite(db: SqlConnection, w: Write, now: string, by: Writer, owner = 'user'): FieldPatch {
+function applyWrite(db: SqlConnection, w: Write, now: string, by: Writer, types: Types, owner = 'user'): FieldPatch {
   const before = typeof w.id === 'string' ? storedRecord(db, w.id) : null;
-  const changed = writeRecord(db, w, now, owner);
+  const changed = writeRecord(db, w, now, owner, types);
   if (w.op !== 'update' || Object.keys(changed).length) keep(db, by, w.op, before, w.id, now);
   return changed;
 }
 
-function writeRecord(db: SqlConnection, w: Write, now: string, owner: string): FieldPatch {
+function writeRecord(db: SqlConnection, w: Write, now: string, owner: string, types: Types): FieldPatch {
   if (typeof w.id !== 'string' || !w.id) reject('Expected record id');
   if (w.op === 'remove') {
     const row = db.getFirstSync('SELECT id FROM records WHERE id=? AND type=? AND deletedAt IS NULL', w.id, w.type);
@@ -93,9 +93,11 @@ function writeRecord(db: SqlConnection, w: Write, now: string, owner: string): F
     return {};
   }
   if (w.op !== 'insert' && w.op !== 'update') reject('Unknown write operation');
-  const fields = fieldsFor(w.type, w.fields, w.op === 'insert');
-  if (typeof fields.goal === 'string' && !db.getFirstSync("SELECT id FROM records WHERE type='goal' AND id=? AND deletedAt IS NULL", fields.goal))
-    reject('Referenced goal does not exist');
+  const fields = fieldsFor(w.type, w.fields, w.op === 'insert', types);
+  const spec = specOf(types, w.type);
+  for (const [key, value] of Object.entries(fields))
+    if (spec[key].kind === 'ref' && typeof value === 'string' && !db.getFirstSync('SELECT id FROM records WHERE type=? AND id=? AND deletedAt IS NULL', spec[key].of!, value))
+      reject(`Referenced ${spec[key].of} does not exist`);
   if (w.op === 'insert') {
     db.runSync("INSERT INTO records VALUES(?,?,?,?,?,?,NULL)", w.id, w.type, owner, now, now, JSON.stringify(fields));
     return fields;
@@ -105,7 +107,7 @@ function writeRecord(db: SqlConnection, w: Write, now: string, owner: string): F
   const stored: Fields = JSON.parse(prior.fields);
   const changed: FieldPatch = {};
   for (const [key, value] of Object.entries(fields)) {
-    if ((stored[key] ?? null) === value) continue;
+    if (sameValue(stored[key] ?? null, value)) continue;
     changed[key] = value;
     if (value === null) delete stored[key];
     else stored[key] = value;
@@ -141,6 +143,29 @@ function trimLog(db: SqlConnection, added: number) {
 }
 
 /** Makes a record what it was, as a new recorded change; null means it did not exist yet. Returns its type if anything changed. */
+/** Her types in the store (§4.1.1). */
+function storedTypes(db: SqlConnection): Record<string, TypeSpec> {
+  return Object.fromEntries(db.getAllSync<{ name: string; fields: string }>('SELECT name,fields FROM types').map(r => [r.name, JSON.parse(r.fields)]));
+}
+
+/** Puts a room's types in the store, in the transaction of its version. A type only grows. */
+export function putTypes(db: SqlConnection, types: RoomTypes, room: string, time: string) {
+  const stored = storedTypes(db);
+  const all = typesWith(stored);
+  for (const [name, next] of Object.entries(types) as [string, TypeSpec][]) {
+    const problem = checkTypeSpec(name, next, typesWith(stored, types as Record<string, TypeSpec>)) ?? addsOnly(name, all(name), next);
+    if (problem) reject(problem);
+    const own = builtIn(name);
+    const mine = Object.fromEntries(Object.entries(next).filter(([key]) => !own || !Object.hasOwn(own, key)));
+    const joined = joinSpec(stored[name], mine);
+    if (JSON.stringify(joined) === JSON.stringify(stored[name] ?? {}) && (stored[name] || !Object.keys(mine).length)) continue;
+    if (!stored[name] && Object.keys(stored).length >= TYPE_LIMITS.types) reject(`The store holds at most ${TYPE_LIMITS.types} types`);
+    db.runSync('INSERT INTO types(name,fields,room,time) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET fields=excluded.fields,room=excluded.room,time=excluded.time',
+      name, JSON.stringify(joined), room, time);
+    stored[name] = joined;
+  }
+}
+
 function setRecord(db: SqlConnection, id: string, to: StoredRecord | null, actor: 'user' | 'her', time: string): TypeName | undefined {
   const now = storedRecord(db, id);
   if (to) checkType(to.type);
@@ -165,6 +190,21 @@ export class DataStore {
   /** Records the user wrote through a room, once committed. */
   readonly recordListeners = new Set<(w: { type: TypeName; id: string }) => void>();
   constructor(private open: () => SqlConnection, readonly prepare?: () => Promise<void>) {}
+  private typeCache?: Record<string, TypeSpec>;
+  /** Every type: built-in, the store's, then the room's own. */
+  types(room?: { types?: RoomTypes }): Types {
+    this.typeCache ??= this.read(db => storedTypes(db));
+    return typesWith(this.typeCache, room?.types as Record<string, TypeSpec> | undefined);
+  }
+  /** Her types, by name. */
+  storedTypes(): Record<string, TypeSpec> {
+    this.types();
+    return { ...this.typeCache };
+  }
+  /** Call after a transaction that may have put types. */
+  typesChanged() {
+    this.typeCache = undefined;
+  }
   private db() {
     if (this.connection) return this.connection;
     const db = this.open();
@@ -218,6 +258,10 @@ export class DataStore {
       ALTER TABLE room_state ADD COLUMN script TEXT;
       CREATE TABLE aside(room TEXT NOT NULL, script TEXT NOT NULL, time TEXT NOT NULL, checkpoint TEXT NOT NULL, PRIMARY KEY(room,script));
       PRAGMA user_version=6;
+      `);
+      if (from < 7) db.execSync(`
+      CREATE TABLE types(name TEXT PRIMARY KEY, fields TEXT NOT NULL, room TEXT NOT NULL, time TEXT NOT NULL);
+      PRAGMA user_version=7;
       `);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
@@ -280,7 +324,7 @@ export class DataStore {
   }
   query(pkg: StorageRoom, q: Query): Results[string] {
     grant(pkg.data, q.type, false);
-    const { where, args, limit, order } = compileQuery(q);
+    const { where, args, limit, order } = compileQuery(q, this.types(pkg));
     return available(() => {
       const db = this.db();
       const from = ' FROM records WHERE ' + where;
@@ -303,6 +347,7 @@ export class DataStore {
     if (new TextEncoder().encode(encoded).length > dataLimits.persistedBytes) throw new DataError('data_limit', 'Room state exceeds its size limit');
     const stateChanged = !previous || encoded !== persisted(previous);
     if (!stateChanged && !writes.length) return expectedRevision;
+    const types = this.types(pkg);
     const committed = available(() => {
       const db = this.db();
       return transaction(db, () => {
@@ -313,7 +358,7 @@ export class DataStore {
         for (const w of writes) {
           grant(pkg.data, w.type, true);
           if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-          const changed = applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash });
+          const changed = applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash }, types);
           logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
         }
         if (logBytes) trimLog(db, logBytes);
@@ -341,6 +386,7 @@ export class DataStore {
     if (new TextEncoder().encode(JSON.stringify({ state: cp.state, dates: cp.dates, random: cp.random })).length > dataLimits.persistedBytes)
       throw new DataError('data_limit', 'Room state exceeds its size limit');
     if (!turns.some(t => t.writes.length)) return read();
+    const types = this.types(pkg);
     return available(() => {
       const db = this.db();
       db.execSync('BEGIN IMMEDIATE');
@@ -350,7 +396,7 @@ export class DataStore {
           for (const w of writes) {
             grant(pkg.data, w.type, true);
             if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-            applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash });
+            applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash }, types);
           }
         }
         return read();
@@ -388,9 +434,9 @@ export class DataStore {
       if (before && r.expect !== undefined && before.updatedAt !== r.expect) return { ok: false, reason: 'changed' };
       const op = w.op === 'create' ? 'insert' as const : w.op === 'delete' ? 'remove' as const : 'update' as const;
       let changes: FieldPatch = {};
-      const unchanged = w.op === 'update' && Object.entries(fieldsFor(w.type, w.fields, false)).every(([k, v]) => (before!.fields[k] ?? null) === v);
+      const unchanged = w.op === 'update' && Object.entries(fieldsFor(w.type, w.fields, false, this.types())).every(([k, v]) => sameValue(before!.fields[k] ?? null, v));
       if (!unchanged) {
-        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, { actor: 'her' }, w.op === 'create' ? w.owner : undefined);
+        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, { actor: 'her' }, this.types(), w.op === 'create' ? w.owner : undefined);
         trimLog(db, appendLog(db, { time, actor: 'her', op, type: w.type, id: newId, fields: changes }));
         touched = true;
       }
@@ -426,7 +472,7 @@ export class DataStore {
           bytes = appendLog(db, { ...entry, op: 'restore', fields: {} });
         } else {
           const w: Write = u.op === 'create' ? { op: 'remove', type: u.type, id: u.id } : { op: 'update', type: u.type, id: u.id, fields: u.before };
-          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time, { actor: 'user' }) });
+          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time, { actor: 'user' }, this.types()) });
         }
         trimLog(db, bytes);
         db.runSync('INSERT INTO acts VALUES(?,?,?,?)', key, time, written, '{}');

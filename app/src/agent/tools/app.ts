@@ -10,7 +10,7 @@ import { serialized } from '../log/files';
 import { dataTools } from './dataTools';
 import { createDeeds } from './deeds';
 import { draftStore } from './drafts';
-import { manualTool } from './manual';
+import { manualTool, readDefinedTypes } from './manual';
 import { presence } from './presence';
 import { recordTools } from './recordTools';
 import { roomTools } from './roomTools';
@@ -19,6 +19,7 @@ import { SCRIPTS_ON } from './scriptSwitch';
 const installed = Object.keys(ROOMS).filter((id) => Object.hasOwn(ROOM_PACKAGES, id));
 
 export const deeds = createDeeds(deviceStore, roomHistory);
+readDefinedTypes(() => deviceStore.storedTypes());
 
 export const buildingTools: Tool[] = [
   ...roomTools({
@@ -37,6 +38,7 @@ export const buildingTools: Tool[] = [
     here: presence.here,
     move: presence.move,
     drafts: draftStore(serialized(appFiles())),
+    types: () => deviceStore.storedTypes(),
   }),
   ...recordTools(deviceStore),
   ...dataTools(deviceStore, backups, roomHistory),

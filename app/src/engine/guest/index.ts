@@ -80,7 +80,7 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
     if (phase === 'begin') {
       current = turn;
       now = NativeDate.parse(turn.now);
-      if (turn.kind === 'load') data = new GuestData(turn.pkg.data);
+      if (turn.kind === 'load') data = new GuestData(turn.pkg.data, turn.pkg.types as ConstructorParameters<typeof GuestData>[1]);
       data.begin(turn);
       if (turn.kind === 'load') {
         rebuilding = turn.checkpoint;

@@ -269,7 +269,7 @@ describe('code trial', () => {
     ['a crash in setup', "const n = 1\nmissing()\nfunction go() {}", 'code-failed', /line 2/],
     ['a crash on tap', "const n = useState('n', 0)\nfunction go() {\n  n.value.a.b = 1\n}", 'control-failed', /line 3/],
     ['an endless loop', "const n = useState('n', 0)\nfunction go() { for (;;) n.value++ }", 'control-failed', /timeout/],
-    ['a field that does not exist', "const n = useState('n', 0)\nfunction go() { db.insert('note', { nope: 'x' }) }", 'control-failed', /nope/],
+    ['a field that does not exist', "const n = useState('n', 0)\nfunction go() { db.insert('note', { body: 'x', nope: 'x' }) }", 'control-failed', /nope/],
     ['a record that does not exist', "const n = useState('n', 0)\nfunction go() { db.update('note', 'none', { body: 'x' }) }", 'control-failed', /Record does not exist/],
     ['a type the app cannot see', "const n = useState('n', 0)\nfunction go() { db.insert('no' + 'te', { body: 'x' }) }", 'control-failed', /cannot write note/],
     ['state that grows too large', "const n = useState('n', 0)\nfunction go() { n.value = 'x'.repeat(70000) }", 'control-failed', /size limit/],

@@ -1,11 +1,11 @@
 /** Her way to get data back: what was written over, the trash, and backups (data layer §5.11). */
 import type { Backups } from '../../data/backups';
-import { DataError, schema, type FieldPatch, type TypeName } from '../../data/schema';
+import { DataError, type FieldPatch, type TypeName } from '../../data/schema';
 import type { RoomHistory } from '../../history/RoomHistory';
 import type { DataStore, StoredRecord } from '../../data/store';
 import type { Tool, ToolResult } from '../runner/agentMind';
 
-const TYPES = Object.keys(schema);
+
 const SHOWN = 20;
 const CUT = 60;
 const cut = (s: string) => (Array.from(s).length > CUT ? Array.from(s).slice(0, CUT - 1).join('') + '…' : s);
@@ -54,7 +54,7 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
         parameters: {
           type: 'object',
           properties: {
-            what: { type: 'string', enum: ['changes', 'trash'] }, type: { type: 'string', enum: TYPES }, id: { type: 'string' },
+            what: { type: 'string', enum: ['changes', 'trash'] }, type: { type: 'string' }, id: { type: 'string' },
             room: { type: 'string', description: 'only what this room wrote' }, limit: limited,
           },
           required: ['what'],
@@ -80,7 +80,7 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
       spec: {
         name: 'data.backups',
         description: 'Backups of all data, newest first. With backup, the records in it.',
-        parameters: { type: 'object', properties: { backup: { type: 'string' }, type: { type: 'string', enum: TYPES }, limit: limited }, additionalProperties: false },
+        parameters: { type: 'object', properties: { backup: { type: 'string' }, type: { type: 'string' }, limit: limited }, additionalProperties: false },
       },
       run: async (args) => guarded(async () => {
         const a = args as { backup?: string; type?: string; limit?: number };
@@ -102,7 +102,7 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
           type: 'object',
           properties: {
             from: { type: 'string', enum: ['history', 'trash', 'room', 'backup'] }, seq: { type: 'integer' }, id: { type: 'string' },
-            room: { type: 'string' }, since: { type: 'string', description: 'ISO 8601 instant' }, version: { type: 'integer' }, backup: { type: 'string' }, type: { type: 'string', enum: TYPES },
+            room: { type: 'string' }, since: { type: 'string', description: 'ISO 8601 instant' }, version: { type: 'integer' }, backup: { type: 'string' }, type: { type: 'string' },
           },
           required: ['from'],
           additionalProperties: false,

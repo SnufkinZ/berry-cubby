@@ -1,5 +1,6 @@
 /** W6 acceptance: a scripted model over the real store, room history, engine and checker. */
 import { createChecker } from '../../../checker/checker';
+import { createCodeTrial } from '../../../checker/codeTrial';
 import { DataStore, type HerWrite } from '../../../data/store';
 import { testDatabase } from '../../../data/__tests__/nodeSqlite';
 import { createEngine } from '../../../engine/host/layer';
@@ -53,6 +54,7 @@ function home(scripts = true) {
   const checker = createChecker({
     head: (r) => history.head(r), pins: (r) => history.pins(r), provenance: (r, n) => history.provenance(r, n),
     pack: async () => m.context().pack,
+    tryCode: createCodeTrial((r) => engine.expand(r), async (r) => ({ instance: { page: r.page, params: r.params } })),
     render: ({ variant, page, params, document, room }) => trial.render({ room, document, instance: { page, params }, variant: variantFor(variant, m.context()) }),
   });
   const moved: unknown[] = [];
@@ -70,6 +72,7 @@ function home(scripts = true) {
       here: () => ({ room: 'board', page: 'main', params: {} }),
       move: (room, to) => { moved.push([room, to]); return true; },
       drafts: draftStore(files),
+      types: () => store.storedTypes(),
     }),
     ...recordTools(store),
     manualTool,
@@ -208,6 +211,70 @@ describe('code', () => {
     expect((await run(h, change(1, [note]))).ok).toBe(true);
     const mine = h.history.change({ room: 'board', base: 2, actor: 'user', size: 'small', patch: { id: 'f'.repeat(28), ops: [{ op: 'script', script: '' }] } });
     expect(mine).toEqual({ ok: false, reason: 'not-allowed' });
+  });
+});
+
+describe('types', () => {
+  const expense = { op: 'type.put', name: 'expense', fields: {
+    title: { kind: 'text', required: true }, amount: { kind: 'money', required: true }, kind: { kind: 'choice', choices: ['food', 'travel'] }, on: { kind: 'date' },
+  } };
+  const button = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'button', id: 'new.1', text: 'Add', on: { click: 'add' } } };
+  const script = (fields: string) => ({ op: 'script', script: `const n = useState('n', 0)
+function add() { db.insert('expense', ${fields}) }` });
+  const good = script("{ title: 'Lunch', amount: { minor: 1250, currency: 'EUR' }, kind: 'food' }");
+  const run = (h: Home, ops: unknown[]) => h.tool('room.change').run({ ...change(h.history.head('board').version, ops, 'expenses'), tells: 'You can add expenses.' }, signal, ctx());
+
+  it('adds an expense type and the code that uses it in one version', async () => {
+    const h = home();
+    const result = await run(h, [expense, button, good]);
+    expect(result.ok).toBe(true);
+    expect(h.history.head('board')).toMatchObject({ version: 2, document: { types: { expense: expense.fields } } });
+    expect(h.store.storedTypes()).toEqual({ expense: expense.fields });
+    expect(h.history.head('board').document.script).toContain("db.insert('expense'");
+  });
+
+  it('leaves neither the type nor the code when either fails', async () => {
+    const cases: unknown[][] = [
+      [{ ...expense, fields: { amount: { kind: 'price' } } }, button, good],
+      [{ ...expense, name: 'Expense' }, button, good],
+      [expense, button, { op: 'script', script: 'const = 1' }],
+      [expense, button, script("{ title: 'Lunch' }")],
+      [expense, button, script("{ title: 'Lunch', amount: 12 }")],
+      [button, good],
+    ];
+    for (const ops of cases) {
+      const h = home();
+      const result = await run(h, ops);
+      expect(result.ok).toBe(false);
+      expect(h.history.head('board').version).toBe(1);
+      expect(h.store.storedTypes()).toEqual({});
+    }
+  });
+
+  it('keeps the type after Undo, and lets a type only grow', async () => {
+    const h = home();
+    await run(h, [expense, button, good]);
+    const offer = h.history.undo({ room: 'board', request: h.history.requestId(), actor: 'user', size: 'small', base: 2, expect: 2 });
+    expect(offer.ok).toBe(true);
+    expect(h.history.head('board').document.types).toBeUndefined();
+    expect(h.store.storedTypes()).toHaveProperty('expense');
+    const changed = await run(h, [{ op: 'type.put', name: 'expense', fields: { amount: { kind: 'number' } } }]);
+    expect(changed.ok).toBe(false);
+    expect(changed.output).toMatch(/amount/);
+    const required = await run(h, [{ op: 'type.put', name: 'expense', fields: { note: { kind: 'text', required: true } } }]);
+    expect(required.ok).toBe(false);
+    const grown = await run(h, [{ op: 'type.put', name: 'expense', fields: { note: { kind: 'text' } } }]);
+    expect(grown.ok).toBe(true);
+    expect(Object.keys(h.store.storedTypes().expense)).toEqual(['title', 'amount', 'kind', 'on', 'note']);
+  });
+
+  it('gives a built-in type her own field, never changes its own', async () => {
+    const h = home();
+    expect((await run(h, [{ op: 'type.put', name: 'task', fields: { mood: { kind: 'choice', choices: ['calm', 'busy'] } } }])).ok).toBe(true);
+    expect(h.store.storedTypes()).toEqual({ task: { mood: { kind: 'choice', choices: ['calm', 'busy'] } } });
+    const id = usersTask(h);
+    expect(h.store.record(id)!.fields).not.toHaveProperty('mood');
+    expect((await run(h, [{ op: 'type.put', name: 'task', fields: { title: { kind: 'number' } } }])).ok).toBe(false);
   });
 });
 

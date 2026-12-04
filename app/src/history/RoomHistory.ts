@@ -2,7 +2,7 @@
 import type { Art } from '../blocks/types';
 import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
 import { DataError } from '../data/schema';
-import type { DataStore, SqlConnection } from '../data/store';
+import { putTypes, type DataStore, type SqlConnection } from '../data/store';
 import { historyLimits } from '../protocol/persistence';
 import { compare, ids } from './compare';
 import { canonical, formatOne, hashObject, readDocument, readObject, saveDocument } from './objects';
@@ -339,6 +339,8 @@ export class RoomHistory {
       const affectsHers = affectsHerWork(db, room, differences);
       const n = s.head + 1,
         time = new Date().toISOString();
+      // The store gets the room's types with its version (data layer §4.1.1).
+      if (after.types) putTypes(db, after.types, room, time);
       const manifest = saveDocument(db, after);
       const id = hashObject({ room, n, parent: parent.id, manifest, kind, time });
       db.runSync(
@@ -377,6 +379,7 @@ export class RoomHistory {
       event = entry(version(db, room, n)!);
       return { ok: true, version: n };
     });
+    this.store.typesChanged?.();
     if (event) this.notify(c.room, event);
     return result;
   }

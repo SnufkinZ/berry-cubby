@@ -1,5 +1,4 @@
 /** Her wake tools (design_agent §4.5, §4.11). */
-import { schema } from '../../data/schema';
 import type { Tool } from '../runner/agentMind';
 import { LIMITS, wakeLine, type Wake, type WakeRequest, type Wakes } from './wakes';
 
@@ -21,7 +20,7 @@ export function wakeTools(wakes: Wakes, noteLine?: (w: Wake) => Promise<string>)
               anyOf: [
                 closed({ at: { type: 'string', description: 'local time, e.g. 2026-12-04T09:00, or 2026-12-04T09:00:30 to the second' } }),
                 closed({ trigger: only('room-opened'), room: { type: 'string' } }),
-                closed({ trigger: only('record-changed'), type: { type: 'string', enum: Object.keys(schema) }, id: { type: ['string', 'null'], description: 'null: any record of the type' } }),
+                closed({ trigger: only('record-changed'), type: { type: 'string', description: 'a record type' }, id: { type: ['string', 'null'], description: 'null: any record of the type' } }),
                 closed({ trigger: only('idle'), hours: { type: 'number', minimum: 1 } }),
               ],
             },

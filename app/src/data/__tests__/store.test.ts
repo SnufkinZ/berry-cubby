@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rooms } from '../../rooms/generated';
-import { dataLimits, type StorageRoom } from '../../protocol/persistence';
-import { DataStore } from '../store';
+import { dataLimits, type RoomTypes, type StorageRoom } from '../../protocol/persistence';
+import { DataStore, putTypes } from '../store';
 import type { Row, Write } from '../schema';
 import { testDatabase } from './nodeSqlite';
 
@@ -125,7 +125,7 @@ it('adds the checkpoint revision to a v1 database and rolls back a failed migrat
         expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:1});
       } else {
         expect(f.store.load(pkg.id)).toMatchObject({hash:pkg.hash,revision:1,checkpoint:{state:cp.state,dates:cp.dates,random:cp.random}});
-        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:6});
+        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:7});
       }
     } finally { f.close(); }
   }
@@ -143,3 +143,45 @@ it('rejects a stale room checkpoint before applying its batch', () => {
   } finally { f.close(); }
 });
 
+describe('types she defines', () => {
+  const expense = { title:{kind:'text',required:true}, amount:{kind:'money',required:true}, kind:{kind:'choice',choices:['food','travel']},
+    tags:{kind:'choices',choices:['work','home']}, took:{kind:'duration'}, at:{kind:'datetime'}, goal:{kind:'ref',of:'goal'} } as RoomTypes[string];
+  const room: StorageRoom = { id:'money', hash:'types-fixture', data:{ read:['expense'], write:['expense','goal'] }, types:{ expense } };
+  const put = (f: ReturnType<typeof fixture>, types = room.types!) => { f.store.storedTypes(); putTypes(f.connection, types, 'money', now); f.store.typesChanged(); };
+  const spend = (id: string, fields: Record<string, unknown>): Write => ({ op:'insert', type:'expense', id, fields: fields as Write extends {fields: infer F} ? F : never });
+
+  it('checks every kind, sorts money by minor units, and refuses what cannot be queried', () => {
+    const f = fixture();
+    try {
+      put(f);
+      expect(f.store.storedTypes()).toEqual({ expense });
+      f.store.commit(room, cp, undefined, [goal, spend('x-2', { title:'Train', amount:{minor:4200,currency:'EUR'}, kind:'travel', tags:['work'], took:5400, goal:'x-1' }),
+        spend('x-3', { title:'Lunch', amount:{minor:1250,currency:'EUR'}, kind:'food', at:'2026-11-23T12:00:00.000Z' })], now, 'x', true);
+      expect(f.store.query(room,{type:'expense',orderBy:[['amount','asc']]})).toMatchObject({items:[{title:'Lunch'},{title:'Train'}],total:2});
+      expect(f.store.query(room,{type:'expense',where:{kind:'food'}})).toMatchObject({total:1});
+      for (const q of [{where:{amount:{minor:1250,currency:'EUR'}}},{where:{tags:['work']}},{orderBy:[['tags','asc']]}] as const)
+        expect(() => f.store.query(room,{type:'expense',...q} as never)).toThrow();
+      for (const bad of [{title:'A'},{title:'A',amount:12},{title:'A',amount:{minor:1.5,currency:'EUR'}},{title:'A',amount:{minor:1,currency:'eur'}},
+        {title:'A',amount:{minor:1,currency:'EUR'},kind:'rent'},{title:'A',amount:{minor:1,currency:'EUR'},tags:['work','work']},
+        {title:'A',amount:{minor:1,currency:'EUR'},took:-1},{title:'A',amount:{minor:1,currency:'EUR'},goal:'none'},{title:'A',amount:{minor:1,currency:'EUR'},extra:1}])
+        expect(() => f.store.commit(room, cp, undefined, [spend('y-1', bad)], now, 'y', true)).toThrow();
+    } finally { f.close(); }
+  });
+
+  it('lets a type only grow, adds her fields to a built-in type, and keeps the store to its limit', () => {
+    const f = fixture();
+    try {
+      put(f);
+      expect(() => put(f, { expense: { ...expense, amount:{kind:'number'} } } as never)).toThrow(/amount/);
+      expect(() => put(f, { expense: { ...expense, note:{kind:'text',required:true} } } as never)).toThrow();
+      put(f, { expense: { note:{kind:'text'} } } as never);
+      expect(Object.keys(f.store.storedTypes().expense)).toEqual([...Object.keys(expense),'note']);
+      put(f, { task: { mood:{kind:'choice',choices:['calm']} } } as never);
+      expect(f.store.storedTypes().task).toEqual({ mood:{kind:'choice',choices:['calm']} });
+      expect(() => put(f, { task: { title:{kind:'number'} } } as never)).toThrow();
+      expect(() => put(f, { Bad: { a:{kind:'text'} } } as never)).toThrow();
+      for (let i = 0; i < 62; i++) put(f, { ['t' + i]: { a:{kind:'text'} } } as never);
+      expect(() => put(f, { one_more: { a:{kind:'text'} } } as never)).toThrow(/64/);
+    } finally { f.close(); }
+  });
+});

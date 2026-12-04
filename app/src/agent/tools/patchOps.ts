@@ -3,11 +3,12 @@
  * shape, and turns `new.1`, `new.2`, … into the ids her patch may create.
  */
 import type { PatchOp } from '../../blocks/overlay';
-import type { DataManifest } from '../../protocol/persistence';
+import type { DataManifest, RoomTypes } from '../../protocol/persistence';
 import type { TextPart } from '../../template/ast';
 import type { parseExpr, parseHandler } from '../../template/expr';
 import type { herScript } from '../../template/script';
 import { writtenScript } from '../../template/storedScript';
+import { addsOnly, BUILT_IN, checkTypeSpec, typesWith, type TypeSpec } from '../../data/schema';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -21,7 +22,13 @@ export type OpsResult = { ok: true; ops: PatchOp[]; names: string[] } | { ok: fa
 export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof parseHandler; herScript: typeof herScript }
 
 /** The room's code as it is at the base she changes. */
-export interface RoomCode { script: string; data?: DataManifest }
+export interface RoomCode {
+  script: string;
+  data?: DataManifest;
+  /** The room's own types, and the store's (data layer §4.1.1). */
+  types?: RoomTypes;
+  stored?: Record<string, TypeSpec>;
+}
 
 export const MAX_SCRIPT_BYTES = 32 * 1024;
 
@@ -181,8 +188,20 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
     written = now.split(find).join(by);
   };
 
+  const pending: Record<string, TypeSpec> = {};
+  const typePut = (op: Obj, where: string): Obj[] => {
+    if (!code) { fail(where, 'you cannot define record types on this device'); return []; }
+    const name = String(op.name);
+    const own = typesWith(code.stored, code.types as Record<string, TypeSpec>, pending);
+    const problem = checkTypeSpec(name, op.fields, typesWith(code.stored, code.types as Record<string, TypeSpec>, pending, { [name]: op.fields as TypeSpec }))
+      ?? addsOnly(name, own(name), op.fields as TypeSpec);
+    if (problem) { fail(where, problem); return []; }
+    pending[name] = { ...pending[name], ...(op.fields as TypeSpec) };
+    return [{ op: 'type.put', name, fields: op.fields }];
+  };
   const ops = input.flatMap((op, i): Obj[] => {
     const where = `ops[${i}]`;
+    if (isObj(op) && op.op === 'type.put') return typePut(op, where);
     if (isObj(op) && (op.op === 'script' || op.op === 'script.edit')) {
       script(op, where);
       return [];
@@ -193,7 +212,7 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
     if (new TextEncoder().encode(written).length > MAX_SCRIPT_BYTES) fail('script', `is larger than ${MAX_SCRIPT_BYTES / 1024} KiB`);
     else {
       try {
-        ops.push({ op: 'script', ...parser.herScript(written, code.data) });
+        ops.push({ op: 'script', ...parser.herScript(written, code.data, [...new Set([...Object.keys(BUILT_IN), ...Object.keys(code.stored ?? {}), ...Object.keys(code.types ?? {}), ...Object.keys(pending)])]) });
       } catch (e) {
         fail('script', e instanceof Error ? e.message : 'cannot be read');
       }
@@ -236,7 +255,7 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
         return { op: 'art.put', name: target('name'), art: op.art };
       case 'art.remove': return { op: 'art.remove', name: target('name') };
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit' : ''}`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit, type.put' : ''}`);
         return {};
     }
   }

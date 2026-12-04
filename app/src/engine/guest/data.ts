@@ -1,7 +1,7 @@
 import { computed, readonly, shallowRef, type ShallowRef, type ComputedRef } from '@vue/reactivity';
 import { dataLimits } from '../../protocol/persistence';
 import type { Turn } from '../types';
-import { DataError, fieldsFor, type DataManifest, type Query, type Results, type Subscription, type TypeName, type Write } from '../../data/schema';
+import { DataError, fieldsFor, isObject, typesWith, type TypeSpec, type Types, type DataManifest, type Query, type Results, type Subscription, type TypeName, type Write } from '../../data/schema';
 import { grant } from '../../data/permissions';
 
 type Source = Query | (() => Query | null);
@@ -23,7 +23,17 @@ export class GuestData {
   private inserted = 0;
   private failure?: Error;
   get limitFailure() { return this.failure instanceof DataError && this.failure.code === 'data_limit'; }
-  constructor(private manifest?: DataManifest) {}
+  /** Built-in types and the room's own; the host knows the rest and checks every write again. */
+  private types: Types;
+  constructor(private manifest?: DataManifest, own?: Record<string, TypeSpec>) {
+    this.types = typesWith(own);
+  }
+  /** Checks what the guest knows of the type; fields it does not know go to the host. */
+  private fields(type: TypeName, input: unknown, insert: boolean) {
+    if (this.types(type)) return fieldsFor(type, input, insert, this.types, true);
+    if (!isObject(input)) throw new DataError('data_rejected', 'Expected record fields');
+    return { ...input } as Write extends { fields: infer F } ? F : never;
+  }
 
   begin(turn: Turn) {
     this.turn = turn;
@@ -89,11 +99,11 @@ export class GuestData {
       if (!id || typeof id !== 'string') throw new Error('Expected record id');
       if (this.writes.length >= dataLimits.writes) throw new DataError('data_limit', 'Too many writes');
       if (op === 'insert') {
-        const values = fieldsFor(type, fields, true);
+        const values = this.fields(type, fields, true) as Extract<Write, { op: 'insert' }>['fields'];
         this.writes.push({ op, type, id, fields: values });
         return values;
       }
-      this.writes.push(op === 'remove' ? { op, type, id } : { op, type, id, fields: fieldsFor(type, fields, false) });
+      this.writes.push(op === 'remove' ? { op, type, id } : { op, type, id, fields: this.fields(type, fields, false) });
     } catch (e) { this.failure = e as Error; throw e; }
   }
   effects() {

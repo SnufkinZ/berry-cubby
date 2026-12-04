@@ -1,18 +1,19 @@
 /** Her record tools. Her rights come from each record's stored owner (design_agent §4.5). */
-import { DataError, fieldsFor, schema, type FieldPatch, type Fields, type TypeName } from '../../data/schema';
+import { BUILT_IN, DataError, fieldsFor, sameValue, specOf, type FieldPatch, type Fields, type TypeName, type TypeSpec } from '../../data/schema';
 import type { DataStore, HerWrite } from '../../data/store';
 import type { Deed } from '../mind';
 import type { Tool, ToolContext, ToolResult } from '../runner/agentMind';
 
-const TYPES = Object.keys(schema) as TypeName[];
 const SHOWN = 20;
 const CUT = 80;
 const cut = (s: string) => (Array.from(s).length > CUT ? Array.from(s).slice(0, CUT - 1).join('') + '…' : s);
 const shown = (v: FieldPatch[string] | undefined) => (typeof v === 'string' ? cut(v) : v ?? null);
-const FIELDS = TYPES.map((t) => `${t}: ${Object.entries(schema[t]).map(([k, kind]) => `${k} ${kind}`).join(', ')}`).join('; ');
+/** A type's fields in one line: `title text!, due date`. */
+export const fieldsText = (spec: TypeSpec) => Object.entries(spec).map(([k, f]) => `${k} ${f.kind}${f.required ? '!' : ''}${f.choices ? `(${f.choices.join('|')})` : ''}${f.of ? `→${f.of}` : ''}`).join(', ');
+const FIELDS = Object.entries(BUILT_IN).map(([t, spec]) => `${t}: ${fieldsText(spec)}`).join('; ') + '; and the types defined in rooms (manual.read "code" lists them)';
 
 function changesOf(before: FieldPatch, after: FieldPatch): Extract<Deed, { kind: 'record' }>['changes'] {
-  return Object.entries(after).filter(([k, v]) => (before[k] ?? null) !== v)
+  return Object.entries(after).filter(([k, v]) => !sameValue(before[k] ?? null, v))
     .map(([field, to]) => ({ field, from: shown(before[field]), to: shown(to) }));
 }
 
@@ -30,7 +31,7 @@ export function recordTools(store: DataStore): Tool[] {
     if (w.op !== 'create' && !store.acted(ctx.key)) {
       const record = store.record(w.id);
       if (!record || record.deletedAt !== null || record.type !== w.type) return { ok: false, output: `No ${w.type} with id ${w.id}` };
-      const fields = w.op === 'update' ? fieldsFor(w.type, w.fields, false) : {};
+      const fields = w.op === 'update' ? fieldsFor(w.type, w.fields, false, store.types()) : {};
       const mayAct = record.owner === 'me' || (w.op === 'update' && ctx.byMessage);
       if (!mayAct && !ctx.consented) {
         return {
@@ -72,7 +73,7 @@ export function recordTools(store: DataStore): Tool[] {
         parameters: {
           type: 'object',
           properties: {
-            type: { type: 'string', enum: TYPES },
+            type: { type: 'string' },
             where: { type: 'object' },
             limit: { type: 'integer', minimum: 1, maximum: 100 },
           },
@@ -83,10 +84,11 @@ export function recordTools(store: DataStore): Tool[] {
       async run(args) {
         const { type, where, limit } = args as { type: TypeName; where?: Record<string, unknown>; limit?: number };
         return guarded(() => {
+          const spec = specOf(store.types(), type);
           const { total, items } = store.records({ type, ...(where && { where }), orderBy: [['createdAt', 'desc']], limit: limit ?? SHOWN });
           if (!total) return { ok: true, output: 'None found.' };
           const lines = items.map((row) => {
-            const fields = Object.entries(row).filter(([k]) => Object.hasOwn(schema[type], k)).map(([k, v]) => [k, shown(v)]);
+            const fields = Object.entries(row).filter(([k]) => Object.hasOwn(spec, k)).map(([k, v]) => [k, shown(v)]);
             return `${row.id} ${row.owner} ${JSON.stringify(Object.fromEntries(fields))}`;
           });
           return { ok: true, output: [`${total} found${total > items.length ? `, ${items.length} shown, newest first` : ''}`, ...lines].join('\n') };
@@ -101,7 +103,7 @@ export function recordTools(store: DataStore): Tool[] {
           type: 'object',
           properties: {
             op: { type: 'string', enum: ['create', 'update', 'delete'] },
-            type: { type: 'string', enum: TYPES },
+            type: { type: 'string' },
             id: { type: 'string', description: 'for update and delete' },
             fields: { type: 'object', description: 'for create and update' },
             mine: { type: 'boolean', description: 'create: this record is your own' },

@@ -6,8 +6,15 @@ import { BLOCK_VOCABULARY, type PropKind } from '../../render/vocabulary';
 import type { Tool } from '../runner/agentMind';
 import { LIMITS } from '../wakes/wakes';
 import { MAX_CONTROLS } from '../../checker/codeTrial';
-import { schema } from '../../data/schema';
+import { BUILT_IN, type TypeSpec } from '../../data/schema';
+import { fieldsText } from './recordTools';
 import { SCRIPTS_ON } from './scriptSwitch';
+
+/** The types defined in rooms, read when the chapter is (data layer §4.1.1). */
+let definedTypes: () => Record<string, TypeSpec> = () => ({});
+export function readDefinedTypes(read: () => Record<string, TypeSpec>) {
+  definedTypes = read;
+}
 
 function kindText(k: PropKind): string {
   if (k.kind === 'enum' || k.kind === 'token') return k.values.join('|');
@@ -83,7 +90,8 @@ room.push(page, params), room.sheet(page, params), room.back(), room.go(room, {p
 t('key') and fmt, for the official texts.
 In the script write count.value; in the pages write count.
 
-Record types: ${Object.entries(schema).map(([type, fields]) => `${type} {${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join(', ')}}`).join(' ')}. Name a type as a plain string, so the app can see that the room uses it.
+Name a record type as a plain string, so the app can see that the room uses it. Record types now: TYPES_NOW
+Your own types: {"op":"type.put","name":"expense","fields":{"amount":{"kind":"money","required":true},"on":{"kind":"date"},"kind":{"kind":"choice","choices":["food","travel"]}}} in the same call as the code that uses it. Kinds: text, number, money ({"minor":1250,"currency":"CNY"}: whole cents), date, datetime, duration (whole seconds), boolean, choice and choices (with choices), ref (with of: a type). A type can only grow: fields can be added, not changed or removed, and an added field is not required. Built-in types may get fields of yours. Types are shared by every room and stay when a room goes. Money sorts by its amount and cannot be filtered; choices can be neither.
 Anything the user would miss goes in records, not in useState; useState is for how the room stands now.
 Writes run only inside what the user's tap or input starts, at most 100 at once. Opening the room never writes. There are no timers, no clock ticks and no network: something that moves by itself is art frames.
 Removed and overwritten values can be got back: data.history, data.restore. With from room and version it takes back what that version's code wrote.
@@ -97,7 +105,7 @@ tells: "There is a button that counts your taps."`;
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
   alive: { about: 'making your own things that move, follow values and answer touch, and redoing a whole page', text: () => ALIVE },
-  ...(SCRIPTS_ON && { code: { about: 'changing how a room works: its code, state, records and functions', text: () => CODE } }),
+  ...(SCRIPTS_ON && { code: { about: 'changing how a room works: its code, state, records, record types and functions', text: () => CODE.replace('TYPES_NOW', Object.entries({ ...BUILT_IN, ...definedTypes() }).map(([t, spec]) => `${t} {${fieldsText({ ...BUILT_IN[t], ...spec })}}`).join(' ')) } }),
   components: { about: 'every component and its props', text: components },
   wakes: {
     about: 'how to wake yourself later, and the limits',

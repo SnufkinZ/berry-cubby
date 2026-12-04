@@ -15,9 +15,13 @@ export interface StoredCheckpoint {
   random: number;
 }
 
-export interface StorageRoom { id: string; hash: string; data?: DataManifest }
-export type TypeName = 'task' | 'note' | 'goal' | 'event';
-export type Fields = Record<string, string | boolean | number>;
+/** The types a room's code defines (docs/design_data_layer.md §4.1.1). */
+export type RoomTypes = Record<string, Record<string, { kind: string; required?: true; choices?: string[]; of?: string }>>;
+export interface StorageRoom { id: string; hash: string; data?: DataManifest; types?: RoomTypes }
+export type TypeName = string;
+export type Money = { minor: number; currency: string };
+export type Value = string | boolean | number | Money | string[];
+export type Fields = Record<string, Value>;
 export type FieldPatch = Record<string, Fields[string] | null>;
 export type Row = Fields & { id: string; type: TypeName; createdAt: string; updatedAt: string; owner: string };
 export interface DataManifest { read: TypeName[]; write: TypeName[] }

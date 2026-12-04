@@ -56,7 +56,7 @@ export function readScript(content: string): ReadScript & { program: Node } {
 }
 
 /** What she wrote, as the room stores it, with the record types it uses added to what the room has. */
-export function herScript(written: string, has?: DataManifest): { script: string; data?: DataManifest } {
+export function herScript(written: string, has?: DataManifest, known: readonly TypeName[] = Object.keys(schema)): { script: string; data?: DataManifest } {
   const { bindings, body, program } = readScript(written);
   const names = new Set<string>();
   const strings = new Set<string>();
@@ -68,7 +68,7 @@ export function herScript(written: string, has?: DataManifest): { script: string
     if (n.type === 'TemplateElement') strings.add(n.value.cooked);
     for (const [key, v] of Object.entries(n)) if (v && typeof v === 'object' && key !== 'loc') walk(v);
   })(program.body);
-  const used = DATA_APIS.some((a) => names.has(a)) ? (Object.keys(schema) as TypeName[]).filter((t) => strings.has(t)) : [];
+  const used = DATA_APIS.some((a) => names.has(a)) ? known.filter((t) => strings.has(t)) : [];
   const add = (list: TypeName[] = [], more: TypeName[]) => [...new Set([...list, ...more])];
   const data: DataManifest = { read: add(has?.read, names.has('db') ? [] : used), write: add(has?.write, names.has('db') ? used : []) };
   return { script: storedScript({ bindings, body }), ...((has || used.length) && { data }) };

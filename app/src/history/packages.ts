@@ -7,11 +7,11 @@ import type { RoomDocument } from './types';
 export type { RoomBlueprint } from '../engine/types';
 
 export function packageFromDocument(id: string, document: RoomDocument): RoomPackage {
-  const { pages, script, data } = document;
+  const { pages, script, data, types } = document;
   const arts = Object.fromEntries(
     Object.entries(document.arts).map(([name, art]) => [name, hashObject(art)]),
   );
-  const content = { format: 1 as const, id, pages, script, ...(document.blocks && { blocks: document.blocks }), ...(data && { data }), arts };
+  const content = { format: 1 as const, id, pages, script, ...(document.blocks && { blocks: document.blocks }), ...(data && { data }), ...(types && { types }), arts };
   return { ...content, hash: hashObject(content) };
 }
 

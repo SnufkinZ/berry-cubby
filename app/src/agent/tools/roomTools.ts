@@ -3,6 +3,7 @@ import type { CheckRequest, CheckResult } from '../../checker/checker';
 import { findingLines } from '../../checker/findings';
 import { applyOverlay, type PatchOp } from '../../blocks/overlay';
 import type { RoomDocument } from '../../history/types';
+import type { TypeSpec } from '../../data/schema';
 import type { RoomHistory } from '../../history/RoomHistory';
 import type { Params } from '../../protocol';
 import type { BodyPlacement } from '../../shell/body';
@@ -31,6 +32,8 @@ export interface RoomToolDeps {
   here(): { room: string; page: string; params: Params } | undefined;
   move(room: string, to: BodyPlacement): boolean;
   drafts: DraftStore;
+  /** Her record types in the store. */
+  types?(): Record<string, TypeSpec>;
 }
 
 /** The room with a patch on it, or nothing when it does not fit. */
@@ -96,7 +99,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     const again = draft !== 'use' && !!kept?.calls.includes(ctx.key);
     const onlyDraft = draft === 'use' && Array.isArray(ops) && !ops.length;
     const read: OpsResult = used ? { ok: true, ops: used.ops, names: [] } : again ? { ok: true, ops: kept!.ops, names: [] }
-      : onlyDraft ? { ok: true, ops: [], names: [] } : readOps(ops, id, await d.parser(), d.scripts ? at : undefined);
+      : onlyDraft ? { ok: true, ops: [], names: [] } : readOps(ops, id, await d.parser(), d.scripts ? { ...at, stored: d.types?.() } : undefined);
     const whole = !read.ok ? [] : used || again ? read.ops : joinOps(earlier, read.ops);
     const told = used ? used.tells : tells?.trim() || from?.tells;
     const codes = whole.some((op) => op.op === 'script');
