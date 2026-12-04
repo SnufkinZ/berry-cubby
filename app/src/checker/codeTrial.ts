@@ -30,39 +30,70 @@ const source = (id: NodeId) => plain(id).split('#')[0];
 
 const detail = (r: Extract<TrialResult, { ok: false }>) => `${r.reason}: ${r.detail}`;
 
+/** What a trial found, and the params each page was opened with, for the layout check. */
+export interface Tried { findings: Finding[]; params: Record<string, Params> }
+
 export function createCodeTrial(expand: Expand, where: Where) {
-  return async (r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<Finding[]> => {
+  return async (r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<Tried> => {
     const findings: Finding[] = [];
     const pkg = { ...packageFromDocument(r.room, r.document), ...(r.pending && { pending: r.pending }) };
     const old = packageFromDocument(r.room, r.before);
-    const acts: { page: string; at: Awaited<ReturnType<Where>>; act: TrialAct; copy: boolean }[] = [];
-    for (const { name: page } of r.document.pages) {
-      const at = await where({ room: r.room, page, params: r.params(page), document: r.document });
-      const opened = await expand({ pkg, ...at });
-      if (!opened.ok) {
-        findings.push({ layer: 3, code: 'code-failed', severity: 'error', page, message: `page ${page} does not open with this code: ${detail(opened)}.` });
-        continue;
+    const names = r.document.pages.map(p => p.name);
+    const opened = new Map<string, Params>();
+    const unknown = new Set<string>();
+    // The room's own navigation decides what opens next, with which params (her_view §4.4).
+    const queue: { page: string; params: Params }[] = names.length ? [{ page: names[0], params: r.params(names[0]) }] : [];
+    const copies: { page: string; at: Awaited<ReturnType<Where>>; act: TrialAct }[] = [];
+    let tried = 0, left = 0;
+    const follow = (result: Extract<TrialResult, { ok: true }>, page: string) => {
+      for (const req of result.navigate) {
+        if ((req.action !== 'push' && req.action !== 'sheet') || req.page === undefined) continue;
+        if (!names.includes(req.page)) {
+          if (!unknown.has(req.page)) findings.push({ layer: 3, code: 'unknown-page', severity: 'warning', page,
+            message: `a control here opens page "${req.page}", which the room does not have. Pages: ${names.join(', ')}.` });
+          unknown.add(req.page);
+        } else if (!opened.has(req.page) && !queue.some(q => q.page === req.page)) queue.push({ page: req.page, params: req.params ?? {} });
       }
-      const seen = new Set<string>();
-      for (const n of opened.nodes.values()) {
-        const act = actOn(n);
-        if (!act) continue;
-        acts.push({ page, at, act, copy: seen.has(source(n.id)) });
-        seen.add(source(n.id));
-      }
-    }
-    if (findings.length) return findings;
-    const ordered = [...acts.filter(a => !a.copy), ...acts.filter(a => a.copy)];
-    for (const { page, at, act } of ordered.slice(0, MAX_CONTROLS)) {
-      const tried = await expand({ pkg, ...at, acts: [act] });
-      if (tried.ok) continue;
+    };
+    const attempt = async (page: string, at: Awaited<ReturnType<Where>>, act: TrialAct) => {
+      if (tried >= MAX_CONTROLS) { left++; return; }
+      tried++;
+      const result = await expand({ pkg, ...at, acts: [act] });
+      if (result.ok) return follow(result, page);
       const inOld = r.before.pages.some(p => p.name === page) ? await expand({ pkg: old, ...at, acts: [act] }) : undefined;
       const already = !!inOld && !inOld.ok;
       findings.push({ layer: 3, code: 'control-failed', severity: already ? 'warning' : 'error', page, node: plain(act.node),
-        message: `trying it (${act.type === 'input' ? 'input' : act.event}) fails${already ? ', as it did before' : ''}: ${detail(tried)}.` });
+        message: `trying it (${act.type === 'input' ? 'input' : act.event}) fails${already ? ', as it did before' : ''}: ${detail(result)}.` });
+    };
+    const open = async (page: string, params: Params) => {
+      opened.set(page, params);
+      const at = await where({ room: r.room, page, params, document: r.document });
+      const shown = await expand({ pkg, ...at });
+      if (!shown.ok) {
+        findings.push({ layer: 3, code: 'code-failed', severity: 'error', page, message: `page ${page} does not open with this code: ${detail(shown)}.` });
+        return;
+      }
+      const seen = new Set<string>();
+      const first: TrialAct[] = [];
+      for (const n of shown.nodes.values()) {
+        const act = actOn(n);
+        if (!act) continue;
+        if (seen.has(source(n.id))) copies.push({ page, at, act });
+        else first.push(act);
+        seen.add(source(n.id));
+      }
+      for (const act of first) await attempt(page, at, act);
+    };
+    for (let next = queue.shift(); next; next = queue.shift()) await open(next.page, next.params);
+    if (findings.some(f => f.code === 'code-failed')) return { findings, params: Object.fromEntries(opened) };
+    for (const page of names.slice(1)) {
+      if (opened.has(page)) continue;
+      findings.push({ layer: 3, code: 'unreached', severity: 'warning', page, message: `no control that was tried opens page ${page}, so it was tried without params.` });
+      await open(page, r.params(page));
+      for (let next = queue.shift(); next; next = queue.shift()) await open(next.page, next.params);
     }
-    const left = ordered.length - MAX_CONTROLS;
+    for (const { page, at, act } of copies) await attempt(page, at, act);
     if (left > 0) findings.push({ layer: 3, code: 'untried', severity: 'warning', message: `${left} controls were not tried.` });
-    return findings;
+    return { findings, params: Object.fromEntries(opened) };
   };
 }

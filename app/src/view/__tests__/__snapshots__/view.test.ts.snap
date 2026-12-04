@@ -94,7 +94,7 @@ stacked (x,y:depth): 5,4:2 6,4:2 7,4:2 8,4:2 9,4:2 10,4:2 11,4:2 12,4:2 13,4:2 1
 `;
 
 exports[`her view of the bundled rooms today: units, map, relations and blocks 1`] = `
-"room:today page:main version:1 her:today, by the window
+"room:today page:main pages:main,add version:1 her:today, by the window
 
 [units]
 n1  page  gap=2
@@ -151,7 +151,7 @@ n12 grows with tasks (0 items now)"
 `;
 
 exports[`her view of the bundled rooms today: units, map, relations and blocks 2`] = `
-"room:today page:main version:1 her:today, by the window
+"room:today page:main pages:main,add version:1 her:today, by the window
 
 [blocks]
 region 0,0 40×30

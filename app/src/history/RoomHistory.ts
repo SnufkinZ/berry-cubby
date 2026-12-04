@@ -297,7 +297,7 @@ export class RoomHistory {
       let after: RoomDocument,
         source: number | string | null = null;
       if (c.kind === 'change') {
-        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script')) return { ok: false, reason: 'not-allowed' };
+        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script' || op.op.startsWith('page.'))) return { ok: false, reason: 'not-allowed' };
         if (
           c.patch.ops.length > historyLimits.operations ||
           new TextEncoder().encode(JSON.stringify(c.patch)).length > historyLimits.patchBytes

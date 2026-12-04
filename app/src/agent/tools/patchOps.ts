@@ -2,7 +2,7 @@
  * Reads the ops she wrote for `room.change` (design_agent §4.5): checks their
  * shape, and turns `new.1`, `new.2`, … into the ids her patch may create.
  */
-import type { PatchOp } from '../../blocks/overlay';
+import { PAGE_NAME, type PatchOp } from '../../blocks/overlay';
 import type { DataManifest, RoomTypes } from '../../protocol/persistence';
 import type { TextPart } from '../../template/ast';
 import type { parseExpr, parseHandler } from '../../template/expr';
@@ -220,6 +220,11 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
   if (error) return { ok: false, error };
   return { ok: true, ops: ops as unknown as PatchOp[], names: [...names].map(([from, to]) => `${from} = ${to}`), ...(types?.converts.length && { converts: types.converts }) };
 
+  function pageName(v: unknown, where: string): string {
+    if (typeof v !== 'string' || !PAGE_NAME.test(v)) fail(where, 'a page name is lowercase letters, digits and dashes, starting with a letter');
+    return String(v);
+  }
+
   function one(op: unknown, where: string): Obj {
     if (!isObj(op)) {
       fail(where, 'must be an object');
@@ -253,8 +258,16 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
         art(op.art, `${where}.art`);
         return { op: 'art.put', name: target('name'), art: op.art };
       case 'art.remove': return { op: 'art.remove', name: target('name') };
+      case 'page.add': {
+        const page = node(op.node, `${where}.node`, 0);
+        if (op.node !== undefined && isObj(op.node) && op.node.type !== 'page') fail(`${where}.node`, 'must be a node of type "page"');
+        if (op.after !== undefined && !isText(op.after)) fail(where, '"after" must name a page');
+        return { op: 'page.add', name: pageName(op.name, where), node: page, ...(isText(op.after) && { after: op.after }) };
+      }
+      case 'page.remove': return { op: 'page.remove', name: pageName(op.name, where) };
+      case 'page.rename': return { op: 'page.rename', name: pageName(op.name, where), to: pageName(op.to, `${where}.to`) };
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove, page.add, page.remove, page.rename${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
         return {};
     }
   }

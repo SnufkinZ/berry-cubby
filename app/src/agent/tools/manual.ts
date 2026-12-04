@@ -47,6 +47,9 @@ Ops, applied in order, all or nothing:
 {"op":"hide","node":id,"hidden":true}
 {"op":"art.put","name":"new.2","art":{"grain":"block","base":[{"w":2,"h":2,"legend":{"a":"wool:cream"},"rows":["aa",".a"]}]}}
 {"op":"art.remove","name":name}
+{"op":"page.add","name":"detail","node":{"type":"page","id":"new.3","props":{"clear":"chrome","padding":3,"gap":2},"bind":{"title":"params.name"},"children":[…]},"after":"main"}   a new page, with what is on it; without after it goes last; clear chrome keeps what is on it below the top bar
+{"op":"page.remove","name":"detail"}   {"op":"page.rename","name":"detail","to":"item"}   the first page is the room itself and stays
+A page opens only from the room's code${SCRIPTS_ON ? ' (chapter code)' : ''}: room.push(page, params) puts it on top, with a way back; room.sheet(page, params) slides it up for a short task, and room.back() closes it. On that page, params holds what was passed: {{ params.name }}. The check follows the controls it tries: a page one of them opens is tried with those params, and a page none opens is a warning.
 place: {"after":id} {"before":id} {"first":true} {"last":true} in a flow; {"cell":{"x":0,"y":0,"w":6,"h":4}} in a canvas.
 Art is drawn in blocks: each row has w characters, "." is empty, the legend maps a letter to a block. Put the art before the node that uses it, then name it in the node's art or skin prop. art is drawn as it is; skin is drawn behind the node's content and stretches when its sheet has "stretch":{"kind":"nine","top":1,"right":1,"bottom":1,"left":1}.
 Making a thing that moves or follows the room: chapter alive.

@@ -73,7 +73,8 @@ export function createHerView(src: ViewSources) {
       const needsRender = r.parts.some(p => p !== 'data' && p !== 'history' && p !== 'script');
       const render = needsRender ? await src.render({ room: r.room, page, version, document, ...(r.draft && { draft: true as const }) }) : undefined;
       const ctx: Ctx = { src, room: r.room, document, tree, stored, parents, render };
-      const header = `room:${r.room} page:${page} ${r.draft ? 'draft on ' : ''}version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
+      const others = document.pages.length > 1 ? ` pages:${document.pages.map(p => p.name).join(',')}` : '';
+      const header = `room:${r.room} page:${page}${others} ${r.draft ? 'draft on ' : ''}version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
       const parts = r.parts.filter((p, i) => r.parts.indexOf(p) === i).map(part => ({ part, text: PART[part](ctx, r) }));
       return fit(header, parts);
     },

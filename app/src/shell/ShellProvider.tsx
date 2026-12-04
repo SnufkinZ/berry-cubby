@@ -23,7 +23,7 @@ import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
-import { coldStart, dockTap, isBase, openChat, pageOf, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
+import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
@@ -274,12 +274,22 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // ── rooms (§4.4, §5.3) ───────────────────────────────────────────────────
   const [host] = useState(() => new RoomHost(logic, WORLD, (room, p) => log(room, p)));
   const hostVersion = useSyncExternalStore(host.subscribe, host.getVersion);
-  useEffect(() => onCatalogChange(() => host.sync(stackRef.current, getInitialChrome)), [host, getInitialChrome]);
+  const leaveGone = useCallback(() => {
+    const gone = pageGone(stackRef.current.map((x) => x.entry), WORLD);
+    if (gone?.ok) execute(gone.op);
+  }, [execute]);
+  useEffect(() => onCatalogChange(() => {
+    host.sync(stackRef.current, getInitialChrome);
+    leaveGone();
+  }), [host, getInitialChrome, leaveGone]);
 
   useEffect(() => {
     stackRef.current = stack;
-    if (catalogReady) host.sync(stack, getInitialChrome);
-  }, [stack, host, catalogReady, getInitialChrome]);
+    if (catalogReady) {
+      host.sync(stack, getInitialChrome);
+      leaveGone();
+    }
+  }, [stack, host, catalogReady, getInitialChrome, leaveGone]);
 
   useEffect(() => () => host.close(), [host]);
 

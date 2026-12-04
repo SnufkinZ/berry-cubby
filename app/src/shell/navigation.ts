@@ -180,6 +180,18 @@ export function runningLink(stack: Entry[], world: World, target: Entry | null):
   return ok({ type: 'push', entry: target });
 }
 
+/**
+ * The top entry's page was taken away by a reload (she removed or renamed it,
+ * or an undo did): it leaves the stack, or a base shows the room's first page.
+ */
+export function pageGone(stack: Entry[], world: World): Decision | null {
+  const t = top(stack);
+  if (t?.kind !== 'room' || t.page === null) return null;
+  const pages = world.rooms[t.room]?.pages;
+  if (!pages || pages.includes(t.page)) return null;
+  return stack.length > 1 ? ok({ type: 'pop' }) : ok({ type: 'replaceBase', entry: roomRoot(t.room) });
+}
+
 export function valid(world: World, e: Entry): boolean {
   if (e.kind !== 'room') return true;
   const r = world.rooms[e.room];

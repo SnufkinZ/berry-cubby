@@ -708,3 +708,37 @@ it('refuses names, events and else branches the room does not have', async () =>
   const ok = await h.tool('room.change').run({ room: 'board', base: h.history.head('board').version, ops: [{ op: 'text', node: 'a', text: 'At {{ $sky.hour }}' }], reason: 'r' }, signal, { ...ctx(), turn: 'third' });
   expect(ok.ok).toBe(true);
 });
+
+describe('pages', () => {
+  const run = (h: Home, args: unknown) => h.tool('room.change').run(args, signal, ctx());
+  const detail = { op: 'page.add', name: 'detail', node: { type: 'page', id: 'new.1', children: [{ type: 'text-frame', id: 'new.2', text: 'Letters: {{ params.id.length }}' }] } };
+  const opener = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'button', id: 'new.3', text: 'Open', on: { click: 'open' } } };
+  const script = { op: 'script', script: "function open() { room.push('detail', { id: 'x7' }) }" };
+
+  it('adds a page that her code opens with params, and tries it with them', async () => {
+    const h = home();
+    const res = await run(h, { ...change(1, [detail, opener, script]), tells: 'Open shows the details.' });
+    expect(res.ok).toBe(true);
+    expect(h.history.head('board').document.pages.map((p) => p.name)).toEqual(['main', 'detail']);
+  });
+
+  it('warns about a page nothing opens and a page that is not there, and refuses a page that fails without its params', async () => {
+    const h = home();
+    expect((await run(h, { ...change(1, [detail, opener, script]), tells: 'Open shows the details.' })).ok).toBe(true);
+    const renamed = await run(h, change(2, [{ op: 'page.rename', name: 'detail', to: 'item' }]));
+    expect(renamed.ok).toBe(false);
+    expect(renamed.output).toMatch(/opens page "detail", which the room does not have/);
+    expect(renamed.output).toMatch(/page item does not open/);
+    const lonely = await run(h, change(2, [{ op: 'page.add', name: 'about', node: { type: 'page', id: 'new.1', children: [{ type: 'text-frame', id: 'new.2', text: 'Hello' }] } }]));
+    expect(lonely.ok).toBe(true);
+    expect(lonely.output).toMatch(/no control that was tried opens page about/);
+  });
+
+  it('refuses the first page and page ops from the user', async () => {
+    const h = home();
+    expect((await run(h, change(1, [{ op: 'page.remove', name: 'main' }]))).output).toMatch(/not-allowed/);
+    const user = h.history.change({ room: 'board', actor: 'user', size: 'small', base: 1,
+      patch: { id: 'p1', ops: [{ op: 'page.add', name: 'x', node: { type: 'page', id: 'u.p1.1' } }] } });
+    expect(user).toMatchObject({ ok: false, reason: 'not-allowed' });
+  });
+});

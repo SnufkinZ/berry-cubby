@@ -5,6 +5,7 @@ import {
   isBase,
   MAX_STACK,
   openChat,
+  pageGone,
   roomRoot,
   runningLink,
   scriptRequest,
@@ -158,5 +159,15 @@ describe('links (§5.1)', () => {
       op: { type: 'none' },
     });
     expect(runningLink([today], world, page('nope', 'x'))).toEqual({ ok: false, reason: 'unknown_room' });
+  });
+});
+
+describe('a page a reload took away (design_navigation §3)', () => {
+  it('takes its entry off, or shows the first page at the base', () => {
+    const gone: World = { ...world, rooms: { ...world.rooms, today: { pages: ['main', 'list'] } } };
+    expect(pageGone([today, page('today', 'detail')], gone)).toEqual({ ok: true, op: { type: 'pop' } });
+    expect(pageGone([page('today', 'detail')], gone)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
+    expect(pageGone([today, page('today', 'list')], gone)).toBeNull();
+    expect(pageGone([today], gone)).toBeNull();
   });
 });

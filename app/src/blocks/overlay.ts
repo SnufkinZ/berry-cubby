@@ -52,7 +52,15 @@ export type PatchOp =
   /** Binds the room to a type by this name; with `change`, the store also puts the definition (data layer §4.1.1). */
   | { op: 'type.put'; name: string; type: RoomTypes[string]; change?: true; base?: string; failed?: 'keep'; convert?: string }
   /** Unbinds a name; with `remove`, the store removes the type. */
-  | { op: 'type.drop'; name: string; id?: string; remove?: true };
+  | { op: 'type.drop'; name: string; id?: string; remove?: true }
+  /** A new page, its node with its subtree; after the page named, else last. */
+  | { op: 'page.add'; name: string; node: TreeNode; after?: string }
+  /** Any page but the first, with everything on it. */
+  | { op: 'page.remove'; name: string }
+  | { op: 'page.rename'; name: string; to: string };
+
+/** A page name: lowercase letters, digits and dashes (navigation §4.4). */
+export const PAGE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export type PatchFailure = 'missing-target' | 'duplicate-id' | 'bad-place' | 'not-allowed';
 
@@ -237,6 +245,36 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
     case 'art.remove': {
       if (!(op.name in room.arts)) throw new Fail('missing-target');
       delete room.arts[op.name];
+      return;
+    }
+    case 'page.add': {
+      if (!PAGE_NAME.test(op.name) || room.pages.some(p => p.name === op.name) || op.node.type !== 'page') throw new Fail('not-allowed');
+      const tree = structuredCopy(op.node);
+      const walk = (n: TreeNode) => {
+        if (idx.node.has(n.id) || room.arts[n.id]) throw new Fail('duplicate-id');
+        if (!createdBy(patch.id, n.id)) throw new Fail('not-allowed');
+        checkProps(rules, n.type, Object.keys(n.props ?? {}));
+        idx.node.set(n.id, n);
+        n.children?.forEach(walk);
+      };
+      walk(tree);
+      const at = op.after === undefined ? room.pages.length : room.pages.findIndex(p => p.name === op.after) + 1;
+      if (at === 0) throw new Fail('missing-target');
+      room.pages.splice(at, 0, { name: op.name, tree });
+      return;
+    }
+    case 'page.remove': {
+      const at = room.pages.findIndex(p => p.name === op.name);
+      if (at < 0) throw new Fail('missing-target');
+      if (at === 0) throw new Fail('not-allowed');
+      room.pages.splice(at, 1);
+      return;
+    }
+    case 'page.rename': {
+      const page = room.pages.find(p => p.name === op.name);
+      if (!page) throw new Fail('missing-target');
+      if (!PAGE_NAME.test(op.to) || room.pages.some(p => p.name === op.to)) throw new Fail('not-allowed');
+      page.name = op.to;
       return;
     }
     case 'type.put': {

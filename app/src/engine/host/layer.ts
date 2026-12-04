@@ -1,6 +1,6 @@
 import { validEventValue } from '../../protocol';
 import type { Art } from '../../blocks/types';
-import type { Json, LogicConnection, LogicLayer, LogicMessage, NodeId, PageInstance, RenderMessage, RenderNode } from '../../protocol';
+import type { Json, LogicConnection, LogicLayer, LogicMessage, NavigateRequest, NodeId, PageInstance, RenderMessage, RenderNode } from '../../protocol';
 import { hashObject } from '../../history/objects';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
 import { guest } from '../generated/guest';
@@ -522,7 +522,7 @@ class Connection implements LogicConnection {
 
 /** A page instance expanded from a candidate package (engine §4.3, trial expansion). */
 export type TrialResult =
-  | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string; after: TrialPage[] }
+  | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string; after: TrialPage[]; navigate: NavigateRequest[] }
   | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit'; detail: string };
 export interface TrialPage { root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode> }
 export type TrialInstance = Omit<PageInstance, 'instance'>;
@@ -599,6 +599,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
     const before = page(shown);
     const after: TrialPage[] = [];
     const turns: { writes: Write[]; now: string; prefix: string }[] = [];
+    const navigate: NavigateRequest[] = [];
     const apply = (result: Extract<Result, { ok: true }>) => {
       for (const render of result.out)
         if (render.type === 'patch') {
@@ -610,6 +611,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
     for (const act of acts) {
       const at = now(), prefix = store?.idBase() ?? 'trial';
       let done = await run({ kind: 'message', msg: act, now: at, idBase: prefix, budgetMs: limits.messageMs });
+      navigate.push(...done.navigate);
       apply(done);
       const writes = done.writes ?? [];
       turns.push({ writes, now: at, prefix });
@@ -623,7 +625,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
       }
       after.push(page(shown));
     }
-    return { ok: true, ...before, revision, after };
+    return { ok: true, ...before, revision, after, navigate };
   } catch (e) {
     return fail(e);
   } finally {

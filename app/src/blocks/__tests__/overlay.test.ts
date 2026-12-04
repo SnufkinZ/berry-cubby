@@ -149,3 +149,36 @@ describe('applyOverlay', () => {
     expect(createdBy('p1', 'u.p10.1')).toBe(false);
   });
 });
+
+describe('pages (design_agent §4.5)', () => {
+  const page = (id: string, child?: string) => ({ type: 'page', id, ...(child && { children: [{ type: 'text-frame', id: child }] }) });
+  const names = (t: RoomUi) => t.pages.map(p => p.name);
+
+  it('adds a page with its subtree, after a page or last, and renames and removes it', () => {
+    const added = run({ id: 'p1', ops: [
+      { op: 'page.add', name: 'detail', node: page('u.p1.1', 'u.p1.2') },
+      { op: 'page.add', name: 'add', node: page('u.p1.3'), after: 'main' },
+    ] });
+    expect(added.results[0].ok).toBe(true);
+    expect(names(added.tree)).toEqual(['main', 'add', 'detail']);
+    expect(added.tree.pages[2].tree.children?.[0].id).toBe('u.p1.2');
+    const { tree } = applyOverlay(added.tree, [
+      { id: 'p2', ops: [{ op: 'page.rename', name: 'detail', to: 'item' }, { op: 'add', parent: 'u.p1.1', at: { last: true }, node: { type: 'text-frame', id: 'u.p2.1' } }] },
+      { id: 'p3', ops: [{ op: 'page.remove', name: 'add' }] },
+    ]);
+    expect(names(tree)).toEqual(['main', 'item']);
+    expect(tree.pages[1].tree.children?.map(c => c.id)).toEqual(['u.p1.2', 'u.p2.1']);
+  });
+
+  it('refuses the first page, taken or bad names, ids it may not make, and pages it cannot find', () => {
+    expect(failure({ id: 'p1', ops: [{ op: 'page.remove', name: 'main' }] }).reason).toBe('not-allowed');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'main', node: page('u.p1.1') }] }).reason).toBe('not-allowed');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'Big Page', node: page('u.p1.1') }] }).reason).toBe('not-allowed');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'x', node: { type: 'stack', id: 'u.p1.1' } }] }).reason).toBe('not-allowed');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'x', node: page('mine') }] }).reason).toBe('not-allowed');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'x', node: page('u.p1.1', 'a') }] }).reason).toBe('duplicate-id');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'x', node: page('u.p1.1'), after: 'nope' }] }).reason).toBe('missing-target');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.rename', name: 'nope', to: 'x' }] }).reason).toBe('missing-target');
+    expect(failure({ id: 'p1', ops: [{ op: 'page.add', name: 'x', node: page('u.p1.1') }, { op: 'page.rename', name: 'x', to: 'main' }] }).reason).toBe('not-allowed');
+  });
+});

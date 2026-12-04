@@ -57,7 +57,7 @@ describe('her view of the bundled rooms', () => {
   it.each(['today', 'me'])('%s: units, map, relations and blocks', async room => {
     const text = await w.view.view({ room, parts: ['units', 'map', 'relations'] });
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(VIEW_CAP);
-    expect(text.startsWith(`room:${room} page:main version:1 her:today, by the window`)).toBe(true);
+    expect(text).toMatch(new RegExp(`^room:${room} page:main (pages:main,add )?version:1 her:today, by the window`));
     expect(text).not.toContain('cut at');
     expect(text).toMatchSnapshot();
     const region = await w.view.view({ room, parts: ['blocks'], region: { x: 0, y: 0, w: 40, h: 30 } });

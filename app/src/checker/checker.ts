@@ -49,7 +49,7 @@ export interface CheckerSources {
   pack(): Promise<StylePack>;
   render(r: { room: string; page: string; params: Params; document: RoomDocument; variant: VariantName }): Promise<Render>;
   /** Runs changed code before it is committed; without it, code is only drawn. */
-  tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<Finding[]>;
+  tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<{ findings: Finding[]; params: Record<string, Params> }>;
   timeoutMs?: number;
 }
 
@@ -66,11 +66,11 @@ export function touchedPages(before: RoomDocument, after: RoomDocument): string[
 }
 
 export function createChecker(src: CheckerSources) {
-  async function layout(r: CheckRequest, before: RoomDocument, document: RoomDocument): Promise<Finding[]> {
+  async function layout(r: CheckRequest, before: RoomDocument, document: RoomDocument, opened: Record<string, Params>): Promise<Finding[]> {
     const findings: Finding[] = [];
     for (const page of touchedPages(before, document))
       for (const variant of VARIANTS) {
-        const params = r.instance?.page === page ? r.instance.params : {};
+        const params = Object.hasOwn(opened, page) ? opened[page] : r.instance?.page === page ? r.instance.params : {};
         try {
           findings.push(...checkLayout(await src.render({ room: r.room, page, params, document, variant }), variant, page));
         } catch (e) {
@@ -120,11 +120,13 @@ export function createChecker(src: CheckerSources) {
         // A structure change is tried with the room's code too, over the structure it would make (data layer §4.1.1).
         const pending = Object.fromEntries(r.patch.ops.flatMap(op => (op.op === 'type.put' && op.change ? [[op.name, op.type]] : [])));
         const structure = r.patch.ops.some(op => (op.op === 'type.put' && op.change) || (op.op === 'type.drop' && op.remove));
-        const tried = head.document.script !== document.script || structure
+        const pages = r.patch.ops.some(op => op.op.startsWith('page.'));
+        const trial = head.document.script !== document.script || structure || pages
           ? await src.tryCode?.({ room: r.room, before: head.document, document, params: page => (r.instance?.page === page ? r.instance.params : {}),
-            ...(Object.keys(pending).length && { pending }) }) ?? [] : [];
+            ...(Object.keys(pending).length && { pending }) }) : undefined;
+        const tried = trial?.findings ?? [];
         if (tried.some(f => f.severity === 'error')) return { ...refuse([...vocabulary, ...tried], [], document), size, sizeReasons: reasons };
-        const rendered = document.blocks ? await layout(r, head.document, document) : [];
+        const rendered = document.blocks ? await layout(r, head.document, document, trial?.params ?? {}) : [];
         const findings = [...vocabulary, ...tried, ...mergeVariants(rendered)];
         const errors = findings.filter(f => f.severity === 'error');
         return { ok: !errors.length, errors, warnings: findings.filter(f => f.severity === 'warning'), size, sizeReasons: reasons,

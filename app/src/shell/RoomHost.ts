@@ -58,6 +58,8 @@ export class RoomHost {
     let changed = false;
     for (const { key, entry } of stack) {
       if (entry.kind !== 'room' || !this.world.rooms[entry.room]) continue;
+      // A page a reload took away is not opened; the shell takes its entry off (navigation §3).
+      if (entry.page !== null && !this.world.rooms[entry.room].pages.includes(entry.page)) continue;
       live.add(key);
       let inst = this.instances.get(key);
       if (!inst) {

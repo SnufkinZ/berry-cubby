@@ -11,6 +11,7 @@ import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import type { Cell, Json } from '../protocol/index.ts';
 import { narrowestColumn } from '../blocks/grid.ts';
+import { PAGE_NAME as PAGE_NAME_RE } from '../blocks/overlay.ts';
 import type { RoomBlueprint } from '../engine/types.ts';
 import type { Art } from '../blocks/types.ts';
 import type { ElementNode } from '@vue/compiler-dom';
@@ -57,7 +58,6 @@ type VNode = { type: number; [k: string]: any };
 
 const FOR_RE = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([A-Za-z_$][\w$]*)\s*)?\)|([A-Za-z_$][\w$]*))\s+(?:in|of)\s+([\s\S]+)$/;
 const CELL_KEYS = ['x', 'y', 'w', 'h'] as const;
-const PAGE_NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 function staticValue(spec: PropSpec, raw: string | undefined, where: string): Json {
   let v: Json;
