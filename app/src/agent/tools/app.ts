@@ -3,7 +3,7 @@ import { checkChange } from '../../checker/app';
 import { backups, deviceStore } from '../../data/sqlite';
 import { ROOM_PACKAGES, ROOMS } from '../../shell/config';
 import { roomHistory, roomSource } from '../../shell/roomHistory';
-import { herView } from '../../view/app';
+import { herView, look } from '../../view/app';
 import type { Tool } from '../runner/agentMind';
 import { dataTools } from './dataTools';
 import { createDeeds } from './deeds';
@@ -30,6 +30,7 @@ export const buildingTools: Tool[] = [
     backup: () => backups.before(),
     check: checkChange,
     view: (r) => herView.view(r),
+    look,
     here: presence.here,
     move: presence.move,
   }),

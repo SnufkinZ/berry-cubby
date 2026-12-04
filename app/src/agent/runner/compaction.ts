@@ -3,7 +3,7 @@
  * summarizes the history; the replacement holds the user's recent messages
  * verbatim (up to 4k tokens) and one `summary` item, in her own voice.
  */
-import type { Item, ModelAdapter, ModelRequest } from '../model/types';
+import type { Item, ModelAdapter, ModelRequest, Picture } from '../model/types';
 
 export const COMPACTION_CAP_TOKENS = 60_000;
 const RECENT_USER_TOKENS = 4_000;
@@ -29,7 +29,13 @@ export function estimateTokens(text: string): number {
 export function requestTokens(req: Pick<ModelRequest, 'layers' | 'history' | 'tools'>): number {
   const layers = Object.values(req.layers).join('');
   const history = req.history.map(itemText).join('');
-  return estimateTokens(layers + history + JSON.stringify(req.tools));
+  const pictures = req.history.reduce((sum, item) => sum + (item.type === 'tool-output' ? pictureTokens(item.picture) : 0), 0);
+  return estimateTokens(layers + history + JSON.stringify(req.tools)) + pictures;
+}
+
+/** One token for every 32 by 32 pixels, times 1.2; nothing once the picture is gone. */
+function pictureTokens(p?: Picture): number {
+  return p?.url ? Math.ceil(Math.ceil(p.w / 32) * Math.ceil(p.h / 32) * 1.2) : 0;
 }
 
 /** The lower of 70% of the context window and the cap (§5.4). */

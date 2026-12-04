@@ -47,7 +47,7 @@ function world(template: string, { script = '', timeoutMs, measure = true }: { s
       renders++;
       return trial.render({ room: id, document, instance: { page, params }, variant: variantFor(variant, m.context()) });
     },
-    tryCode: createCodeTrial(r => { acts.push(r.act?.node); return engine.expand(r); }, async r => ({ instance: { page: r.page, params: r.params } })),
+    tryCode: createCodeTrial(r => { acts.push(r.acts?.[0]?.node); return engine.expand(r); }, async r => ({ instance: { page: r.page, params: r.params } })),
     ...(timeoutMs !== undefined && { timeoutMs }),
   });
   const check = (ops: PatchOp[], actor: Actor = 'her', base = history.head(room).version, id = 'p') =>

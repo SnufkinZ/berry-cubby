@@ -28,8 +28,8 @@ const cacheKey = (p: LabelProbe, language: string) => JSON.stringify([
 ]);
 
 export function MeasureHost() {
-  const { pack, zoom } = useContext(PageSettings);
-  const { width, scale, fontScale } = useWindowDimensions();
+  const { pack, zoom, shader, shaderPack } = useContext(PageSettings);
+  const { width, height, scale, fontScale } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const locale = useLocale();
   const rtl = useDirection() === 'rtl';
@@ -39,8 +39,8 @@ export function MeasureHost() {
   const cache = useRef(new Map<string, Size>());
   useLayoutEffect(() => {
     ctx.current = { pack, format, language: locale.tag, script: locale.script, rtl, zoom, density: scale, fontScale,
-      column: columnWidth(width), safe: { top, bottom } };
-  }, [pack, format, locale, rtl, zoom, scale, fontScale, width, top, bottom]);
+      column: columnWidth(width), safe: { top, bottom }, height, shader, shaderPack };
+  }, [height, shader, shaderPack, pack, format, locale, rtl, zoom, scale, fontScale, width, top, bottom]);
   // Text measured in another language or text scale is not reused.
   useEffect(() => cache.current.clear(), [locale.tag, fontScale, scale]);
 

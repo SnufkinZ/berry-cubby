@@ -17,6 +17,7 @@ import { measurer } from './measure';
 import { RenderCache } from './renderCache';
 import { createTrialRender, variantFor, type Render, type TrialRequest, type Variant } from './trialRender';
 import { createHerView } from './herView';
+import { createLook } from './look';
 import type { Row } from '../protocol/persistence';
 import { presence } from '../agent/tools/presence';
 import type { Params } from '../protocol';
@@ -36,12 +37,12 @@ export const trialRender = createTrialRender({
 export const renderCache = new RenderCache();
 
 /** The trial request the screen's own page would make: its chrome and its sky. */
-export function trialRequest(ctx: LabelContext, r: { room: string; page: string; params: Params; document: RoomDocument; variant: Variant }): TrialRequest {
+export function trialRequest(ctx: LabelContext, r: { room: string; page: string; params: Params; document: RoomDocument; variant: Variant; hour?: number }): TrialRequest {
   const { room, page, params, document, variant } = r;
   const onBase = WORLD.dock.includes(room) && document.pages[0]?.name === page;
   const chrome = document.blocks ? coveredBlocks(ctx.safe.top, ctx.safe.bottom, onBase, 0, blockPt(variant.density)) : undefined;
   const tree = document.pages.find(p => p.name === page)?.tree;
-  const hour = skyClock.read();
+  const hour = r.hour ?? skyClock.read();
   const sky = document.blocks && tree && pageUsesSky(tree) ? { hour, daylight: skyAt(WARM_CABIN_SHADER, hour).daylight } : undefined;
   return { room, document, variant, instance: { page, params, ...(chrome && { chrome }) }, ...(sky && { sky }) };
 }
@@ -81,5 +82,19 @@ export const herView = createHerView({
   },
 });
 
+export const look = createLook({
+  head: room => roomHistory.head(room),
+  context: async () => (await measurer(MEASURE_WAIT_MS)).context(),
+  hour: () => skyClock.read(),
+  async steps(r, acts) {
+    const ctx = (await measurer(MEASURE_WAIT_MS)).context();
+    const here = presence.here();
+    const params = here?.room === r.room && here.page === r.page ? here.params : {};
+    return trialRender.steps(trialRequest(ctx, { ...r, params, variant: variantFor('current', ctx) }), acts);
+  },
+  // The drawing code needs Skia, which a page without blocks never loads.
+  draw: async r => (await import('../render/blocks/pagePicture')).drawPicture(r),
+});
+
 // Development only: lets the measure-parity acceptance read trial renders in the browser.
-if (__DEV__) Object.assign(globalThis, { __herView: { herView, renderHead, trialRender, renderCache, roomHistory } });
+if (__DEV__) Object.assign(globalThis, { __herView: { herView, look, renderHead, trialRender, renderCache, roomHistory } });

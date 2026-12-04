@@ -4,7 +4,7 @@
  * with the renderer's own text component and reports the screen's label
  * settings, so a trial render sets text exactly as a page on screen does.
  */
-import type { StylePack } from '../blocks/types';
+import type { ShaderPack, StylePack } from '../blocks/types';
 import type { SegmentFormatter } from '../render/segments';
 import type { Label } from '../render/blocks/pageText';
 
@@ -23,6 +23,10 @@ export interface LabelContext {
   column: number;
   /** The safe areas, in points: the shell's chrome covers them and more. */
   safe: { top: number; bottom: number };
+  /** The window's height in points, and the page's light settings, for her picture. */
+  height?: number;
+  shader?: boolean;
+  shaderPack?: ShaderPack;
 }
 
 export interface LabelProbe {

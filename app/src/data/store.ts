@@ -337,20 +337,23 @@ export class DataStore {
   }
 
   /** Whether a room's turn would be committed: runs its writes and rolls them back. Throws what `commit` would. */
-  rehearse(pkg: StorageRoom, cp: StoredCheckpoint, writes: Write[], now: string, prefix: string) {
+  rehearse<T>(pkg: StorageRoom, cp: StoredCheckpoint, turns: { writes: Write[]; now: string; prefix: string }[], read: () => T): T {
     if (new TextEncoder().encode(JSON.stringify({ state: cp.state, dates: cp.dates, random: cp.random })).length > dataLimits.persistedBytes)
       throw new DataError('data_limit', 'Room state exceeds its size limit');
-    if (!writes.length) return;
-    available(() => {
+    if (!turns.some(t => t.writes.length)) return read();
+    return available(() => {
       const db = this.db();
       db.execSync('BEGIN IMMEDIATE');
       try {
-        let inserted = 0;
-        for (const w of writes) {
-          grant(pkg.data, w.type, true);
-          if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-          applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash });
+        for (const { writes, now, prefix } of turns) {
+          let inserted = 0;
+          for (const w of writes) {
+            grant(pkg.data, w.type, true);
+            if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
+            applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash });
+          }
         }
+        return read();
       } finally {
         db.execSync('ROLLBACK');
       }

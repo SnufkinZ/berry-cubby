@@ -22,10 +22,17 @@ export interface Meta {
   message?: string;
 }
 
+/** A picture in a tool output. `url` (a data URL) lives only in memory; the log keeps the size (design_agent §4.3.4). */
+export interface Picture {
+  url?: string;
+  w: number;
+  h: number;
+}
+
 export type Item =
   | { type: 'message'; role: 'user' | 'assistant'; text: string; meta: Meta }
   | { type: 'tool-call'; call: string; name: ToolName; args: string; meta: Meta }
-  | { type: 'tool-output'; call: string; ok: boolean; output: string; meta: Meta }
+  | { type: 'tool-output'; call: string; ok: boolean; output: string; picture?: Picture; meta: Meta }
   | {
       type: 'reasoning';
       adapter: AdapterKind;

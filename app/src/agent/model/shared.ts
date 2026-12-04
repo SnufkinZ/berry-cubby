@@ -50,8 +50,9 @@ export function effortFor(requested: Effort, caps: Capability): Effort | null {
 }
 
 /** Text the model sees for a failed tool output. */
-export function toolOutputText(ok: boolean, output: string): string {
-  return ok ? output : `Error: ${output}`;
+export function toolOutputText({ ok, output, picture }: Pick<Extract<Item, { type: 'tool-output' }>, 'ok' | 'output' | 'picture'>, images: boolean): string {
+  const gone = picture && !(images && picture.url) ? '\n[The picture is no longer here.]' : '';
+  return (ok ? output : `Error: ${output}`) + gone;
 }
 
 /**

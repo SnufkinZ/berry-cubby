@@ -64,6 +64,7 @@ function home(scripts = true) {
       backup: async () => { saved.push(history.head('board').version); },
       check: (r) => { checks++; return checker.check(r); },
       view: async (r) => JSON.stringify(r),
+    look: async () => ({ text: 'A picture.', picture: { url: 'data:image/jpeg;base64,AAAA', w: 64, h: 32 } }),
       here: () => ({ room: 'board', page: 'main', params: {} }),
       move: (room, to) => { moved.push([room, to]); return true; },
     }),

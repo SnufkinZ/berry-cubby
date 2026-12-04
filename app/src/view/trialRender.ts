@@ -12,12 +12,12 @@ import type { Placed } from '../blocks/stageB';
 import type { Art, BlockRef, StylePack } from '../blocks/types';
 import type { SkyReading } from '../blocks/skyClock';
 import type { RoomPackage } from '../engine/types';
-import type { TrialInstance, TrialResult } from '../engine/host/layer';
+import type { TrialAct, TrialInstance, TrialPage, TrialResult } from '../engine/host/layer';
 import { hashObject } from '../history/objects';
 import { packageFromDocument } from '../history/packages';
 import type { RoomDocument } from '../history/types';
 import type { NodeId, RenderNode } from '../protocol';
-import { layoutPage, skinFor, type PageBox, type Size } from '../render/blocks/pageLayout';
+import { applyScroll, layoutPage, skinFor, type PageBox, type Size } from '../render/blocks/pageLayout';
 import { sceneFor } from '../render/blocks/pageScene';
 import { labelBlocks, pageLabel, type Label } from '../render/blocks/pageText';
 import type { LabelContext, LabelProbe, Measurer } from './measure';
@@ -61,6 +61,8 @@ export interface Render {
   depth: { max: number; x: number; y: number };
   top: (x: number, y: number) => { block: BlockRef; node: string; depth: number } | null;
   problems: string[];
+  /** What the screen draws, at least `rows` blocks high, every list at its top. */
+  scene: (rows: number) => ReturnType<typeof sceneFor>;
   /** The state revision the nodes were expanded at. */
   revision: string;
 }
@@ -79,7 +81,7 @@ export class TrialFailed extends Error {
   }
 }
 
-type Expand = (r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading }) => Promise<TrialResult>;
+type Expand = (r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; acts?: readonly TrialAct[] }) => Promise<TrialResult>;
 const TRIAL_PREFIX = 'trial/';
 const STILL: Tick = { at: 0, phase: 0, ripple: 0, frames: {} };
 
@@ -97,10 +99,12 @@ function unprefix(nodes: ReadonlyMap<NodeId, RenderNode>): Map<NodeId, RenderNod
 }
 
 export function createTrialRender(deps: { expand: Expand; measurer: () => Promise<Measurer>; readArt?: (hash: string) => Art | undefined }) {
-  return {
-    async render(r: TrialRequest): Promise<Render> {
+  /** The page before the acts, then after each of them. */
+  async function steps(r: TrialRequest, actsOn?: (nodes: ReadonlyMap<NodeId, RenderNode>) => TrialAct[]): Promise<Render[]> {
       const pkg = packageFromDocument(r.room, r.document);
-      const expanded = await deps.expand({ pkg, instance: r.instance, sky: r.sky });
+      let expanded = await deps.expand({ pkg, instance: r.instance, sky: r.sky });
+      if (expanded.ok && actsOn)
+        expanded = await deps.expand({ pkg, instance: r.instance, sky: r.sky, acts: actsOn(expanded.nodes) });
       if (!expanded.ok) throw new TrialFailed('render-failed', `${expanded.reason}: ${expanded.detail}`);
       let m: Measurer;
       try {
@@ -108,13 +112,17 @@ export function createTrialRender(deps: { expand: Expand; measurer: () => Promis
       } catch (e) {
         throw new TrialFailed('unverified', e instanceof Error ? e.message : 'The measure host is unavailable');
       }
-      const nodes = unprefix(expanded.nodes);
-      const root = expanded.root.startsWith(TRIAL_PREFIX) ? expanded.root.slice(TRIAL_PREFIX.length) : expanded.root;
       const arts = new Map(Object.values(r.document.arts).map(a => [hashObject(a), a] as const));
       const getArt = (hash: string) => arts.get(hash) ?? deps.readArt?.(hash);
-      return await layOut(r.variant, m, root, nodes, getArt, expanded.revision, r.instance.chrome?.top ?? 0);
-    },
-  };
+      const { revision } = expanded;
+      const out: Render[] = [];
+      for (const page of [expanded, ...expanded.after] as TrialPage[]) {
+        const root = page.root.startsWith(TRIAL_PREFIX) ? page.root.slice(TRIAL_PREFIX.length) : page.root;
+        out.push(await layOut(r.variant, m, root, unprefix(page.nodes), getArt, revision, r.instance.chrome?.top ?? 0));
+      }
+      return out;
+  }
+  return { steps, render: async (r: TrialRequest): Promise<Render> => (await steps(r))[0] };
 }
 
 async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<NodeId, RenderNode>,
@@ -188,7 +196,10 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
     return found && { ...found, depth };
   };
   const placed: Placed[] = scene.pieces.map(p => ({ raster: builder.raster(p, STILL), x: p.x, y: p.y, ...(p.pageBackdrop && { pageBackdrop: true as const }) }));
-  return { variant, root, nodes, boxes, pieces, texts, labels, sizes, placed, pack, art: getArt, depth: deepest(scene.pieces), top, problems, revision };
+  const drawn = applyScroll(boxes, new Map());
+  const sceneAt = (rows: number) => sceneFor(drawn, nodes, pack, getArt, n => labels.get(n.id), undefined, undefined,
+    Math.max(1, rows, boxes[0].h), boxes[0].w, true);
+  return { variant, root, nodes, boxes, scene: sceneAt, pieces, texts, labels, sizes, placed, pack, art: getArt, depth: deepest(scene.pieces), top, problems, revision };
 }
 
 /** Counts sheets per cell; a page with few sheets in all cannot be deep. */

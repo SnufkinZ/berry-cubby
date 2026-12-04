@@ -5,9 +5,9 @@ import { animatedLighting, prepareLighting, type LightingFrame } from './shaderP
 import { daylightPicture } from './pageDaylightShader.ts';
 
 /** Caller-owned complete static scene, just below the native text, in canvas points. */
-export function snapshotFrame(frame: LightingFrame) {
+export function snapshotFrame(frame: LightingFrame, clock = 0) {
   const { w, h, B, inputs } = frame.drawing;
-  const base = animatedLighting(frame, 0, null);
+  const base = animatedLighting(frame, clock, null);
   const recorder = Skia.PictureRecorder();
   try {
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, w * B, h * B));
@@ -35,10 +35,10 @@ export function snapshotFrame(frame: LightingFrame) {
 }
 
 /** The caller owns the input material textures and releases this separately after readback. */
-export function lightingSnapshot(scene: ShaderScene, inputs: SkShader[], pack: ShaderPack, hour: number, B: number, physicalBlock: number) {
+export function lightingSnapshot(scene: ShaderScene, inputs: SkShader[], pack: ShaderPack, hour: number, B: number, physicalBlock: number, clock = 0) {
   const frame = prepareLighting(scene, inputs, pack, hour, B, physicalBlock, undefined, false);
   try {
-    const picture = snapshotFrame(frame);
+    const picture = snapshotFrame(frame, clock);
     return { picture, sampleScene: frame.sampleScene, dispose: () => picture.dispose() };
   } finally {
     frame.resting?.dispose();

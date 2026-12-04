@@ -32,7 +32,7 @@ export function buildResponsesBody(req: ModelRequest, caps: Capability, names = 
     if (text) input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] });
   }
   for (const item of replayable(req.history, 'openai-responses', req.model, caps)) {
-    const wire = itemToWire(item, names);
+    const wire = itemToWire(item, names, caps.imageInput);
     if (wire) input.push(wire);
   }
   const effort = effortFor(req.effort, caps);
@@ -59,7 +59,7 @@ export function buildResponsesBody(req: ModelRequest, caps: Capability, names = 
   return body;
 }
 
-function itemToWire(item: Item, names: ToolNames): Wire | null {
+function itemToWire(item: Item, names: ToolNames, images: boolean): Wire | null {
   switch (item.type) {
     case 'message':
       return {
@@ -71,8 +71,12 @@ function itemToWire(item: Item, names: ToolNames): Wire | null {
       return { type: 'message', role: 'user', content: [{ type: 'input_text', text: item.text }] };
     case 'tool-call':
       return { type: 'function_call', call_id: item.call, name: names.wire(item.name), arguments: item.args };
-    case 'tool-output':
-      return { type: 'function_call_output', call_id: item.call, output: toolOutputText(item.ok, item.output) };
+    case 'tool-output': {
+      const text = toolOutputText(item, images);
+      const url = images ? item.picture?.url : undefined;
+      return { type: 'function_call_output', call_id: item.call,
+        output: url ? [{ type: 'input_text', text }, { type: 'input_image', image_url: url, detail: 'high' }] : text };
+    }
     case 'reasoning':
       return isObject(item.opaque) ? item.opaque : null;
   }

@@ -19,7 +19,7 @@ import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Percepti
 import type { ModelProfile } from '../model/client';
 import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
-import type { Effort, Item, Meta, ModelAdapter, ModelRequest, ToolSpec } from '../model/types';
+import type { Effort, Item, Meta, ModelAdapter, ModelRequest, Picture, ToolSpec } from '../model/types';
 import { CONSTITUTION, MANUAL_INDEX, personaLayer, promptVersions, type Character } from '../prompts';
 import { CrisisFloor } from '../crisis/floor';
 import { helplinesFor } from '../crisis/helplines';
@@ -45,10 +45,13 @@ export interface ToolResult {
   consent?: { question: string; about: Deed; target: ConsentTarget };
   /** The work level the rest of the turn needs (§4.12). */
   effort?: Effort;
+  picture?: Picture;
 }
 
 export interface Tool {
   spec: ToolSpec;
+  /** Offered only to a model that takes images. */
+  images?: true;
   run(args: unknown, signal: AbortSignal, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -678,7 +681,7 @@ export class AgentMind implements Mind {
         known: this.o.known?.() ?? '',
       },
       history: this.greetingTurn ? this.history.filter((item) => item.meta.turn === this.greetingTurn) : this.history,
-      tools: this.greetingTurn ? [] : (this.o.tools ?? []).map((tool) => tool.spec),
+      tools: this.greetingTurn ? [] : (this.o.tools ?? []).filter((tool) => !tool.images || this.takesImages()).map((tool) => tool.spec),
       toolChoice,
       effort: this.effort,
       cacheKey: `berrycubby:${this.profile().id}:${this.o.character.id}`,
@@ -756,7 +759,7 @@ export class AgentMind implements Mind {
     }
     if (result.undo) await this.offerUndo(key, result.undo);
     const output = result.output.length > OUTPUT_LIMIT ? `${result.output.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]` : result.output;
-    await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, meta: this.meta(turn, 'tool') });
+    await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, ...(result.picture && { picture: result.picture }), meta: this.meta(turn, 'tool') });
     this.emit({ kind: 'act', call: call.call, tool: call.name, summary: call.name, ok: result.ok });
   }
 
@@ -856,7 +859,13 @@ export class AgentMind implements Mind {
 
   private async appendItem(item: Item) {
     this.history.push(item);
-    await this.write({ t: 'item', item });
+    // The log keeps a picture's size, never its bytes.
+    const { picture } = item.type === 'tool-output' ? item : {};
+    await this.write({ t: 'item', item: picture ? { ...item, picture: { w: picture.w, h: picture.h } } as Item : item });
+  }
+
+  private takesImages() {
+    return capabilityFor(this.o.client.kind, this.profile().main).imageInput;
   }
 
   private write(line: LogLine): Promise<void> {

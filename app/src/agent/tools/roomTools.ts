@@ -5,6 +5,7 @@ import type { RoomHistory } from '../../history/RoomHistory';
 import type { Params } from '../../protocol';
 import type { BodyPlacement } from '../../shell/body';
 import { VIEW_PARTS, ViewError, type ViewRequest } from '../../view/herView';
+import { MAX_ACTS, MAX_MOMENTS, type Look, type LookRequest } from '../../view/look';
 import type { Tool, ToolContext, ToolResult } from '../runner/agentMind';
 import { DataError } from '../../data/schema';
 import { readOps, type ExprParser, type RoomCode } from './patchOps';
@@ -22,6 +23,7 @@ export interface RoomToolDeps {
   backup?(): Promise<unknown>;
   check(r: CheckRequest): Promise<CheckResult>;
   view(r: ViewRequest): Promise<string>;
+  look(r: LookRequest): Promise<Look>;
   /** The page the user is on. */
   here(): { room: string; page: string; params: Params } | undefined;
   move(room: string, to: BodyPlacement): boolean;
@@ -122,6 +124,47 @@ export function roomTools(d: RoomToolDeps): Tool[] {
         } catch (e) {
           if (e instanceof ViewError) return { ok: false, output: e.message };
           throw e;
+        }
+      },
+    },
+    {
+      images: true,
+      spec: {
+        name: 'room.look',
+        description: `See a page of a room as a picture, as it would look on the user's screen. node or region shows a part of it, larger. hour is the light at that hour (20 is evening). acts taps, switches or types into nodes in a scratch copy, in order, and shows the page before and after each; nothing is really done. shots shows moving art at several moments. At most ${MAX_MOMENTS} moments in all. Photos are grey boxes; block particles, the hops of things that move, and a page that opens are not shown.`,
+        parameters: {
+          type: 'object',
+          properties: {
+            room: { type: 'string' },
+            page: { type: 'string', description: 'default: the page the user is on, else the first page' },
+            node: { type: 'string', description: 'only this node, all its copies' },
+            region: closed({ x: number, y: number, w: number, h: number }),
+            hour: { type: 'number', description: '0 to 24; default: now' },
+            acts: {
+              type: 'array', maxItems: MAX_ACTS,
+              items: { type: 'object', properties: { node: { type: 'string' }, value: { type: 'string', description: 'what to type' } }, required: ['node'], additionalProperties: false },
+            },
+            shots: { type: 'integer', description: 'default 1' },
+            seconds: { type: 'number', description: 'the time the shots cover; default 2, at most 10' },
+          },
+          required: ['room'],
+          additionalProperties: false,
+        },
+      },
+      async run(args) {
+        const r = args as LookRequest;
+        const unknown = unknownRoom(r.room);
+        if (unknown) return unknown;
+        await d.open(r.room);
+        const here = d.here();
+        const page = r.page ?? (here?.room === r.room && here.page ? here.page : undefined);
+        try {
+          const { text, picture } = await d.look({ ...r, ...(page && { page }) });
+          return { ok: true, output: text, picture };
+        } catch (e) {
+          if (e instanceof ViewError) return { ok: false, output: e.message };
+          console.warn('[agent] room.look failed', e);
+          return { ok: false, output: 'The picture could not be drawn.' };
         }
       },
     },
