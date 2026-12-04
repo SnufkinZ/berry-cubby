@@ -283,7 +283,17 @@ turn's effects budget (engine §5.5).
 3. The first `pages` turn carries their results, so the first snapshot is
    rendered from real data.
 4. If an upgrade load fails, the room is suspended (engine §5.4) and the
-   stored state is left exactly as it was.
+   stored state is left exactly as it was. When the script changed, the states
+   in step 5 are tried first.
+5. **A changed script and its state.** Stored state remembers the script that
+   wrote it. When the room opens with another script, the host tries, in order:
+   the state set aside for that script, if any; the stored state; no state.
+   The first that opens is used. In the same transaction, stored state that was
+   not used is **set aside under the script that wrote it** (table `aside`), and
+   a set-aside state that was used leaves the table. Nothing is deleted. Only a
+   failure of the room's code moves on to the next state; a storage failure does
+   not. When the room starts with no state for this reason, the host reports
+   `state_set_aside` and the user is told.
 
 ### 5.4 Committing a turn
 

@@ -208,7 +208,8 @@ interface RoomHistory {
 
   // the user only
   restore(r: { request: string; room: string
-               to: { version: number } | { layout: string } }): Result
+               to: { version: number } | { layout: string }
+                 | { code: number } }): Result     // that version's script and manifest, the head's picture
   saveLayout(r: { room: string; name: string }): { id: string }
   deleteLayout(id: string): void
   pin(r: { room: string; node: string; pinned: boolean }):
@@ -446,6 +447,9 @@ Only the user restores and saves layouts in this version.
   document. Any version may be restored, including ones that undo and redo
   can no longer reach. Changes made since are not lost: they stay in
   earlier versions, and an undo of the restore returns to them.
+- `restore` to `code` keeps the head's pages and art and takes the script and
+  data manifest of that version. The caller makes sure that the names match
+  (engine §5.4).
 - A restore pushes on the undo stack and clears the redo stack, like a
   change. It is not page-checked, and pins do not restrict it.
 - An unknown version or layout is `unknown-target`.

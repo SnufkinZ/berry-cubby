@@ -154,6 +154,7 @@ type Perception =
   | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
       // only entries with actor 'user' and affectsHers (patch_log §4.6)
   | { kind: 'room-opened'; room: string; at: string }
+  | { kind: 'room-fault'; room: string; version: number; detail: string; at: string }   // her code failed (engine §5.4)
   | { kind: 'record-changed'; type: TypeName; id: string; by: 'user' | 'room'; at: string }
 
 type MindEvent =
@@ -200,7 +201,7 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   treats withdrawn bubbles as never said: they are left out of
   `loadEarlier`, the carried-over messages, the chat index and phase 1.
 - Passive perceptions (`app-opened`, `called-over`, `body`, `room-changed`,
-  `room-opened`, `record-changed`) are collected. They appear in the next turn's moment
+  `room-opened`, `room-fault`, `record-changed`) are collected. They appear in the next turn's moment
   block as "since we last spoke…" lines, newest last, at most 20; older ones
   are counted, not listed. They also feed her trigger wakes (§4.11).
 - `perceive` returns at once. A `message` perception is written durably to

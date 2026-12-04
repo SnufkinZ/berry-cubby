@@ -388,7 +388,9 @@ Keep the last committed checkpoint throughout these steps:
    turns only after this succeeds. Recovery setup and rendering must retain
    the restored state and RNG position and must produce no navigation effects.
 
-A failure in creation, load, page replay or snapshot validation discards
+A candidate whose script differs from the one that wrote the stored state may
+be tried with other states first (data layer §5.3). Otherwise, a
+failure in creation, load, page replay or snapshot validation discards
 the candidate and suspends the room immediately. The prior checkpoint
 remains available. The host also suspends on the provisional rolling
 failure threshold or queue limit (§5.5).
@@ -414,6 +416,22 @@ initial opening never committed). Concurrent taps share that attempt.
 Success resumes the room and resets the failure window. Failure leaves it
 suspended with the same checkpoint. A dock switch alone does not retry.
 An explicit shell close still follows §5.3.
+
+**The way out of her code** (ADR-0008). When a suspended room's head holds her
+script, meaning it differs from the script of the room's first version, the
+placeholder also offers **Undo her change**. It goes back to the script from
+before the version that first had the head's script, and keeps the picture, if
+every name the pages use exists in that script. If not, it restores that whole
+version, and says before the tap that later changes to the picture go too. Both
+are the user's restore (patch_log §5.5), followed by Retry. A chain of broken
+scripts leads back to the blueprint's.
+
+**She hears of it.** A fault of a room whose head holds her script reaches her
+as the passive perception `room-fault`, with the line, once per version.
+
+**Where her scripts are off** (ADR-0001), a room whose head holds one does not
+run: it opens as the placeholder with `room_unavailable`, and trial expansion
+refuses it.
 
 **Loss of the shared core.** If the host adapter and its memory survive a
 Worker exit or a recoverable native core failure, invalidate outstanding
