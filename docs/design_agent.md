@@ -777,7 +777,6 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
   the same `Bearer` key. A base URL must be `https`. It has no moderation
   endpoint, so the crisis floor runs on its rules alone there (§5.8); the
   setting says so.
-  Android and iOS have one window.
 
 ### 4.13 There is one of her
 
@@ -798,6 +797,7 @@ place at a time, does one thing at a time, and moves between places.
 - **A closed tab** frees the lock, and a waiting tab runs the app.
 - The key is kept as §5.7 says. A tab without one asks for it.
 - A browser without Web Locks runs the app as if it were the only tab.
+  Android and iOS have one window.
 - In development, replacing the code stops the old code's wakes.
 
 ## 5. Runtime / Lifecycle Semantics
