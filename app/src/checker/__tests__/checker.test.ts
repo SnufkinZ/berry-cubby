@@ -237,6 +237,17 @@ describe('arrange mode', () => {
   });
 });
 
+it('draws nothing of a hidden node, and draws it again when it is shown', async () => {
+  const w = world('<stack id="root"><text-frame id="t">Hello</text-frame><stack id="s"><text-frame id="in">Deep</text-frame></stack></stack>');
+  const shown = async () => [...(await w.render()).nodes.keys()].filter(id => ['t', 's', 'in'].includes(id));
+  const hide = (hidden: boolean, base: number) =>
+    w.history.change({ room: w.room, base, actor: 'user', size: 'small', patch: { id: w.history.requestId(), ops: [{ op: 'hide', node: 's', hidden }] } });
+  hide(true, 1);
+  expect(await shown()).toEqual(['t']);
+  hide(false, 2);
+  expect((await shown()).sort()).toEqual(['in', 's', 't']);
+});
+
 describe('code trial', () => {
   const PAGE = '<stack id="root"><text-frame id="t">{{ n }}</text-frame><button id="b" @click="go">Go</button></stack>';
   const START = "const n = useState('n', 0)\nfunction go() { n.value++ }";

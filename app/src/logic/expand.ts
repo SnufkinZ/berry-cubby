@@ -131,6 +131,11 @@ export function expandTree(
     return id;
   }
 
+  /** Hide: the node and what is in it are left out (building system §14). */
+  function isHidden(n: TreeNode, locals: Record<string, unknown>, suffix: string): boolean {
+    return n.bind?.hidden ? !!unref(evaluateBinding(n.bind.hidden, env(locals), suffix)) : n.props?.hidden === true;
+  }
+
   function children(list: TreeNode[], locals: Record<string, unknown>, suffix: string): NodeId[] {
     const out: NodeId[] = [];
     let chainTaken = false; // an earlier branch of the current v-if chain was rendered
@@ -153,7 +158,7 @@ export function expandTree(
       } else {
         chainTaken = false;
       }
-      if (show) out.push(build(c, locals, suffix));
+      if (show && !isHidden(c, locals, suffix)) out.push(build(c, locals, suffix));
     }
     return out;
   }
@@ -175,6 +180,7 @@ export function expandTree(
       seen.add(key);
       if (c.if !== undefined && !evaluateBinding(c.if, env(inner), `${suffix}#${key}`)) return;
       const childSuffix = `${suffix}#${key}`;
+      if (isHidden(c, inner, childSuffix)) return;
       enclosing.set(childSuffix, suffix);
       out.push(build(c, inner, childSuffix));
     });
