@@ -255,6 +255,7 @@
     "chat_delete": "删除消息",
     "chat_delete_cancel": "取消",
     "deed_room": "{{name}}改动了{{room}}。",
+    "deed_code": "{{name}}改了{{room}}的做法。",
     "deed_room_ask": "{{name}}想对{{room}}做一次大改动。",
     "deed_create": "{{name}}新建了{{type}}“{{title}}”。",
     "deed_update": "{{name}}修改了{{type}}“{{title}}”。",

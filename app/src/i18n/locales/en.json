@@ -261,6 +261,7 @@
     "chat_delete": "Delete message",
     "chat_delete_cancel": "Cancel",
     "deed_room": "{{name}} changed {{room}}.",
+    "deed_code": "{{name}} changed how {{room}} works.",
     "deed_room_ask": "{{name}} wants to make a big change in {{room}}.",
     "deed_create": "{{name}} added the {{type}} “{{title}}”.",
     "deed_update": "{{name}} changed the {{type}} “{{title}}”.",
