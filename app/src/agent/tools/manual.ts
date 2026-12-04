@@ -46,7 +46,7 @@ Pinned nodes are the user's to move. Big changes, and removing what the user mad
 const ALIVE = `Making your own things that move, and follow what happens in the room. No code is needed.
 
 Expressions are written as text, in Vue's way: names, a.b, a[0], + - * / %, comparisons, && || ?? !, a ? b : c, lists, calls of the room's functions. No assignment.
-Names you can use: what room.view units shows in {…} and after @, and the ones a finding lists as available; params; $sky.hour (0–24) and $sky.daylight (0–1); loop names. t('key') is only for the official texts. Every name must exist or the change is refused.
+Names you can use: what room.view units shows in {…} and after @, and the ones a finding lists as available; params; $sky.hour (0–24) and $sky.daylight (0–1); loop names. t('key') is only for the official texts. Every name must exist or the change is refused. Read room.view script before you use a name: it says what the name holds. A useQuery name holds {items, total}, so all.total counts and all.items is the list, and it is undefined until the data has come: write all?.total ?? 0. Afterwards view units: what should show now must not say (not shown).
 In a new node:
 {"type":"text-frame","id":"new.3","text":"{{ left }} to go"}
 {"type":"button","id":"new.4","text":"New","on":{"click":"startAdd"}}

@@ -12,8 +12,8 @@ import type { TreeNode } from '../template/ast';
 import { exprText, handlerText } from '../template/exprText';
 import type { Render } from './trialRender';
 
-export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history';
-export const VIEW_PARTS: readonly ViewPart[] = ['units', 'map', 'relations', 'data', 'blocks', 'history'];
+export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script';
+export const VIEW_PARTS: readonly ViewPart[] = ['units', 'map', 'relations', 'data', 'blocks', 'history', 'script'];
 export const VIEW_CAP = 4096;
 /** One map character covers this many blocks per side (building system §15). */
 export const MAP_CELL = 9;
@@ -65,7 +65,7 @@ export function createHerView(src: ViewSources) {
       if (r.node !== undefined && !stored.has(r.node)) throw new ViewError('unknown-node', `No node "${r.node}" on page ${page}`);
       if (r.region && (r.region.w < 1 || r.region.h < 1 || r.region.w > REGION_MAX || r.region.h > REGION_MAX))
         throw new ViewError('bad-region', `A region is 1 to ${REGION_MAX} blocks per side`);
-      const needsRender = r.parts.some(p => p !== 'data' && p !== 'history');
+      const needsRender = r.parts.some(p => p !== 'data' && p !== 'history' && p !== 'script');
       const render = needsRender ? await src.render({ room: r.room, page, version, document }) : undefined;
       const ctx: Ctx = { src, room: r.room, document, tree, stored, parents, render };
       const header = `room:${r.room} page:${page} version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
@@ -85,7 +85,7 @@ interface Ctx {
   render?: Render;
 }
 
-const PART: Record<ViewPart, (c: Ctx, r: ViewRequest) => string> = { units, map, relations, data, blocks, history };
+const PART: Record<ViewPart, (c: Ctx, r: ViewRequest) => string> = { units, map, relations, data, blocks, history, script };
 
 /** Joins the header and parts under the cap; later parts are cut whole, and the view says which. */
 export function fit(header: string, parts: { part: ViewPart; text: string }[]): string {
@@ -323,6 +323,16 @@ function blocks(c: Ctx, r: ViewRequest): string {
   const head = `region ${region.x},${region.y} ${region.w}×${region.h}` + (r.region ? '' : ' (page from its top-left)');
   const key = [...legend].map(([ref, ch]) => `${ch}=${ref}`).join(' ');
   return [head, `legend: ${key || '(empty)'}`, ...rows, ...(deep.length ? [`stacked (x,y:depth): ${deep.join(' ')}`] : [])].join('\n');
+}
+
+// ── script ───────────────────────────────────────────────────────────────
+
+/** The script as it was written, without the compiler's first and last line. */
+function script(c: Ctx): string {
+  const lines = c.document.script.split('\n');
+  if (/^const \{.*\} = __api;$/.test(lines[0])) lines.shift();
+  if (/^return \{.*\};$/.test(lines[lines.length - 1])) lines.pop();
+  return lines.join('\n').trim() || '(no script)';
 }
 
 // ── history ──────────────────────────────────────────────────────────────

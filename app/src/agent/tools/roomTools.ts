@@ -80,7 +80,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     {
       spec: {
         name: 'room.view',
-        description: 'Look at a page of a room. Parts: units (the component tree with ids), map (what is where), relations (alignment, free space, overlaps), data (records it reads), blocks (block cells of a region, or the art of a node), history. Returns the room version, which room.change needs as base.',
+        description: 'Look at a page of a room. Parts: units (the component tree with ids), map (what is where), relations (alignment, free space, overlaps), data (records it reads), blocks (block cells of a region, or the art of a node), history, script (what the names in the room mean and do). Returns the room version, which room.change needs as base.',
         parameters: {
           type: 'object',
           properties: {

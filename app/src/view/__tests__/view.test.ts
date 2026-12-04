@@ -97,6 +97,19 @@ describe('her view of the bundled rooms', () => {
   });
 });
 
+it('shows the script as it was written', async () => {
+  const w = world();
+  try {
+    const text = await w.view.view({ room: 'today', parts: ['script'] });
+    expect(text).toContain("const all = useQuery({ type: 'task', limit: 0 })");
+    expect(text).not.toContain('__api');
+    expect(text).not.toMatch(/return \{ draft/);
+    expect(w.renders()).toBe(0);
+  } finally {
+    w.wasm.close();
+  }
+});
+
 it('a task updated on the same head shows in the next view at once', async () => {
   const w = world();
   try {
