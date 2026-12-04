@@ -227,7 +227,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     {
       spec: {
         name: 'room.change',
-        description: 'Change a room: add, remove, move or edit nodes, or put your own art. View the room first and pass its version as base. New nodes and arts are named "new.1", "new.2", …. The change is checked before it is made; when it is refused, read the findings, fix it and try again. A big change waits for the user to allow it. With draft you can keep a change to yourself first, look at it, correct it, and put it in place when you like it. manual.read "rooms" explains the ops.' + (d.scripts ? ' You may also change the room\'s code: manual.read "code".' : ''),
+        description: 'Change a room: add, remove, move or edit nodes, or put your own art. View the room first and pass its version as base. New nodes and arts are named "new.1", "new.2", …. The change is checked before it is made; when it is refused, read the findings, fix it and try again. A big change waits for the user to allow it. You see only text unless you look: for a change people will see, you can first keep it as a draft, look at it with room.look draft (also at night, hour 20, and with acts to tap it), correct it, and put it in place with draft "use" when you like it. manual.read "rooms" explains the ops.' + (d.scripts ? ' You may also change the room\'s code: manual.read "code".' : ''),
         parameters: {
           type: 'object',
           properties: {
