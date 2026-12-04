@@ -236,6 +236,46 @@ is marked `(code)`.
 **`script`**: the room's script as it was written, so that she knows what a
 name holds before she uses it. The app's own first and last line are left out.
 
+#### 4.3.1 Her picture
+
+```ts
+interface LookRequest {
+  room: string; page?: string
+  node?: string                 // only this node, every copy of it
+  region?: Box                  // only these page blocks
+  hour?: number                 // 0-24; the light at that hour; default: now
+  acts?: { node: string; value?: string }[]   // at most 8, in order
+  shots?: number                // 1-9 moments in one picture; default 1
+  seconds?: number              // the time the shots cover; default 2, at most 10
+}
+interface Picture { url: string; w: number; h: number }   // a JPEG data URL
+```
+
+She chooses whether and when to look, and what to look at. Nothing is shown to
+her unasked. The picture is the page of the head version, drawn offscreen from
+the trial render: the same pieces, light and text places as the screen. The
+user's screen does not change.
+
+- **Light.** The page's own light at `hour`. Bindings to the sky read the same
+  hour. With the light layer off, the flat page is drawn.
+- **Text** is drawn at its measured place, in its fonts. Single glyphs may
+  differ a little from the screen.
+- **Photos** are grey boxes. A picture never sends the user's photos to a
+  model provider.
+- **Her figure at a screen edge, the app's chrome, pages an act opens, transitions and particle
+  effects** are not in the picture. A list that scrolls is at its top.
+- **`acts`** are taps, changes or inputs in a scratch copy (engine §4.3). One
+  moment is drawn before them and one after each. Nothing is written. Queries
+  in the copy see what the acts wrote.
+- **`shots`** adds moments of the moving art after that, spread over `seconds`.
+  Two runs of the same request show the same moments. At most 9 moments in all.
+- **Several moments** are one picture, in rows from left to right. The text of
+  the result gives the meaning of every cell.
+- **Size.** At most 2 pixels per point for a whole page and 4 for a part, at
+  most 2048 pixels on a side and 2.4 million in all. Blocks stay whole pixels
+  when the scale allows. The text gives the pixels per block, and says so when
+  the page was shrunk below one pixel per point, so that she can ask for a part.
+
 ### 4.4 Checker
 
 ```ts

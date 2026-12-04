@@ -90,7 +90,7 @@ blocks only enabling her scripts on iOS, not development.
 **Deferred until after the MVP:** community and secretary-to-secretary
 communication; full calendar views; DLC and gifts; private-note unlocking,
 resignation and cooling-off (rules are decided, implementation later); system
-tools; chart components; improvised appearances (`me.think`); screenshot view;
+tools; chart components; improvised appearances (`me.think`);
 blueprint sharing; capability DLC.
 
 ### Immediate next steps
