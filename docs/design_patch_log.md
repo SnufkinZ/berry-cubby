@@ -372,6 +372,18 @@ install with `history_format`. Its `blocks` mark is kept. Later app
 versions may ship a different official room; existing rooms keep their own
 document.
 
+**A room she builds** (design_agent §4.5) has no blueprint. Her first change
+is applied to an empty room (one page `main`, an empty script, `blocks`),
+and the outcome is stored as version 1 with `kind: 'create'`, `actor:
+'her'`, the patch's changes, and no source, in the same transaction as any
+structure the patch makes. There is nothing before it to undo to.
+
+**Removing a room** sets `removed` (a time) on its `rooms` row; its versions,
+art and the records it wrote stay. A removed room has no head for anyone
+but restore, and its id cannot be used again. Restoring clears `removed`.
+Neither is a version: the document does not change. Both notify the room
+listeners.
+
 ### 5.2 A change
 
 In one SQLite transaction:

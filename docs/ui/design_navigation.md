@@ -82,15 +82,13 @@ What is on screen, back to front:
 - `tabs` inside a page (§8).
 - Arrange mode: dragging dock entries and the arrange-mode pin for
   components (a separate design). Her body is not part of arrange mode.
-- Her changing the dock through structural patches, and the frequency limits
-  and notices around dock changes (with patches).
+- The frequency limits around her dock changes.
 - Her mind deciding when and where to move her body: this doc defines the
   call (§4.8); the companion side that makes it is designed with chat.
 - The content of Chat, profile and settings; how she answers; groups and
   friends. This doc places them in the shell and defines the interface the
   dialog uses (§4.7).
-- Persisting the dock, the room registry and her body's placements (data
-  layer); the MVP bundles the first two and keeps placements for the session.
+- Persisting her body's placements; they are kept for the session.
 - Wide-screen layouts and phone landscape (renderer §8, plan_roadmap).
 - Her final art; the figure uses placeholder art until the art direction.
 
@@ -182,6 +180,24 @@ interface DockSlot {
 MVP configuration: rooms `today` (service) and `me` (her room); dock
 `today`, `me`, then Chat. Room ids are code names (in code she is `me`); the
 screen shows titles, such as her room titled with her name.
+
+**Her rooms (design_agent §4.5).** The bundled entries above are joined by
+the rooms she builds, kind `app`. Their entries come from room history, not
+from a bundle: every room with a head that is not bundled and not removed
+(patch_log §5.1). Its `title` is `{ text }` from the room document's
+`title`, in her words; its icon is the art the document names in `icon`,
+drawn in the dock and the rooms list where an official entry draws its
+`IconName`. A removed room leaves the registry, the dock and the rooms list
+together.
+
+The dock is saved on the device: her slots in order, each a room id, with
+`pinnedBy` kept. The bundled dock is only the first value. She changes it
+with `dock.arrange` or by creating a room into it; each change shows a
+notice with Undo. A slot the user pinned stays where it is.
+
+**Rooms list.** The profile menu has a "Rooms" entry, a screen listing every
+room in the registry (icon and title), dock rooms first. Tapping one pushes
+its root page. It is the stand-in for the house map until that is designed.
 
 ### 4.3 Script API
 

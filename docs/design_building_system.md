@@ -208,6 +208,11 @@ The system manages the jump history centrally, so going back returns exactly to 
 5. **Maintenance:** she keeps adjusting it based on how you use it.
 6. **Demolition:** an unused room can be torn down, but **the data is kept**, so it can be rebuilt later or used by another room.
 
+In the showcase build (design_agent §4.5) steps 1 to 3 are one `room.change`
+that creates the room, behind the user's consent; the trial run is the code
+trial on the room's own pages rather than fake data. Demolition is
+`room.remove`, and a removed room can be brought back.
+
 ---
 
 ## 4. Template Language

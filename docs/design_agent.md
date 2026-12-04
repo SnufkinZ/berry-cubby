@@ -103,7 +103,6 @@ How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
   leave a notification she wrote in advance (§4.11).
 - The mind's mechanisms: emotion, beliefs, subconscious, personality
   parameters, layer 4.
-- New rooms.
 - Live verification of providers other than OpenAI.
 
 ## 3. Boundary and Ownership
@@ -424,6 +423,8 @@ Longer output is cut, and the cut is stated in the output.
 | `wake.set` | `Wake` without `id` (§4.11) | the wake store | the wake id, or the limit it hit |
 | `wake.list` | — | the wake store | her pending wakes |
 | `wake.cancel` | `id` | the wake store | ok |
+| `room.remove` | `room`, `reason` | room history (patch_log §5.1); always asks first (§4.6) | ok, or a consent request |
+| `dock.arrange` | `rooms: string[]` (her slots in order, at most 4) | the saved dock (navigation §4.2) | the dock now, with a notice and Undo |
 
 `room.change` ops include `art.put` and `art.remove`, so she can draw her
 own art from official blocks. Her view's `blocks` part (building system §15)
@@ -484,6 +485,25 @@ shows her exactly what she placed.
   tried with those params, and a page nothing opens is a warning, not a
   refusal. Undo of the version takes the pages back with it. The manual's
   `change` chapter shows the ops and the push/sheet/back pattern.
+- **Rooms of her own.** `room.change` with a room id that does not exist,
+  `base` 0 and `create: { title, icon?, dock? }` builds a room, kind `app`:
+  its ops (pages, code, types, art) go onto an empty room and are checked as
+  any change is; the outcome is the room's version 1 (patch_log §5.1).
+  - The id is lowercase letters, digits and dashes, and no room has had it.
+    `title` is her words, at most 40 characters. `icon` names an art of the
+    same change, at most 16×16 blocks, drawn in the dock and the rooms list.
+    `dock: true` puts the room in the first free dock slot; with none free it
+    is in the rooms list only, and the result says so.
+  - A new room is a major change (building system §14): it always asks the
+    user first, with the title and the reason. So does `room.remove`.
+  - `{op:'room.set', title?, icon?}` changes a room's title or icon later,
+    for her rooms only. The undo notice of a created room offers Undo as
+    removing it.
+  - `room.remove` takes a room out of the registry, the dock and the rooms
+    list; its history and the records it wrote stay. `data.history` with
+    `trash` lists removed rooms, and `data.restore` from `trash` with `room`
+    brings one back, outside the dock.
+  - At most 24 rooms of hers exist at once, removed ones not counted.
 - **Drafts.** She may keep a change to herself, look at it, correct it and then
   put it in place. Nothing requires it.
   - `draft: 'new'` keeps the ops as the room's one draft, `'keep'` adds ops to
@@ -749,6 +769,15 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 - Model ids and their effort levels are settings with these defaults, so a
   renamed or retired model needs no code change. The ids are saved on the
   device per profile, and every request reads the current ones.
+- **Endpoint.** The OpenAI profile's base URL is a setting too, empty for
+  `https://api.openai.com/v1`. Azure OpenAI is the same profile with its own
+  base URL, `https://<resource>.services.ai.azure.com/openai/v1` (or
+  `<resource>.openai.azure.com/openai/v1`), its own key, and its deployment
+  names as the model ids; its v1 API takes the same Responses requests and
+  the same `Bearer` key. A base URL must be `https`. It has no moderation
+  endpoint, so the crisis floor runs on its rules alone there (§5.8); the
+  setting says so.
+  Android and iOS have one window.
 
 ### 4.13 There is one of her
 
@@ -769,15 +798,6 @@ place at a time, does one thing at a time, and moves between places.
 - **A closed tab** frees the lock, and a waiting tab runs the app.
 - The key is kept as §5.7 says. A tab without one asks for it.
 - A browser without Web Locks runs the app as if it were the only tab.
-- **Endpoint.** The OpenAI profile's base URL is a setting too, empty for
-  `https://api.openai.com/v1`. Azure OpenAI is the same profile with its own
-  base URL, `https://<resource>.services.ai.azure.com/openai/v1` (or
-  `<resource>.openai.azure.com/openai/v1`), its own key, and its deployment
-  names as the model ids; its v1 API takes the same Responses requests and
-  the same `Bearer` key. A base URL must be `https`. It has no moderation
-  endpoint, so the crisis floor runs on its rules alone there (§5.8); the
-  setting says so.
-  Android and iOS have one window.
 - In development, replacing the code stops the old code's wakes.
 
 ## 5. Runtime / Lifecycle Semantics
