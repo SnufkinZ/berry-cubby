@@ -125,14 +125,14 @@ never delete or narrow).
 #### 4.1.1 Types she defines
 
 She defines record types with the room code that uses them (plan_her_scripts
-§9.1, design_agent §4.5). This version lets her **add** types and fields;
-changing, hiding and removing them come later.
+§9.1, design_agent §4.5), and may later rename, change, hide and remove them.
 
 ```ts
 type Kind = 'text' | 'number' | 'money' | 'date' | 'datetime' | 'duration'
           | 'boolean' | 'choice' | 'choices' | 'ref'
 interface FieldSpec { kind: Kind; required?: true; choices?: string[]  // choice, choices
-                      of?: TypeName }                                   // ref
+                      of?: TypeName                                    // ref
+                      hidden?: true }
 type TypeSpec = Record<string, FieldSpec>
 ```
 
@@ -144,20 +144,74 @@ type TypeSpec = Record<string, FieldSpec>
   most 32 characters, and not `id`, `type`, `owner`, `createdAt`, `updatedAt`.
   A type has at most 32 fields, and a choice list at most 32 choices; the store
   holds at most 64 types of hers.
-- **Where they live.** A room's document holds the types its code defines
-  (`types: Record<TypeName, TypeSpec>`), and its package carries them. When a
-  version that defines a type is committed, the store gets it in the same
-  transaction (table `types`: name, fields, the room and time it came from). The
-  store is the reference for every room: a type is shared, and Undo of the room
-  version, or removing the room, leaves the type and its records.
-- **Same name, same thing.** A type that exists may get more fields. A field
-  that exists keeps its kind, choices and target: a definition that differs is
-  refused. A field added later is never required, so records from before stay
-  valid. A built-in type may get fields of hers; its own fields stay as they are.
-- **Checking.** A room's writes, queries and code trials use its own types first,
-  then the store's. Where a type is used on a filter or sort: a `money` field
-  sorts by its minor units and cannot be filtered; a `choices` field can be
-  neither.
+- **Ids.** Every type and field has a permanent id, numbered on from the
+  store's when her change is read and checked again at commit (`t1`, `f1`, …; a built-in type and its own fields have their names as ids, so
+  records from before keep their shape). Records hold ids: `records.type` is the
+  type's id and `fields` is keyed by field ids. Names are what code, queries,
+  tools and the change log's readers see; the store turns names into ids at its
+  edge and ids back into names in results.
+- **Where they live.** The store's table `types` holds each type's id, name,
+  fields with their ids, and the room, version and time of its last change. A
+  room's document holds the types its code uses, as that room saw them when the
+  version was made (`types: Record<TypeName, TypeSpec & ids>`), and its package
+  carries them. A room reads and writes by the names in its own package, so a
+  rename made elsewhere does not break it. A field a room does not know is
+  left out of its results and left alone by its updates.
+- **Checking.** A room's writes, queries and code trials use its own types. A
+  `money` field sorts by its minor units and cannot be filtered; a `choices`
+  field can be neither. A hidden field is kept in the records but is not in any
+  room's results, cannot be written, and cannot be used in a new version's code;
+  her tools show it, marked hidden.
+- **Built-in types** may get fields of hers. Their own fields are not changed,
+  hidden or removed.
+
+##### Changing a type
+
+`type.put` with only new fields adds them, as before: an added field is never
+required, so records from before stay valid. With `replace: true` it gives the
+whole new definition:
+
+```ts
+{ op: 'type.put', name, fields, replace: true,
+  rename?: Record<string, string>,   // old field name -> new name
+  convert?: string,                  // JS: (record) => record, by names
+  failed?: 'keep' }
+{ op: 'type.rename', name, to }
+{ op: 'type.remove', name }
+```
+
+- A field left out is removed; a field whose kind, choices or target changed is
+  changed; `rename` keeps the field's id and values. `type.rename` keeps the
+  type's id. A name freed by a rename or removal can be taken by a new type or
+  field, which gets a new id.
+- **Convert.** Without `convert`, a record keeps the values that still fit, and
+  a value that no longer fits (a removed field, text in a field that is now
+  money, a choice that is gone) goes to the trash. With it, the function gets
+  each record by the old names and returns it by the new ones.
+- **Tried first.** The change runs over copies of all the type's records in the
+  sandbox (engine §4.2: no network, no `db`, a time and memory budget, at most
+  10,000 records). If every record converts and fits, the change goes on. If
+  any fails, nothing changes and she gets the counts and up to 10 failed
+  records with their errors. She may fix the function, or say `failed: 'keep'`:
+  then failed records stay as they were, readable to rooms that still bind the
+  old definition and to her tools, until a later change converts them.
+- **One transaction.** A backup is made first; if it cannot be made, the change
+  does not run. Then the room's new version, the new definitions, the converted
+  records, and every value they replaced (to the trash) are committed together.
+- **Other rooms.** A room that binds the old definition keeps running on what
+  still fits. Its writes to a field that changed kind or went away are refused
+  by the host, as any wrong write is. The result of her change names the rooms
+  whose code uses the type, so she can look at them.
+- **Undo** of a version that changed a type takes the change back: the old
+  definitions return, and the records it converted return to what they were.
+  A record written after the change by anyone else is left as it is, and named.
+  Redo puts the change and its converted values back, with the same exception.
+  Types and fields a version only added stay after its Undo: records written to
+  them since keep a type, and older code does not see them.
+- **The code trial** runs for a structure change even when the code did not
+  change, over the definitions the change would make.
+- **Removing a type** moves its definition and all its records to the trash.
+  Getting it back (§5.11) brings back both, with their ids.
 
 ### 4.2 Script API
 
@@ -493,6 +547,13 @@ What exists and what is removed is the content owners' business. That it can be
 got back is the platform's promise, so it never depends on a room's code or on
 her care: neither can reach what this section stores.
 
+- **Structures in the trash.** A removed type with its records, and the values
+  a structure change removed or replaced, stay until the user empties the
+  trash: they do not go after 90 days. Restoring a removed type from the trash or
+  from a backup brings back its definition with its ids, then its records; a
+  name taken since makes the restore fail with that name. A removed field comes
+  back from the trash with its id, and records that have no value for it now get
+  the value they had.
 - **Trash.** Removed records stay until the user empties the trash in the
   settings, after a second tap. Emptying also deletes their earlier values.
   Backups made before may still hold them until they rotate.

@@ -467,8 +467,12 @@ shows her exactly what she placed.
   record type or adds fields to one (data layer §4.1.1). It goes into the room's
   document, so the type and the code that uses it are checked, put in place and
   refused together, and the store gets the type in the same transaction as the
-  version. `records.query`, `records.write` and her view's `data` part read any
-  type in the store.
+  version. With `replace: true`, `type.rename` and `type.remove` she changes,
+  renames, hides and removes types and fields, with an optional `convert`
+  function that is tried on copies of all the records first; failures come back
+  as counts and examples, and nothing changes unless she goes on. Undo of the
+  version takes the structure change back too. `records.query`,
+  `records.write` and her view's `data` part read any type in the store.
 - **Drafts.** She may keep a change to herself, look at it, correct it and then
   put it in place. Nothing requires it.
   - `draft: 'new'` keeps the ops as the room's one draft, `'keep'` adds ops to
