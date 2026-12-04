@@ -125,7 +125,10 @@ if any other file under `src/dev/` reaches the release dependency graph.
 
 A room's page names come from its current head, not from the bundled
 package. The shell reads existing heads before its first page list and
-updates a room's page names when a reload changes them.
+updates a room's page names when a reload changes them. When a reload takes
+away the page an entry shows (she removed or renamed it, or an undo did), that
+entry leaves the stack; if it was on top, the user lands on the page beneath.
+A base entry whose page is gone shows the room's first page.
 
 ## 4. Interfaces and Data Shapes
 

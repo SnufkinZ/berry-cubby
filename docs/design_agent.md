@@ -103,7 +103,7 @@ How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
   leave a notification she wrote in advance (§4.11).
 - The mind's mechanisms: emotion, beliefs, subconscious, personality
   parameters, layer 4.
-- Data-schema patches, new rooms and new pages.
+- New rooms.
 - Live verification of providers other than OpenAI.
 
 ## 3. Boundary and Ownership
@@ -473,6 +473,17 @@ shows her exactly what she placed.
   as counts and examples, and nothing changes unless she goes on. Undo of the
   version takes the structure change back too. `records.query`,
   `records.write` and her view's `data` part read any type in the store.
+- **Pages.** Three more ops, `page.add`, `page.remove` and `page.rename`
+  (block world §4.10), give a room a new page, take one away, or give one a new
+  name. A new page comes with its content as the page node's subtree, or gets
+  it from later `add` ops into its root. Her code opens it with `room.push` or
+  `room.sheet` and closes it with `room.back` (navigation §4.3); nothing else
+  opens a page. The first page is the room's base: it cannot be removed, and
+  pages keep the order they were added in. The code trial follows the room's
+  own navigation (her_view §4.4), so a page her code opens with params is
+  tried with those params, and a page nothing opens is a warning, not a
+  refusal. Undo of the version takes the pages back with it. The manual's
+  `change` chapter shows the ops and the push/sheet/back pattern.
 - **Drafts.** She may keep a change to herself, look at it, correct it and then
   put it in place. Nothing requires it.
   - `draft: 'new'` keeps the ops as the room's one draft, `'keep'` adds ops to

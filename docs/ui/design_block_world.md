@@ -717,7 +717,20 @@ type PatchOp =
   | { op: 'art.put'; name: string; art: Art }                  // add, or replace by name
   | { op: 'art.remove'; name: string }
   | { op: 'script'; script: string; data?: DataManifest }      // hers, where scripts are on
+  | { op: 'page.add'; name: string; node: TreeNode; after?: string }  // hers; node.type 'page'; after a page, else last
+  | { op: 'page.remove'; name: string }                         // hers; not the first page
+  | { op: 'page.rename'; name: string; to: string }             // hers
 ```
+
+**Pages (design_agent §4.5).** A page name is lowercase letters, digits and
+dashes, and unique in the room. `page.add` brings the page node with its
+subtree; its ids are created ids, like `add`'s. `page.remove` takes the page
+and everything on it. The first page is the room's base, so removing it is
+`not-allowed`, and so is `page.add` with a name the room has. `page.rename`
+changes the name only; code that still opens the old name is caught by the
+code trial (her_view §4.4), not here. A page op from the user is
+`not-allowed`: arrange mode moves and hides things on pages, it does not make
+or remove them.
 
 **Scripts on: code in the same patch (ADR-0008).** `script` replaces the
 room's whole stored script, and its data manifest. A patch may hold only

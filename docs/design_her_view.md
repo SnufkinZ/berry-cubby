@@ -336,18 +336,27 @@ If layer 1 fails, layers 2 and 3 do not run.
 | `pairing` | The text colour is recommended on the block beneath it (`allowedText`) | warning |
 | `one-me` | At most one `me` per page | error |
 
-**Code trial.** It runs after layer 2, only when the script changed, and only
-where the app gives the checker a trial. It opens every page with the new code,
-from the room's saved state, then sends each control one event (a tap, a change
-or an input with a short text), each in a fresh scratch copy (engine §4.3).
-Controls that are disabled are left out. Different controls come before further
-copies of one in a `v-for`; at most 40 are tried. Nothing is written or
-published.
+**Code trial.** It runs after layer 2, only when the script changed or a page
+was added, removed or renamed, and only where the app gives the checker a
+trial. It opens every page with the new code, from the room's saved state,
+then sends each control one event (a tap, a change or an input with a short
+text), each in a fresh scratch copy (engine §4.3). Controls that are disabled
+are left out. Different controls come before further copies of one in a
+`v-for`; at most 40 are tried. Nothing is written or published.
+
+It follows the room's own navigation. The first page opens first, with the
+params of the page the user has open if it is that one. A control whose event
+asks to `push` or `sheet` a page of the room makes that page next in line,
+opened with the params the request carried; the first request for a page
+wins. A page no tried control opens is opened last, with no params. Requests
+to go to other rooms are not followed.
 
 | Code | Rule | Severity |
 |---|---|---|
 | `code-failed` | The page opens with the new code | error |
 | `control-failed` | The control's event ends without an exception, a limit or a refused write; a warning when the same control already fails with the old code | error |
+| `unknown-page` | A control asks to open a page the room has | warning |
+| `unreached` | A page other than the first is opened by some tried control | warning |
 | `untried` | Names how many controls were not tried | warning |
 
 A message from the code ends with the line it came from, when the engine knows
