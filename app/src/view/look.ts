@@ -24,6 +24,8 @@ export interface LookRequest {
   acts?: { node: string; value?: string }[];
   shots?: number;
   seconds?: number;
+  /** The document of her draft, instead of the head's. */
+  draft?: RoomDocument;
 }
 export interface Look {
   text: string;
@@ -66,7 +68,9 @@ const copiesOf = (r: Render, id: string) => r.boxes.filter(b => b.id === id || b
 
 export function createLook(d: LookDeps) {
   return async (r: LookRequest): Promise<Look> => {
-    const { version, document } = d.head(r.room);
+    const head = d.head(r.room);
+    const { version } = head;
+    const document = r.draft ?? head.document;
     const page = r.page ?? document.pages[0].name;
     if (!document.pages.some(p => p.name === page))
       throw new ViewError('unknown-page', `No page "${page}". Pages: ${document.pages.map(p => p.name).join(', ')}`);
@@ -126,7 +130,7 @@ export function createLook(d: LookDeps) {
     });
     const scale = px / B;
     const text = [
-      `Picture of room:${r.room} page:${page} version:${version}, ${w}×${h} pixels, at ${clock(hour)}.`,
+      `Picture of room:${r.room} page:${page} ${r.draft ? 'draft on ' : ''}version:${version}, ${w}×${h} pixels, at ${clock(hour)}.`,
       `It shows blocks ${crop.x},${crop.y} ${crop.w}×${crop.h}; a block is ${Math.round(px * 100) / 100} pixels here and ${Math.round(B * 100) / 100} points on the screen.`,
       ...(moments.length > 1 ? [`${cols} by ${lines} cells, left to right, then down: ${moments.map((m, i) => `${i + 1} ${m.what}`).join(', ')}.`] : []),
       ...(scale < 1 ? ['It was shrunk below the size on the screen. Look at a node or a region for detail.'] : []),

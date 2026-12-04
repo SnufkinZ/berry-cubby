@@ -19,6 +19,7 @@ import type { ModelAdapter, ModelEvent, ModelRequest } from '../../model/types';
 import { CHARACTERS } from '../../prompts';
 import { AgentMind, type ToolContext } from '../../runner/agentMind';
 import { createDeeds } from '../deeds';
+import { draftStore } from '../drafts';
 import { manualTool, MANUAL_INDEX } from '../manual';
 import * as expr from '../../../template/expr';
 import * as scripts from '../../../template/script';
@@ -38,6 +39,7 @@ const call = (id: string, name: string, args: unknown): ModelEvent[] => [
 ];
 
 function home(scripts = true) {
+  const files = memoryFiles();
   const saved: number[] = [];
   const db = testDatabase();
   const store = new DataStore(() => db.connection);
@@ -67,6 +69,7 @@ function home(scripts = true) {
     look: async () => ({ text: 'A picture.', picture: { url: 'data:image/jpeg;base64,AAAA', w: 64, h: 32 } }),
       here: () => ({ room: 'board', page: 'main', params: {} }),
       move: (room, to) => { moved.push([room, to]); return true; },
+      drafts: draftStore(files),
     }),
     ...recordTools(store),
     manualTool,
@@ -205,6 +208,77 @@ describe('code', () => {
     expect((await run(h, change(1, [note]))).ok).toBe(true);
     const mine = h.history.change({ room: 'board', base: 2, actor: 'user', size: 'small', patch: { id: 'f'.repeat(28), ops: [{ op: 'script', script: '' }] } });
     expect(mine).toEqual({ ok: false, reason: 'not-allowed' });
+  });
+});
+
+describe('drafts', () => {
+  const button = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'button', id: 'new.2', text: 'Fed {{ fed }}', on: { click: 'feed' } } };
+  const script = { op: 'script', script: "const fed = useState('fed', 0)\nfunction feed() { fed.value++ }" };
+  const run = (h: Home, draft: string | undefined, ops: unknown[], over: Partial<ToolContext> = {}, extra = {}, base = 1) =>
+    h.tool('room.change').run({ ...change(base, ops), ...(draft && { draft }), ...extra }, signal, ctx(over));
+  const view = async (h: Home, draft?: boolean) => JSON.parse((await h.tool('room.view').run({ room: 'board', parts: ['units'], ...(draft && { draft }) }, signal, ctx())).output);
+  const head = (h: Home) => h.history.head('board');
+
+  it('keeps a change to herself, shows it, and puts the whole in place as one version that one Undo takes back', async () => {
+    const h = home();
+    const before = head(h).document;
+    const kept = await run(h, 'new', [note]);
+    expect(kept).toMatchObject({ ok: true });
+    expect(kept.undo ?? kept.consent).toBeUndefined();
+    expect((await run(h, 'keep', [button, script], {}, { tells: 'You can feed.' })).ok).toBe(true);
+    const id = /new\.1 = (\S+)/.exec(kept.output)![1];
+    expect((await run(h, 'keep', [{ op: 'text', node: 'new.1', text: 'Better' }])).ok).toBe(true);
+    expect(head(h)).toMatchObject({ version: 1, document: before });
+    expect(h.saved).toEqual([]);
+    const seen = JSON.stringify((await view(h, true)).draft);
+    expect(seen).toContain(id);
+    expect(seen).toContain('Better');
+    expect(await view(h)).not.toHaveProperty('draft');
+    const used = await run(h, 'use', []);
+    expect(used.undo?.deed).toEqual({ kind: 'room', room: 'board', version: 2, tells: 'You can feed.' });
+    expect(head(h).document).toEqual(JSON.parse(seen));
+    expect(h.history.undo({ room: 'board', request: h.history.requestId(), actor: 'user', size: 'small', base: 2, expect: 2 }).ok).toBe(true);
+    expect(head(h).document).toEqual(before);
+  });
+
+  it('edits the code of the draft, and a refused edit leaves the draft as it was', async () => {
+    const h = home();
+    await run(h, 'new', [script, button], {}, { tells: 'Feeding.' });
+    expect((await run(h, 'keep', [{ op: 'script.edit', find: 'fed.value++', with: 'fed.value += 2' }])).ok).toBe(true);
+    expect((await run(h, 'keep', [{ op: 'script', script: 'const fed = 1' }])).output).toMatch(/no "feed"/);
+    await run(h, 'use', []);
+    expect(head(h).document.script).toContain('fed.value += 2');
+    expect(head(h).document.script.match(/function feed/g)).toHaveLength(1);
+  });
+
+  it('puts in place what the user was asked about, and goes on from it under new names', async () => {
+    const h = home();
+    const big = [{ op: 'remove', node: 'a' }, { op: 'remove', node: 'b' }, { op: 'remove', node: 'c' }, note];
+    await run(h, 'new', big);
+    const asked = await run(h, 'use', [], { key: 'the-call' });
+    expect(asked.consent?.target).toEqual({ kind: 'room', room: 'board', base: 1 });
+    const more = await run(h, 'keep', [{ op: 'text', node: 'new.1', text: 'Later' }]);
+    expect(more.output).toContain('is now u.');
+    expect(JSON.stringify((await view(h, true)).draft)).toContain('Later');
+    const allowed = await run(h, 'use', [], { key: 'the-call', consented: asked.consent!.target });
+    expect(allowed.ok).toBe(true);
+    expect(JSON.stringify(head(h).document)).not.toContain('Later');
+    const again = await run(h, 'use', [], { key: 'the-call', consented: asked.consent!.target });
+    expect(again.undo).toEqual(allowed.undo);
+    expect(head(h).version).toBe(2);
+  });
+
+  it('runs a call again without adding twice, and is stale once the room moves', async () => {
+    const h = home();
+    await run(h, 'new', [note], { key: 'first' });
+    await run(h, 'keep', [button, script], { key: 'second' }, { tells: 'x' });
+    expect((await run(h, 'keep', [button, script], { key: 'second' }, { tells: 'x' })).ok).toBe(true);
+    h.history.change({ room: 'board', actor: 'user', size: 'small', base: 1, patch: { id: 'user', ops: [{ op: 'hide', node: 'a', hidden: true }] } });
+    expect((await run(h, 'use', [])).output).toMatch(/stale|version 2/);
+    expect((await h.tool('room.look').run({ room: 'board', draft: true }, signal, ctx())).output).toMatch(/at version 2 now/);
+    expect(head(h).version).toBe(2);
+    expect((await run(h, 'use', [], {}, {}, 2)).output).toMatch(/starts over/);
+    expect((await run(home(), 'use', [])).output).toMatch(/no draft/);
   });
 });
 

@@ -5,8 +5,11 @@ import { ROOM_PACKAGES, ROOMS } from '../../shell/config';
 import { roomHistory, roomSource } from '../../shell/roomHistory';
 import { herView, look } from '../../view/app';
 import type { Tool } from '../runner/agentMind';
+import { appFiles } from '../log/appFiles';
+import { serialized } from '../log/files';
 import { dataTools } from './dataTools';
 import { createDeeds } from './deeds';
+import { draftStore } from './drafts';
 import { manualTool } from './manual';
 import { presence } from './presence';
 import { recordTools } from './recordTools';
@@ -33,6 +36,7 @@ export const buildingTools: Tool[] = [
     look,
     here: presence.here,
     move: presence.move,
+    drafts: draftStore(serialized(appFiles())),
   }),
   ...recordTools(deviceStore),
   ...dataTools(deviceStore, backups, roomHistory),

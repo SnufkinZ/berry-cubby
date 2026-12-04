@@ -28,6 +28,7 @@ function blocks() {
 }
 
 const ROOMS = `Changing a room with room.change. View it first; base is its version.
+A change can be kept to yourself first: draft "new" keeps the ops as a draft, "keep" adds ops to it (new.1 stays the same thing; a new thing takes a new number), room.look and room.view with draft show it, and "use" with "ops":[] puts it in place. Nobody sees a draft, and the user is asked at most once, when you use it.
 Ops, applied in order, all or nothing:
 {"op":"add","parent":id,"at":place,"node":{"type":…,"id":"new.1","props":{},"text":"…","children":[]}}
 {"op":"remove","node":id}

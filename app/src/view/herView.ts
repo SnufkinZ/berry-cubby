@@ -27,6 +27,8 @@ export interface ViewRequest {
   parts: ViewPart[];
   node?: string;
   region?: Box;
+  /** The document of her draft, instead of the head's. */
+  draft?: RoomDocument;
 }
 
 export interface ViewSources {
@@ -35,16 +37,16 @@ export interface ViewSources {
   provenance(room: string, node: string): Provenance | null | undefined;
   pins(room: string): string[];
   /** The head's page in the `current` variant, through the render cache. */
-  render(r: { room: string; page: string; version: number; document: RoomDocument }): Promise<Render>;
+  render(r: { room: string; page: string; version: number; document: RoomDocument; draft?: true }): Promise<Render>;
   records(room: string, document: RoomDocument, type: TypeName): { total: number; items: Row[] };
   /** Where her body is, in words. */
   body?(room: string): string | undefined;
   /** The warnings from the head's last check. */
-  warnings?(room: string): string[];
+  warnings?(room: string, document: RoomDocument): string[];
 }
 
 export class ViewError extends Error {
-  constructor(readonly code: 'unknown-page' | 'unknown-node' | 'bad-region', detail: string) {
+  constructor(readonly code: 'unknown-page' | 'unknown-node' | 'bad-region' | 'no-draft', detail: string) {
     super(detail);
   }
 }
@@ -52,7 +54,9 @@ export class ViewError extends Error {
 export function createHerView(src: ViewSources) {
   return {
     async view(r: ViewRequest): Promise<string> {
-      const { version, document } = src.head(r.room);
+      const head = src.head(r.room);
+      const { version } = head;
+      const document = r.draft ?? head.document;
       const page = r.page ?? document.pages[0]?.name;
       const tree = document.pages.find(p => p.name === page)?.tree;
       if (!page || !tree) throw new ViewError('unknown-page', `No page "${r.page}" in ${r.room}. Pages: ${document.pages.map(p => p.name).join(', ')}`);
@@ -67,9 +71,9 @@ export function createHerView(src: ViewSources) {
       if (r.region && (r.region.w < 1 || r.region.h < 1 || r.region.w > REGION_MAX || r.region.h > REGION_MAX))
         throw new ViewError('bad-region', `A region is 1 to ${REGION_MAX} blocks per side`);
       const needsRender = r.parts.some(p => p !== 'data' && p !== 'history' && p !== 'script');
-      const render = needsRender ? await src.render({ room: r.room, page, version, document }) : undefined;
+      const render = needsRender ? await src.render({ room: r.room, page, version, document, ...(r.draft && { draft: true as const }) }) : undefined;
       const ctx: Ctx = { src, room: r.room, document, tree, stored, parents, render };
-      const header = `room:${r.room} page:${page} version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
+      const header = `room:${r.room} page:${page} ${r.draft ? 'draft on ' : ''}version:${version}` + (src.body?.(r.room) ? ` her:${src.body(r.room)}` : '');
       const parts = r.parts.filter((p, i) => r.parts.indexOf(p) === i).map(part => ({ part, text: PART[part](ctx, r) }));
       return fit(header, parts);
     },
@@ -244,7 +248,7 @@ function relations(c: Ctx): string {
     const parent = c.parents.get(n.id);
     lines.push(`${parent ?? n.id} grows with ${exprText(n.for.in)} (${copies(r, n.id).length} items now)`);
   }
-  for (const w of c.src.warnings?.(c.room) ?? []) lines.push(w);
+  for (const w of c.src.warnings?.(c.room, c.document) ?? []) lines.push(w);
   return lines.join('\n') || 'nothing on the page';
 }
 

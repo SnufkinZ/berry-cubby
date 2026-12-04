@@ -47,19 +47,25 @@ export function trialRequest(ctx: LabelContext, r: { room: string; page: string;
   return { room, document, variant, instance: { page, params, ...(chrome && { chrome }) }, ...(sky && { sky }) };
 }
 
-/** The warnings of the last passing check, kept for the document it checked. */
-const lastCheck = new Map<string, { document: string; warnings: Finding[] }>();
+/** The warnings of the last passing checks, by room and document: a draft's check must not hide the head's. */
+const lastChecks = new Map<string, Finding[]>();
+const LAST_CHECKS = 8;
 export function rememberWarnings(room: string, document: RoomDocument, warnings: Finding[]) {
-  lastCheck.set(room, { document: hashObject(document), warnings });
+  const key = room + hashObject(document);
+  lastChecks.delete(key);
+  lastChecks.set(key, warnings);
+  if (lastChecks.size > LAST_CHECKS) lastChecks.delete(lastChecks.keys().next().value!);
 }
 
 /** The head's page in the `current` variant, through the cache. */
-export async function renderHead(r: { room: string; page: string; version: number; document: Parameters<typeof packageFromDocument>[1] }): Promise<Render> {
+export async function renderHead(r: { room: string; page: string; version: number; document: Parameters<typeof packageFromDocument>[1]; draft?: true }): Promise<Render> {
   const ctx = (await measurer(MEASURE_WAIT_MS)).context();
   const variant = variantFor('current', ctx);
   const here = presence.here();
   const params = here?.room === r.room && here.page === r.page ? here.params : {};
   const request = trialRequest(ctx, { room: r.room, page: r.page, params, document: r.document, variant });
+  // A draft shares its base's version, so it stays out of the cache.
+  if (r.draft) return trialRender.render(request);
   return renderCache.through({ room: r.room, version: r.version, instance: request.instance, sky: request.sky, variant },
     () => deviceStore.revisionKey(r.room),
     () => trialRender.render(request));
@@ -72,10 +78,7 @@ export const herView = createHerView({
   pins: room => roomHistory.pins(room),
   render: renderHead,
   body: room => presence.body(room),
-  warnings: room => {
-    const last = lastCheck.get(room);
-    return last && last.document === hashObject(roomHistory.head(room).document) ? last.warnings.map(findingLine) : [];
-  },
+  warnings: (room, document) => (lastChecks.get(room + hashObject(document)) ?? []).map(findingLine),
   records: (room, document, type) => {
     const found = deviceStore.query(packageFromDocument(room, document), { type, limit: 5 });
     return found && 'items' in found && Array.isArray(found.items) ? found as { total: number; items: Row[] } : { total: 0, items: [] };

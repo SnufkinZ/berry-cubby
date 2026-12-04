@@ -1,6 +1,8 @@
 /** Her room and body tools (design_agent §4.5, her_view §5.1). */
 import type { CheckRequest, CheckResult } from '../../checker/checker';
 import { findingLines } from '../../checker/findings';
+import { applyOverlay, type PatchOp } from '../../blocks/overlay';
+import type { RoomDocument } from '../../history/types';
 import type { RoomHistory } from '../../history/RoomHistory';
 import type { Params } from '../../protocol';
 import type { BodyPlacement } from '../../shell/body';
@@ -8,7 +10,8 @@ import { VIEW_PARTS, ViewError, type ViewRequest } from '../../view/herView';
 import { MAX_ACTS, MAX_MOMENTS, type Look, type LookRequest } from '../../view/look';
 import type { Tool, ToolContext, ToolResult } from '../runner/agentMind';
 import { DataError } from '../../data/schema';
-import { readOps, type ExprParser, type RoomCode } from './patchOps';
+import { joinOps, renamed, type DraftStore } from './drafts';
+import { readOps, type ExprParser, type OpsResult } from './patchOps';
 
 export interface RoomToolDeps {
   /** The installed rooms, and whether each is her own. */
@@ -27,6 +30,13 @@ export interface RoomToolDeps {
   /** The page the user is on. */
   here(): { room: string; page: string; params: Params } | undefined;
   move(room: string, to: BodyPlacement): boolean;
+  drafts: DraftStore;
+}
+
+/** The room with a patch on it, or nothing when it does not fit. */
+function applied(before: RoomDocument, { id, ops }: { id: string; ops: PatchOp[] }): RoomDocument | undefined {
+  const { tree, results: [result] } = applyOverlay(before, [{ id, ops }]);
+  return result.ok ? tree : undefined;
 }
 
 const MAX_FAILURES = 3;
@@ -40,8 +50,19 @@ export function roomTools(d: RoomToolDeps): Tool[] {
   const unknownRoom = (room: string): ToolResult | undefined =>
     d.rooms().some((r) => r.id === room) ? undefined : { ok: false, output: `No room "${room}". Rooms: ${d.rooms().map((r) => r.id).join(', ')}` };
 
+  /** The document of a room's draft, as it would be on the head. */
+  async function drafted(room: string): Promise<RoomDocument> {
+    const { draft } = await d.drafts.read(room);
+    if (!draft) throw new ViewError('no-draft', `There is no draft of ${room}.`);
+    const head = d.history.head(room);
+    if (head.version !== draft.base) throw new ViewError('no-draft', `The draft is of version ${draft.base}; ${room} is at version ${head.version} now. draft "new" starts over.`);
+    const document = applied(head.document, draft);
+    if (!document) throw new ViewError('no-draft', 'The draft no longer fits. draft "new" starts over.');
+    return document;
+  }
+
   async function change(args: unknown, ctx: ToolContext): Promise<ToolResult> {
-    const { room, base, ops, reason, importance, tells } = args as { room: string; base: number; ops: unknown; reason: string; tells?: string; importance?: 'low' | 'normal' | 'high' };
+    const { room, base, ops, reason, importance, tells, draft } = args as { room: string; base: number; ops: unknown; reason: string; tells?: string; draft?: 'new' | 'keep' | 'use' | null; importance?: 'low' | 'normal' | 'high' };
     const unknown = unknownRoom(room);
     if (unknown) return unknown;
     await d.open(room);
@@ -50,27 +71,48 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       failures.rooms.set(room, (failures.rooms.get(room) ?? 0) + 1);
       return { ok: false, output, effort: 'high' };
     };
+    const drafts = draft ? await d.drafts.read(room) : undefined;
+    const kept = drafts?.draft;
+    const building = draft === 'keep' || draft === 'use';
+    const used = draft === 'use' ? drafts!.uses[ctx.key] : undefined;
+    if (draft === 'use' && !used && !kept) return fail(`There is no draft of ${room}.`);
     // Read against the base, not the head: a call run again after a restart moved the head itself.
-    let code: RoomCode | undefined;
+    const from = used ?? (building ? kept : undefined);
+    if (from && !used && from.base !== base) return fail(`The draft is of version ${from.base}, not ${base}. draft "new" starts over.`);
+    let at: RoomDocument | undefined;
     try {
-      code = d.scripts ? d.history.outcome({ room, redo: base }) : undefined;
+      const before = d.history.outcome({ room, redo: base });
+      at = from && !used ? applied(before, from) : before;
     } catch (e) {
       if (!(e instanceof DataError)) throw e;
       return fail(`stale: ${room} has no version ${base}. View it again.`);
     }
-    const read = readOps(ops, ctx.key, await d.parser(), code);
-    const codes = read.ok && read.ops.some((op) => op.op === 'script');
-    if (codes && !tells?.trim()) return fail('A change of code needs "tells": one sentence on what works differently for the user.');
+    if (!at) return fail(`The draft no longer fits ${room}. draft "new" starts over.`);
+    // Asked about, or in place: what comes now is a draft of its own, with its own names.
+    const spent = !!from && !used && draft === 'keep' && Object.values(drafts!.uses).some((u) => u.id === from.id);
+    const id = used?.id ?? (from && !spent ? from.id : ctx.key);
+    const earlier = from && !used ? (spent ? renamed(from.ops, from.id, id) : from.ops) : [];
+    if (spent) at = applied(d.history.outcome({ room, redo: base }), { id, ops: earlier }) ?? at;
+    const again = draft !== 'use' && !!kept?.calls.includes(ctx.key);
+    const onlyDraft = draft === 'use' && Array.isArray(ops) && !ops.length;
+    const read: OpsResult = used ? { ok: true, ops: used.ops, names: [] } : again ? { ok: true, ops: kept!.ops, names: [] }
+      : onlyDraft ? { ok: true, ops: [], names: [] } : readOps(ops, id, await d.parser(), d.scripts ? at : undefined);
+    const whole = !read.ok ? [] : used || again ? read.ops : joinOps(earlier, read.ops);
+    const told = used ? used.tells : tells?.trim() || from?.tells;
+    const codes = whole.some((op) => op.op === 'script');
+    if (codes && !told) return fail('A change of code needs "tells": one sentence on what works differently for the user.');
     if (!read.ok && (failures.rooms.get(room) ?? 0) < MAX_FAILURES) return fail(read.error);
-    const patch = { id: ctx.key, ops: read.ok ? read.ops : [] };
+    const patch = { id, ops: whole };
+    const names = read.ok && read.names.length ? [`Names: ${read.names.join(', ')}`] : [];
     const done = (version: number, notes: string[] = []): ToolResult => ({
       ok: true,
-      output: [`Done: ${room} is at version ${version}.`, ...(read.ok && read.names.length ? [`Names: ${read.names.join(', ')}`] : []), ...notes].join('\n'),
+      output: [`Done: ${room} is at version ${version}.`, ...names, ...notes].join('\n'),
       effort: 'medium',
-      undo: { deed: { kind: 'room', room, version, ...(codes && { tells }) }, action: { kind: 'room', room, version } },
+      undo: { deed: { kind: 'room', room, version, ...(codes && { tells: told }) }, action: { kind: 'room', room, version } },
     });
+    if (again) return { ok: true, output: 'Kept in the draft.', effort: 'medium' };
     // Asked before anything else: a call run again after a restart is never checked against a head it moved itself.
-    const committed = d.history.committed({ room, patch });
+    const committed = draft === 'new' || draft === 'keep' ? null : d.history.committed({ room, patch });
     if (committed === 'duplicate') return fail('duplicate: this call already made a different change.');
     if (committed) return done(committed.version);
     if ((failures.rooms.get(room) ?? 0) >= MAX_FAILURES)
@@ -82,6 +124,18 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       ...(here?.room === room && { instance: { page: here.page, params: here.params } }),
     });
     if (!checked.ok) return fail(['Not changed:', ...findingLines(checked.errors, checked.warnings)].join('\n'));
+    if (draft === 'new' || draft === 'keep') {
+      const calls = [...(building && !spent ? kept?.calls ?? [] : []), ctx.key];
+      await d.drafts.write(room, { draft: { id, base, ops: whole, calls, ...(told && { tells: told }) }, uses: drafts!.uses });
+      return {
+        ok: true, effort: 'medium',
+        output: ['Kept in the draft; nothing in the room changed. Look at it with draft, or put it in place with draft "use".',
+          ...(spent ? ['The names in it are new: the earlier draft was asked about or is in place.', `u.${from!.id}.… is now u.${id}.…`] : []),
+          ...(checked.size === 'major' ? ['The user will be asked when you use it.'] : []), ...names, ...findingLines([], checked.warnings)].join('\n'),
+      };
+    }
+    if (draft === 'use' && !used)
+      await d.drafts.write(room, { ...drafts!, uses: { ...drafts!.uses, [ctx.key]: { id, base, ops: whole, ...(told && { tells: told }) } } });
     if (checked.size === 'major' && !ctx.consented)
       return { ok: false, output: '', effort: 'medium', consent: { question: reason, about: { kind: 'room', room }, target: { kind: 'room', room, base } } };
     if (codes) await d.backup?.();
@@ -107,20 +161,21 @@ export function roomTools(d: RoomToolDeps): Tool[] {
             parts: { type: 'array', items: { type: 'string', enum: [...VIEW_PARTS] }, minItems: 1 },
             node: { type: 'string', description: 'with blocks or history: one node' },
             region: closed({ x: number, y: number, w: number, h: number }),
+            draft: { type: 'boolean', description: 'true: the room as your draft would make it' },
           },
           required: ['room', 'parts'],
           additionalProperties: false,
         },
       },
       async run(args) {
-        const r = args as ViewRequest;
+        const { draft, ...r } = args as ViewRequest & { draft?: boolean | null };
         const unknown = unknownRoom(r.room);
         if (unknown) return unknown;
         await d.open(r.room);
         const here = d.here();
         const page = r.page ?? (here?.room === r.room && here.page ? here.page : undefined);
         try {
-          return { ok: true, output: await d.view({ ...r, ...(page && { page }) }), effort: 'medium' };
+          return { ok: true, output: await d.view({ ...r, ...(page && { page }), ...(draft && { draft: await drafted(r.room) }) }), effort: 'medium' };
         } catch (e) {
           if (e instanceof ViewError) return { ok: false, output: e.message };
           throw e;
@@ -146,20 +201,21 @@ export function roomTools(d: RoomToolDeps): Tool[] {
             },
             shots: { type: 'integer', description: 'default 1' },
             seconds: { type: 'number', description: 'the time the shots cover; default 2, at most 10' },
+            draft: { type: 'boolean', description: 'true: the room as your draft would make it' },
           },
           required: ['room'],
           additionalProperties: false,
         },
       },
       async run(args) {
-        const r = args as LookRequest;
+        const { draft, ...r } = args as LookRequest & { draft?: boolean | null };
         const unknown = unknownRoom(r.room);
         if (unknown) return unknown;
         await d.open(r.room);
         const here = d.here();
         const page = r.page ?? (here?.room === r.room && here.page ? here.page : undefined);
         try {
-          const { text, picture } = await d.look({ ...r, ...(page && { page }) });
+          const { text, picture } = await d.look({ ...r, ...(page && { page }), ...(draft && { draft: await drafted(r.room) }) });
           return { ok: true, output: text, picture };
         } catch (e) {
           if (e instanceof ViewError) return { ok: false, output: e.message };
@@ -171,18 +227,19 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     {
       spec: {
         name: 'room.change',
-        description: 'Change a room: add, remove, move or edit nodes, or put your own art. View the room first and pass its version as base. New nodes and arts are named "new.1", "new.2", …. The change is checked before it is made; when it is refused, read the findings, fix it and try again. A big change waits for the user to allow it. manual.read "rooms" explains the ops.' + (d.scripts ? ' You may also change the room\'s code: manual.read "code".' : ''),
+        description: 'Change a room: add, remove, move or edit nodes, or put your own art. View the room first and pass its version as base. New nodes and arts are named "new.1", "new.2", …. The change is checked before it is made; when it is refused, read the findings, fix it and try again. A big change waits for the user to allow it. With draft you can keep a change to yourself first, look at it, correct it, and put it in place when you like it. manual.read "rooms" explains the ops.' + (d.scripts ? ' You may also change the room\'s code: manual.read "code".' : ''),
         parameters: {
           type: 'object',
           properties: {
             room: { type: 'string' },
             base: { type: 'integer' },
             ops: {
-              type: 'array', minItems: 1, items: { type: 'object' },
+              type: 'array', items: { type: 'object' },
               description: 'e.g. {"op":"add","parent":"<id>","at":{"last":true},"node":{"type":"text-frame","id":"new.1","text":"Hello"}}',
             },
             reason: { type: 'string', minLength: 1, maxLength: 200, description: "why, in the user's language; they may read it" },
             importance: { type: 'string', enum: ['low', 'normal', 'high'] },
+            draft: { type: 'string', enum: ['new', 'keep', 'use'], description: 'new: keep these ops as a fresh draft; keep: add them to the draft; use: put the draft in place, with these ops if any. Without it the change is made now' },
             ...(d.scripts && { tells: { type: 'string', minLength: 1, maxLength: 200, description: "when you change code: one sentence, in the user's language, on what works differently for them; they read it" } }),
           },
           required: ['room', 'base', 'ops', 'reason'],
