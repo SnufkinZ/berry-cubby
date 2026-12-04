@@ -169,6 +169,13 @@ function checkNames(tree: TreeNode, script: string[], add: (n: TreeNode, code: F
   })(tree, new Set([...script, ...HELPERS, PAGE_PARAMS, SKY, CHROME]));
 }
 
+/** Whether every name the pages use exists. */
+export function namesHold(document: RoomDocument): boolean {
+  let hold = true;
+  for (const { tree } of document.pages) checkNames(tree, scriptNames(document.script), (_, code) => { if (code === 'unknown-name') hold = false; });
+  return hold;
+}
+
 export function checkVocabulary(document: RoomDocument, pack: StylePack): Finding[] {
   const out: Finding[] = [];
   for (const [name, art] of Object.entries(document.arts)) checkArt(name, art, pack, out);

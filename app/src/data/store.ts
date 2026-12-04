@@ -20,7 +20,7 @@ export interface StoredRecord {
 const ACT_KEY_DAYS = 30;
 /** How long a value that was written over can be put back from the store itself. */
 const KEPT_DAYS = 90;
-export const DATABASE_VERSION = 5;
+export const DATABASE_VERSION = 6;
 export const RECORD_COLUMNS = 'id,type,owner,createdAt,updatedAt,deletedAt,fields';
 /** Who wrote: the user through a room, or her. */
 interface Writer { actor: 'user' | 'her'; room?: string; hash?: string }
@@ -38,7 +38,7 @@ export interface SqlConnection {
   getAllSync<T>(sql: string, ...args: Param[]): T[];
 }
 type RawRow = { id: string; type: TypeName; owner: string; createdAt: string; updatedAt: string; fields: string };
-type Saved = { hash: string; checkpoint: string; revision: number };
+type Saved = { hash: string; checkpoint: string; revision: number; script: string | null };
 export class StaleRoomState extends DataError {
   constructor() { super('data_rejected', 'The saved room state changed in another connection'); }
 }
@@ -214,6 +214,11 @@ export class DataStore {
       CREATE INDEX kept_time ON kept(time);
       PRAGMA user_version=5;
       `);
+      if (from < 6) db.execSync(`
+      ALTER TABLE room_state ADD COLUMN script TEXT;
+      CREATE TABLE aside(room TEXT NOT NULL, script TEXT NOT NULL, time TEXT NOT NULL, checkpoint TEXT NOT NULL, PRIMARY KEY(room,script));
+      PRAGMA user_version=6;
+      `);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
         const events = (changes: string) => `json_each(${changes}) part
@@ -252,10 +257,17 @@ export class DataStore {
   }
   load(room: string) {
     return available(() => {
-      const row = this.db().getFirstSync<Saved>('SELECT hash,checkpoint,revision FROM room_state WHERE room=?', room);
+      const row = this.db().getFirstSync<Saved>('SELECT hash,checkpoint,revision,script FROM room_state WHERE room=?', room);
       if (!row) return null;
       const { state, dates, random }: StoredCheckpoint = JSON.parse(row.checkpoint);
-      return { hash: row.hash, revision: row.revision, checkpoint: { state, dates, random } };
+      return { hash: row.hash, revision: row.revision, script: row.script ?? row.hash, checkpoint: { state, dates, random } };
+    });
+  }
+  /** The state set aside when the room left this script (docs/design_data_layer.md §5.3). */
+  aside(room: string, script: string): StoredCheckpoint | null {
+    return available(() => {
+      const row = this.db().getFirstSync<{ checkpoint: string }>('SELECT checkpoint FROM aside WHERE room=? AND script=?', room, script);
+      return row && JSON.parse(row.checkpoint);
     });
   }
   /** Changes whenever the room's committed state or any stored record changes (engine §4.3, trial expansion). */
@@ -282,7 +294,8 @@ export class DataStore {
       return { total, items };
     });
   }
-  commit(pkg: StorageRoom, cp: StoredCheckpoint, previous: StoredCheckpoint | undefined, writes: Write[], now: string, prefix: string, writable: boolean, expectedRevision?: number) {
+  commit(pkg: StorageRoom, cp: StoredCheckpoint, previous: StoredCheckpoint | undefined, writes: Write[], now: string, prefix: string, writable: boolean, expectedRevision?: number,
+    script?: { key: string; aside?: { script: string; checkpoint: StoredCheckpoint } }) {
     if (writes.length && !writable) reject('Only user input can write records');
     if (writes.length > dataLimits.writes) throw new DataError('data_limit', 'Too many writes');
     const persisted = (c: StoredCheckpoint) => JSON.stringify({ state: c.state, dates: c.dates, random: c.random });
@@ -304,7 +317,12 @@ export class DataStore {
           logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
         }
         if (logBytes) trimLog(db, logBytes);
-        if (stateChanged) db.runSync('INSERT INTO room_state(room,hash,checkpoint,revision) VALUES(?,?,?,?) ON CONFLICT(room) DO UPDATE SET hash=excluded.hash, checkpoint=excluded.checkpoint, revision=excluded.revision', pkg.id, pkg.hash, encoded, revision + 1);
+        if (stateChanged) db.runSync('INSERT INTO room_state(room,hash,checkpoint,revision,script) VALUES(?,?,?,?,?) ON CONFLICT(room) DO UPDATE SET hash=excluded.hash, checkpoint=excluded.checkpoint, revision=excluded.revision, script=excluded.script', pkg.id, pkg.hash, encoded, revision + 1, script?.key ?? null);
+        if (script?.aside) {
+          db.runSync('DELETE FROM aside WHERE room=? AND script=?', pkg.id, script.key);
+          db.runSync('INSERT INTO aside VALUES(?,?,?,?) ON CONFLICT(room,script) DO UPDATE SET time=excluded.time, checkpoint=excluded.checkpoint',
+            pkg.id, script.aside.script, now || new Date().toISOString(), persisted(script.aside.checkpoint));
+        }
         return stateChanged ? revision + 1 : revision;
       });
     });

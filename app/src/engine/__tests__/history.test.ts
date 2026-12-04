@@ -6,6 +6,8 @@ import { hashObject } from '../../history/objects';
 import type { LogicMessage } from '../../protocol';
 import { NodeStore } from '../../render/store';
 import { rooms } from '../../rooms/generated';
+import { buildBlueprint, compileRoom } from '../../template/compile';
+import { herScript } from '../../template/script';
 import { createEngine } from '../host/layer';
 import { wasmCore } from './wasmCore';
 import type { EngineCore, Turn } from '../types';
@@ -229,4 +231,97 @@ it('reconciles simultaneous upgrade writes from two live connections to the same
     other.close();
     await f.close();
   }
+});
+
+describe('a changed script and its state', () => {
+  const A = `const n = useState('n', 1)
+const shown = computed(() => n.value.toFixed(1))
+function go() { n.value++ }`;
+  const B = `const n = useState('n', 1)
+const shown = computed(() => 'b' + (n.value.a ?? 0))
+function go() { n.value = { a: (n.value.a ?? 0) + 5 } }`;
+  const build = (script: string) => buildBlueprint(compileRoom(`<template><stack><text id="t">{{ shown }}</text><button id="b" @click="go">Go</button></stack></template><script setup>${script}</script>`, 'board'));
+
+  function board() {
+    const wasm = wasmCore(), db = testDatabase(), store = new DataStore(() => db.connection), h = new RoomHistory(store);
+    const pkg = build(A);
+    const engine = createEngine(wasm.core, { board: pkg }, undefined, store, {
+      resolve: (p) => openBlueprint(h, p, true), readArt: (hash) => h.readArt(hash),
+      subscribe: (room, fn) => h.onChange((_id, e) => { if (e.kind !== 'create') fn(); }),
+    });
+    const c = engine.open({ id: 'board' });
+    const log: LogicMessage[] = [], view = new NodeStore();
+    c.subscribe((m) => {
+      log.push(m);
+      if (m.type === 'snapshot') view.applySnapshot(m);
+      if (m.type === 'patch') view.applyPatch(m);
+    });
+    c.send({ type: 'pages', open: [{ instance: 'p', page: 'main', params: {} }] });
+    const shows = (text: string) => until(() => view.getNode('p/t')?.text?.join('') === text);
+    const tap = () => c.send({ type: 'event', node: 'p/b', event: 'click' });
+    const script = (code: string) => h.change({
+      room: 'board', base: h.head('board').version, actor: 'her', size: 'small', patch: { id: h.requestId(), ops: [{ op: 'script', ...herScript(code) }] },
+    });
+    const step = (kind: 'undo' | 'redo') => h[kind]({
+      room: 'board', request: h.requestId(), actor: 'user', size: 'small', base: h.head('board').version, expect: (kind === 'undo' ? h.canUndo('board') : h.canRedo('board'))!,
+    });
+    const problems = () => log.flatMap((m) => (m.type === 'problem' ? [m.problem.code] : []));
+    return { store, h, c, shows, tap, script, step, problems, close: async () => { c.close(); await wasm.close(); db.close(); } };
+  }
+
+  it('sets state the old script cannot read aside, says so, and brings it back with its script', async () => {
+    const f = board();
+    try {
+      await f.shows('1.0');
+      f.script(B);
+      await f.shows('b0');
+      f.tap();
+      await f.shows('b5');
+      f.step('undo');
+      await f.shows('1.0');
+      expect(f.problems()).toEqual(['state_set_aside']);
+      f.tap();
+      await f.shows('2.0');
+      f.step('redo');
+      await f.shows('b5');
+      f.step('undo');
+      await f.shows('2.0');
+      expect(f.problems()).toEqual(['state_set_aside']);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('keeps every state when no state opens the script, and opens again after the code is taken back', async () => {
+    const f = board();
+    try {
+      await f.shows('1.0');
+      f.tap();
+      await f.shows('2.0');
+      f.script(`${A}; missing()`);
+      await until(() => f.problems().includes('room_suspended'));
+      expect(f.store.load('board')?.checkpoint.state).toEqual({ n: 2 });
+      expect(f.h.restore({ room: 'board', request: f.h.requestId(), to: { code: 1 } }).ok).toBe(true);
+      f.c.retry!();
+      await f.shows('2.0');
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('restores only the code of a version, and keeps the picture made since', async () => {
+    const f = board();
+    try {
+      await f.shows('1.0');
+      f.script(B);
+      f.h.change({ room: 'board', base: 2, actor: 'user', size: 'small', patch: { id: f.h.requestId(), ops: [{ op: 'text', node: 'b', text: ['Press'] }] } });
+      f.h.restore({ room: 'board', request: f.h.requestId(), to: { code: 1 } });
+      const { document } = f.h.head('board');
+      expect(document.script).toBe(f.h.outcome({ room: 'board', redo: 1 }).script);
+      expect(JSON.stringify(document.pages)).toContain('Press');
+      expect(f.h.history('board').at(-1)).toMatchObject({ kind: 'restore', script: true, affectsHers: true });
+    } finally {
+      await f.close();
+    }
+  });
 });

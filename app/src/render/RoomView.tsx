@@ -31,6 +31,8 @@ export interface PageViewProps {
   kind: RoomKind;
   /** The page scrolls vertically (default). Off when the room is embedded in a scrolling screen. */
   scroll?: boolean;
+  /** Drawn under Retry while the room is suspended. */
+  whenSuspended?: ReactNode;
   insets?: Insets;
   /** Drawn above the page's content, inside the content column; receives the page's `title`. */
   header?: (title: Segment[] | string | undefined, blocks: boolean) => ReactNode;
@@ -54,6 +56,7 @@ export function PageView({
   instance,
   kind,
   scroll = true,
+  whenSuspended,
   insets,
   header,
   blockChrome,
@@ -121,6 +124,7 @@ export function PageView({
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>
           <Button onPress={session.retry}>{t('rooms.retry')}</Button>
+          {whenSuspended}
         </> : root && blocks ? (
           <BlockPageLoader
             key={root}

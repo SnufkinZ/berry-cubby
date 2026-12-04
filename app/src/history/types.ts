@@ -33,7 +33,7 @@ export interface Step extends Edit {
 export interface Restore {
   request: string;
   room: string;
-  to: { version: number } | { layout: string };
+  to: { version: number } | { layout: string } | { code: number };
 }
 export type Result =
   | { ok: true; version: number }

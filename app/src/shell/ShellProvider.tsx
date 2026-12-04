@@ -27,8 +27,9 @@ import { coldStart, dockTap, isBase, openChat, pageOf, scriptRequest, systemBack
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
-import { onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
+import { isHerScript, onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
 import { backups, deviceStore } from '../data/sqlite';
+import { AfreshNotice } from './WayBack';
 import { takeCalledOver } from './oneHome';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
@@ -104,6 +105,20 @@ function readStack(state: NavState | undefined): StackItem[] {
     if (entry) out.push({ key: r.key, entry });
   }
   return out;
+}
+
+const FAULT = /^(engine_|data_(denied|rejected|limit)$)/;
+/** Tells her that her code failed, once per version (design_isolated_engine §5.4). */
+function tellHer(room: string, detail: string, told: Set<string>) {
+  try {
+    const { version, document } = roomHistory.head(room);
+    const key = `${room}@${version}`;
+    if (told.has(key) || !isHerScript(room, document.script)) return;
+    told.add(key);
+    mindFor(currentCharacter(), () => getI18nState().locale.tag).perceive({ kind: 'room-fault', room, version, detail: detail.slice(0, 300), at: new Date().toISOString() });
+  } catch {
+    // The history cannot be read; the room's own problem says so.
+  }
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {
@@ -208,10 +223,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return () => { mounted = false; };
   }, []);
 
+  /** A room that had to start afresh (data layer §5.3), until the user has read it. */
+  const [afresh, setAfresh] = useState(false);
+  const [told] = useState(() => new Set<string>());
   const log = useCallback((room: string, problem: Problem) => {
+    if (problem.code === 'state_set_aside') setAfresh(true);
+    else if (FAULT.test(problem.code)) tellHer(room, problem.detail, told);
     if (__DEV__) console.warn(`[room ${room}] ${problem.code}: ${problem.detail}`);
     setProblems((p) => [...p.slice(-49), { room, problem }]);
-  }, []);
+  }, [told]);
 
   // ── carrying out decisions ───────────────────────────────────────────────
   const execute = useCallback(
@@ -381,5 +401,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     };
   }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
 
-  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+  return <ShellContext.Provider value={value}>
+    {children}
+    {afresh ? <AfreshNotice onRead={() => setAfresh(false)} /> : null}
+  </ShellContext.Provider>;
 }

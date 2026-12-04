@@ -29,6 +29,8 @@ export type Perception =
   | { kind: 'body'; event: BodyEvent; at: string }
   | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
   | { kind: 'room-opened'; room: string; at: string }
+  /** Her code failed in a room (engine §5.4). */
+  | { kind: 'room-fault'; room: string; version: number; detail: string; at: string }
   | { kind: 'record-changed'; type: TypeName; id: string; by: 'user' | 'room'; at: string };
 
 /** One thing she did or asks to do, as data; the shell words it in the UI language. */

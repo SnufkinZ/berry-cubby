@@ -1,6 +1,7 @@
 import { validEventValue } from '../../protocol';
 import type { Art } from '../../blocks/types';
 import type { Json, LogicConnection, LogicLayer, LogicMessage, NodeId, PageInstance, RenderMessage, RenderNode } from '../../protocol';
+import { hashObject } from '../../history/objects';
 import { patchTree, snapshotTree, type ProtocolTree } from '../../protocol/tree';
 import { guest } from '../generated/guest';
 import { dataLimits } from '../../protocol/persistence';
@@ -49,6 +50,9 @@ class Connection implements LogicConnection {
   private readDisk = false;
   private revision?: number;
   private upgrade = false;
+  private scriptKey = '';
+  /** The stored state, and the states still to try, while a changed script opens (data layer §5.3). */
+  private trying?: { saved: Checkpoint; script: string; rest: (Checkpoint | undefined)[] };
   private refreshQueued = false;
   private queryTurns = 0;
   private limitReported = false;
@@ -82,6 +86,7 @@ class Connection implements LogicConnection {
     this.replacementPending = true;
     this.schedule(async () => {
       this.replacementPending = false;
+      this.trying = undefined;
       if (this.state === 'closed' || this.state === 'suspended') return;
       this.invalidate();
       this.state = 'recovering';
@@ -256,7 +261,7 @@ class Connection implements LogicConnection {
         }
         const arts = render && mirror ? this.prepareArt(mirror, render.type === 'snapshot') : undefined;
         this.subscriptions?.validate(result.subscriptions);
-        this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase ?? '', user, this.revision);
+        this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.checkpoint, result.writes ?? [], now, idBase ?? '', user, this.revision, { key: this.scriptKey });
         this.subscriptions?.adopt(result.subscriptions);
         this.mirror = mirror;
         this.checkpoint = result.checkpoint;
@@ -379,6 +384,18 @@ class Connection implements LogicConnection {
           this.queueOpen(true);
           return;
         }
+        if (this.trying?.rest.length && !(error instanceof DataError)) {
+          this.checkpoint = this.trying.rest.shift();
+          this.invalidate();
+          this.state = 'recovering';
+          this.queueOpen(false);
+          return;
+        }
+        if (this.trying) {
+          this.checkpoint = this.trying.saved;
+          this.trying = undefined;
+          this.readDisk = false;
+        }
         this.reportFault(error, this.reloading ? 'head reload: ' + turn : turn);
         if (generation === this.generation) this.suspend('Room could not open its committed pages');
       }
@@ -399,13 +416,20 @@ class Connection implements LogicConnection {
             if (generation !== this.generation) return;
           }
           if (this.source) this.pkg = this.source.resolve(this.blueprint!);
-          if (!this.readDisk || this.reloading) {
+          this.scriptKey = hashObject(this.pkg!.script);
+          if (!this.trying && (!this.readDisk || this.reloading)) {
             const saved = this.store.load(this.pkg!.id);
             const acks = this.checkpoint?.acks ?? {};
             this.checkpoint = saved ? { ...saved.checkpoint, acks } : undefined;
             this.revision = saved?.revision ?? 0;
             this.upgrade = !!saved && saved.hash !== this.pkg!.hash;
             this.readDisk = true;
+            if (saved && this.upgrade && saved.script !== this.scriptKey) {
+              const aside = this.store.aside(this.pkg!.id, this.scriptKey);
+              const states = [...(aside ? [{ ...aside, acks }] : []), this.checkpoint, undefined];
+              this.trying = { saved: this.checkpoint!, script: saved.script, rest: states.slice(1) };
+              this.checkpoint = states[0];
+            }
           }
           this.subscriptions = new Subscriptions(this.store, this.pkg!);
         }
@@ -473,7 +497,10 @@ class Connection implements LogicConnection {
     const valid = snapshotTree(snapshot);
     if (!valid.ok) throw new Error('Invalid recovery tree');
     const arts = this.prepareArt(valid.tree, true);
-    this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.upgrade ? undefined : cp, [], '', '', false, this.revision);
+    this.revision = this.store?.commit(this.pkg!, result.checkpoint, this.upgrade ? undefined : cp, [], '', '', false, this.revision,
+      { key: this.scriptKey, ...(this.trying && cp !== this.trying.saved && { aside: { script: this.trying.script, checkpoint: this.trying.saved } }) });
+    if (this.trying && !cp) this.problem('state_set_aside', 'The room started afresh; its earlier state is kept for the script that wrote it');
+    this.trying = undefined;
     this.upgrade = false;
     this.mirror = valid.tree;
     // This snapshot covers every page update received before publication.

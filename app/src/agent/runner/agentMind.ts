@@ -481,6 +481,8 @@ export class AgentMind implements Mind {
       this.passive.push(`They changed something of yours in room "${p.room}" (${kind}: ${ids.slice(0, 8).join(' ')}) (${clockTime(p.at)}).`);
     } else if (p.kind === 'room-opened') {
       this.passive.push(`They opened room "${p.room}" (${clockTime(p.at)}).`);
+    } else if (p.kind === 'room-fault') {
+      this.passive.push(`Your code in room "${p.room}" (version ${p.version}) failed: ${p.detail} (${clockTime(p.at)}).`);
     } else if (p.kind === 'record-changed') {
       const title = this.o.recordTitle?.(p.id);
       this.passive.push(`${p.by === 'user' ? 'They' : 'A room'} changed the ${p.type} ${title ? `"${title}" ` : ''}${p.id} (${clockTime(p.at)}).`);

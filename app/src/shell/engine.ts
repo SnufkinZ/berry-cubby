@@ -3,6 +3,15 @@ import { createEngine } from '../engine/host/layer';
 import { platform } from '../engine/platform';
 import { deviceStore } from '../data/sqlite';
 import { ROOM_PACKAGES } from './config';
-import { roomSource } from './roomHistory';
+import { SCRIPTS_ON } from '../agent/tools/scriptSwitch';
+import { isHerScript, roomSource } from './roomHistory';
 
-export const logic = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore, roomSource);
+const engine = createEngine(platform, ROOM_PACKAGES, undefined, deviceStore, roomSource);
+
+export const logic: typeof engine = {
+  open: (room, props) => engine.open(room, props),
+  async expand(r) {
+    if (!SCRIPTS_ON && isHerScript(r.pkg.id, r.pkg.script)) return { ok: false, reason: 'error', detail: 'Her scripts are off on this device' };
+    return engine.expand(r);
+  },
+};

@@ -314,12 +314,17 @@ export class RoomHistory {
               room,
               c.to.layout,
             )?.version;
-          } else target = c.to.version;
+          } else target = 'code' in c.to ? c.to.code : c.to.version;
         } else target = c.kind === 'undo' ? c.expect - 1 : c.expect;
         const row = target === undefined ? null : version(db, room, target);
         if (!row) return { ok: false, reason: 'unknown-target' };
         source ??= row.n;
         after = this.document(db, row);
+        if (c.kind === 'restore' && 'code' in c.to) {
+          const { script, data } = after;
+          const { data: _, ...picture } = before;
+          after = { ...picture, script, ...(data && { data }) };
+        }
       }
       const { differences, touches } = compare(before, after);
       const actor = c.kind === 'restore' ? 'user' : c.actor;

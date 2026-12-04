@@ -23,6 +23,7 @@ import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
 import { roomHistory, roomUsesBlocks } from './roomHistory';
 import { pageOf } from './navigation';
+import { WayBack } from './WayBack';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
 import { BlockTopBand } from './BlockTopBand';
 import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
@@ -143,6 +144,7 @@ export function RoomScreen() {
           kind={config.kind}
           insets={{ top: nativeSheet ? space.l : safe.top, bottom }}
           header={header}
+          whenSuspended={<WayBack room={room} name={shell.herName} onDone={session.retry} />}
           blockChrome={blockChrome ? {
             insets: chrome,
             statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
