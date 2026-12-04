@@ -407,9 +407,9 @@ Longer output is cut, and the cut is stated in the output.
 
 | Tool | Arguments | Backed by | Returns |
 |---|---|---|---|
-| `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`, `script`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
-| `room.look` | `room`, `page?`, `node?`, `region?`, `hour?`, `acts?`, `shots?`, `seconds?` | `look` (her_view §4.3.1) | one picture, and a text that says what it shows. Offered only to a model that takes images |
-| `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance`, `tells` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
+| `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`, `script`), `node?`, `region?`, `draft?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
+| `room.look` | `room`, `page?`, `node?`, `region?`, `hour?`, `acts?`, `shots?`, `seconds?`, `draft?` | `look` (her_view §4.3.1) | one picture, and a text that says what it shows. Offered only to a model that takes images |
+| `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance`, `tells`, `draft?` (`new` \| `keep` \| `use`) | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
 | `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
 | `records.write` | `op`: `create` \| `update` \| `delete`, with `type`, `id`, `fields`, `mine?` (create only), `reason` | data layer | the record id, or a consent request (§4.6) |
 | `data.history` | `what` (`changes` \| `trash`), `type?`, `id?`, `room?`, `limit?` | data layer §5.11 | earlier values or the trash |
@@ -463,6 +463,23 @@ shows her exactly what she placed.
     chapter out. One switch per platform: web on, Android and iOS off.
   - `data.restore` from a room with `version` takes back what the room wrote
     while that version's code ran, until the next version that changed the code.
+- **Drafts.** She may keep a change to herself, look at it, correct it and then
+  put it in place. Nothing requires it.
+  - `draft: 'new'` keeps the ops as the room's one draft, `'keep'` adds ops to
+    it, `'use'` puts the whole in place, with further ops if given. `room.view`
+    and `room.look` with `draft` show the room as the draft would make it.
+  - `new` and `keep` run every check on the whole draft and then change nothing:
+    no version, consent, notice or backup. A refused call leaves the draft as it
+    was and counts as a failed change. `use` is an ordinary change.
+  - All calls of a draft share one patch id, so `new.1` means the same thing in
+    each. It holds at most one script, and `script.edit` reads the draft's.
+    `tells` may come with any call of it.
+  - It is a file on the device, `agent/drafts/<room>.json`. What a `use` puts in
+    place is fixed when that call first runs, so consent given later, or after a
+    restart, runs what was asked about. A `keep` after that goes on from a copy
+    under a new patch id.
+  - A draft is stale when the room has another version. It is never put in
+    place by itself, and `new` replaces it.
 - **Record writes are idempotent too**, by a key derived from the tool call
   id (data layer §5.8). Every write is recorded with actor `her`.
 - **Who owns what she creates** (the author's decision, 2026-12-03). In a

@@ -309,6 +309,70 @@ the web, amending ADR-0001 and ADR-0007's scope.
 
 None.
 
+### 14. Drafts: she sees a change before it takes effect
+
+**Status:** approved. The contract is in design_agent §4.5.
+
+**Problem.** `room.look` shows only what is in place. With the real model
+(2026-12-04) she asked for consent first and looked afterwards. The fish were
+too bright, but another change would have meant asking the user again.
+
+**Mechanism.** She may keep a change as a draft, look at it, correct it, and put
+it in place. She chooses whether to use one. Nothing requires a draft or a look.
+
+```ts
+room.change { …as today, draft?: 'new' | 'keep' | 'use' }
+room.look   { …as today, draft?: true }
+room.view   { …as today, draft?: true }   // units, map, relations, blocks, script
+```
+
+| She writes | What happens |
+|---|---|
+| `room.change` without `draft` | As today |
+| `draft: 'keep'` | Every check runs, as today. If it passes, the change is kept, and nothing else: no consent, no notice, no version, no backup. A room has one draft; `keep` again adds these ops to it |
+| `room.look` or `room.view` with `draft` | The room as it would be |
+| `draft: 'use'` | Puts the whole draft in place, with further `ops` if she gives any. Checks, consent, `tells`, backup, notice and version are as today. The user is asked once, about the whole |
+
+- **She does not write it twice.** `use` with empty `ops` is enough. Corrections
+  are only the ops that differ. This is why `keep` is not a flag that tries and
+  forgets.
+- **Names.** All calls of a draft share one patch id, so `new.1` means the same
+  thing in each of them. A new thing takes a number not used yet.
+- **Code.** A draft holds at most one script: `script.edit` reads the draft's
+  script, and the result replaces the script op.
+- **Where it stays.** The draft is stored on the device, one per room, so that
+  consent given after a restart still finds it. `use` fixes what it puts in
+  place: the ops the user is asked about are the ops that run. A later `keep`
+  goes on from a copy with new names.
+- **How it ends.** It ends when it is used, when she
+  starts over with `draft: 'new'` (which keeps these ops as a fresh draft), or when
+  the room gets another version. Declined, it stays, so that she
+  can correct it. In the last case her next call says `stale`
+  and names the new version. A draft is never put in place by itself.
+- **The user** sees nothing of a draft, and their page does not change.
+  `acts` run in a scratch copy of the draft, with the room's own state.
+- **Failures.** A refused `keep` leaves the draft as it was and counts as a
+  failed change (three in a turn, as today).
+
+**Limits.** This gives her the chance to see and correct. It does not give her
+taste. A draft costs one more call for each look and each correction.
+
+**Done when:**
+
+1. A kept draft changes no version, page, record or state, and asks nothing.
+2. A look at a draft shows its art, its code and its acts; a look without
+   `draft` shows the room as it is.
+3. Two keeps and one use make one version, with the same content as one change
+   holding all their ops, and one Undo takes it all back.
+4. Consent after a restart puts in place exactly what was asked about.
+5. A change by the user in between makes the draft stale and loses nothing of
+   theirs.
+6. With the real model: the same fish tank request. Shown to the author: whether
+   she used a draft unasked, the pictures, and the cost.
+
+**Docs to amend on approval:** design_agent §4.5 and §4.6, her view §4.3 and
+§5.1, patch log §5.2, the `rooms` manual chapter.
+
 ---
 ## Track
 

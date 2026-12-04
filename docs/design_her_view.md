@@ -184,6 +184,7 @@ interface HerView {
   view(r: { room: string; page?: string; parts: ViewPart[]
             node?: string            // for 'blocks': one node's art
             region?: Box             // for 'blocks': a region in page blocks
+            draft?: RoomDocument     // her draft instead of the head; never cached
           }): Promise<string>        // plain text, ≤ 4 KB (design_agent §4.5)
 }
 ```
@@ -247,6 +248,7 @@ interface LookRequest {
   acts?: { node: string; value?: string }[]   // at most 8, in order
   shots?: number                // 1-9 moments in one picture; default 1
   seconds?: number              // the time the shots cover; default 2, at most 10
+  draft?: RoomDocument          // her draft instead of the head (design_agent §4.5)
 }
 interface Picture { url: string; w: number; h: number }   // a JPEG data URL
 ```
@@ -441,7 +443,8 @@ They never block a commit.
 4. If `ok` and the size is `major`, the change becomes a consent request.
    On Allow, the platform runs `check` again against the current head before
    committing (design_agent §4.6).
-5. If not `ok`, the findings go back to her. The agent's per-room failure
+5. A draft (design_agent §4.5) runs `check` in the same way and commits nothing.
+6. If not `ok`, the findings go back to her. The agent's per-room failure
    limit applies (design_agent §4.5).
 
 ### 5.2 The user's arrange-mode drop
