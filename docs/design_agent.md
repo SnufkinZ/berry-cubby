@@ -769,6 +769,14 @@ place at a time, does one thing at a time, and moves between places.
 - **A closed tab** frees the lock, and a waiting tab runs the app.
 - The key is kept as §5.7 says. A tab without one asks for it.
 - A browser without Web Locks runs the app as if it were the only tab.
+- **Endpoint.** The OpenAI profile's base URL is a setting too, empty for
+  `https://api.openai.com/v1`. Azure OpenAI is the same profile with its own
+  base URL, `https://<resource>.services.ai.azure.com/openai/v1` (or
+  `<resource>.openai.azure.com/openai/v1`), its own key, and its deployment
+  names as the model ids; its v1 API takes the same Responses requests and
+  the same `Bearer` key. A base URL must be `https`. It has no moderation
+  endpoint, so the crisis floor runs on its rules alone there (§5.8); the
+  setting says so.
   Android and iOS have one window.
 - In development, replacing the code stops the old code's wakes.
 
