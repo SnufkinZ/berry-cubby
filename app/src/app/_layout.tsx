@@ -15,6 +15,7 @@ import '../view/app';
 import { Dock } from '../shell/chrome';
 import { CompanionBody, FloatingDialog } from '../shell/her';
 import { ROUTE } from '../shell/routes';
+import { OneHome } from '../shell/OneHomeGate';
 import { RecoveryNotice } from '../shell/dataSettings';
 import { ShellProvider } from '../shell/ShellProvider';
 
@@ -31,30 +32,32 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <I18nProvider>
         <DesignProvider>
-          <ShellProvider>
-            <ShellRoot>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen
-                  name={ROUTE.root}
-                  // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
-                  options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
-                />
-                <Stack.Screen
-                  name={ROUTE.sheet}
-                  options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
-                />
-                <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
-                <Stack.Protected guard={__DEV__}>
-                  <Stack.Screen name={ROUTE.dev} />
-                </Stack.Protected>
-              </Stack>
-              <CompanionBody />
-              <Dock />
-              <FloatingDialog />
-              <MeasureHost />
-              <RecoveryNotice />
-            </ShellRoot>
-          </ShellProvider>
+          <OneHome>
+            <ShellProvider>
+              <ShellRoot>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen
+                    name={ROUTE.root}
+                    // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
+                    options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
+                  />
+                  <Stack.Screen
+                    name={ROUTE.sheet}
+                    options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
+                  />
+                  <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
+                  <Stack.Protected guard={__DEV__}>
+                    <Stack.Screen name={ROUTE.dev} />
+                  </Stack.Protected>
+                </Stack>
+                <CompanionBody />
+                <Dock />
+                <FloatingDialog />
+                <MeasureHost />
+                <RecoveryNotice />
+              </ShellRoot>
+            </ShellProvider>
+          </OneHome>
         </DesignProvider>
       </I18nProvider>
     </SafeAreaProvider>

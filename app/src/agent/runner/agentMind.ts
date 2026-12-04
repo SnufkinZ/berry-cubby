@@ -68,6 +68,8 @@ export interface AgentMindOptions {
   onPassive?: (p: Perception) => void;
   wakes?: () => Promise<{ skipped: string[]; left: number }>;
   recordTitle?: (id: string) => string | undefined;
+  /** Where the user is when it is not a room, in words. */
+  place?: () => string | undefined;
   /** Where the user is, when no message says so. */
   here?: () => { room: string; page: string } | undefined;
   /** Where her body is, in words, for the moment block. */
@@ -467,6 +469,8 @@ export class AgentMind implements Mind {
       this.o.onAppOpened?.();
       this.refreshItems();
       this.passive.push(`They opened the app (${clockTime(p.at)}).`);
+    } else if (p.kind === 'called-over') {
+      this.passive.push(`They called you over to another window of the app; you came along, and everything goes on from there (${clockTime(p.at)}).`);
     } else if (p.kind === 'body') {
       const e = p.event;
       this.passive.push(e.kind === 'dragged' ? `They moved you in room "${e.room}" (${clockTime(p.at)}).` : `They ${e.kind} you in room "${e.room}" (${clockTime(p.at)}).`);
@@ -699,6 +703,7 @@ export class AgentMind implements Mind {
             locale: this.o.locale?.(),
             lastHerAt: this.lastHerAt,
             context: at,
+            place: this.o.place?.(),
             body: this.o.body?.(at?.room),
             wakes,
             since: this.passive.splice(0),

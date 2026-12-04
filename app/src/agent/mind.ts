@@ -24,6 +24,8 @@ export type Perception =
   | { kind: 'greeting'; id: string; at: string }
   // these never start a turn; they wait for the next one
   | { kind: 'app-opened'; at: string }
+  /** The app moved to another window, and she with it (§4.13). */
+  | { kind: 'called-over'; at: string }
   | { kind: 'body'; event: BodyEvent; at: string }
   | { kind: 'room-changed'; room: string; entry: HistoryEntry; at: string }
   | { kind: 'room-opened'; room: string; at: string }

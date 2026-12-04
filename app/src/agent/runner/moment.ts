@@ -13,6 +13,8 @@ export interface MomentInput {
   /** When she last said something, if ever. */
   lastHerAt?: number;
   context?: { room: string; page: string };
+  /** A place that is not a room, in words. */
+  place?: string;
   /** Where her body is, in words. */
   body?: string;
   /** Passive perceptions since the last turn, already rendered, oldest first. */
@@ -34,7 +36,9 @@ export function momentBlock(input: MomentInput): string {
   if (input.lastHerAt !== undefined) lines.push(`Since your last message: ${duration(input.now - input.lastHerAt)}.`);
   else lines.push('You have not said anything to them yet.');
   if (input.context?.room) {
-    lines.push(`They are looking at: room "${input.context.room}"${input.context.page ? `, page "${input.context.page}"` : ''}.`);
+    lines.push(`You are with them in room "${input.context.room}"${input.context.page ? `, page "${input.context.page}"` : ''}.`);
+  } else if (input.place) {
+    lines.push(`You are with them in ${input.place}.`);
   }
   if (input.body) lines.push(`Your body: ${input.body}.`);
   if (input.since.length) {

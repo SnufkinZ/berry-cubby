@@ -29,6 +29,7 @@ import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
 import { onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
 import { backups, deviceStore } from '../data/sqlite';
+import { takeCalledOver } from './oneHome';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 
@@ -147,18 +148,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // Titles carry her name in the UI language.
   useEffect(() => void syncNotifications(localeTag), [localeTag, character]);
   useEffect(() => {
-    const opened = () => {
-      mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'app-opened', at: new Date().toISOString() });
+    const opened = (kind: 'app-opened' | 'called-over') => {
+      mindFor(character, () => getI18nState().locale.tag).perceive({ kind, at: new Date().toISOString() });
       void backups.periodic();
     };
-    opened();
+    opened(takeCalledOver() ? 'called-over' : 'app-opened');
     // Coming back from the background is opening it again (design_agent §4.11).
     let away = false;
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') away = true;
       if (state === 'active' && away) {
         away = false;
-        opened();
+        opened('app-opened');
       }
     });
     return () => sub.remove();
@@ -182,7 +183,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const topEntry = stack[stack.length - 1]?.entry;
   useEffect(() => {
     const page = topEntry?.kind === 'room' ? pageOf(WORLD, topEntry) : undefined;
-    setPresence({ body, ...(topEntry?.kind === 'room' && page && { here: { room: topEntry.room, page, params: topEntry.params ?? {} } }) });
+    const place = topEntry?.kind === 'chat' ? 'the chat' : topEntry?.kind === 'screen' ? `the ${topEntry.name} screen` : undefined;
+    setPresence({ body, place, ...(topEntry?.kind === 'room' && page && { here: { room: topEntry.room, page, params: topEntry.params ?? {} } }) });
   }, [topEntry, body]);
   const openRoom = topEntry?.kind === 'room' ? topEntry.room : null;
   useEffect(() => {

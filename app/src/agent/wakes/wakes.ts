@@ -98,6 +98,7 @@ export class Wakes {
   /** The wake whose notification was tapped goes first. */
   private tappedId: string | null = null;
   private timer: unknown = null;
+  private closed = false;
   /** The day the app was opened on, until it is greeted. */
   private openedDay: string | null = null;
 
@@ -221,6 +222,12 @@ export class Wakes {
     return this.serial(() => this.step());
   }
 
+  /** Nothing fires any more. */
+  close() {
+    this.closed = true;
+    this.stop();
+  }
+
   stop() {
     if (this.timer !== null) this.timers.clear(this.timer);
     this.timer = null;
@@ -229,6 +236,7 @@ export class Wakes {
   // ─── firing ────────────────────────────────────────────────────────────
 
   private async step(): Promise<void> {
+    if (this.closed) return;
     if (!(await this.s.ready())) return;
     const now = this.s.clock.now();
     const st = this.state;
@@ -351,6 +359,7 @@ export class Wakes {
   /** Sets one timer for the next moment anything could be due. It only runs while the app does. */
   private schedule(idleSince?: number) {
     this.stop();
+    if (this.closed) return;
     const now = this.s.clock.now();
     const gap = this.gapEnd();
     const times = this.state.wakes.flatMap((w) => {

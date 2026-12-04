@@ -37,6 +37,13 @@ const ids = seededRandom(freshSeed());
 export const newMessageId = () => ids.id('u');
 const minds = new Map<string, AgentMind>();
 const wakesOf = new Map<string, Wakes>();
+// Replaced code must not wake her too (design_agent §4.13).
+if (__DEV__) (module as { hot?: { dispose(fn: () => void): void } }).hot?.dispose(() => wakesOf.forEach((w) => w.close()));
+
+/** Resolves once she is in no turn. */
+export async function turnsDone(): Promise<void> {
+  for (const mind of minds.values()) while (mind.status() === 'thinking') await new Promise((done) => setTimeout(done, 200));
+}
 
 export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
@@ -99,6 +106,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
       if (p.kind === 'app-opened') void done.then(() => syncNotifications(locale()));
     },
     here: presence.here,
+    place: presence.place,
     recordTitle: (id) => {
       const fields = deviceStore.record(id)?.fields;
       return fields && String(fields.title ?? fields.body ?? '').slice(0, 60);

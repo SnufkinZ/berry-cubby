@@ -5,15 +5,19 @@ import type { BodyPlacement, RoomBodies } from '../../shell/body';
 type Here = { room: string; page: string; params: Params };
 
 let here: Here | undefined;
+let place: string | undefined;
 let body: RoomBodies | undefined;
 
-export function setPresence(next: { here?: Here; body: RoomBodies }) {
+export function setPresence(next: { here?: Here; place?: string; body: RoomBodies }) {
   here = next.here;
+  place = next.place;
   body = next.body;
 }
 
 export const presence = {
   here: () => here,
+  /** Where the user is when it is not a room, in words for her. */
+  place: () => place,
   move: (room: string, to: BodyPlacement) => body?.move(room, to) ?? false,
   body(room?: string): string | undefined {
     if (!body || !room) return undefined;
