@@ -3,8 +3,11 @@
  * shape, and turns `new.1`, `new.2`, … into the ids her patch may create.
  */
 import type { PatchOp } from '../../blocks/overlay';
+import type { DataManifest } from '../../protocol/persistence';
 import type { TextPart } from '../../template/ast';
 import type { parseExpr, parseHandler } from '../../template/expr';
+import type { herScript } from '../../template/script';
+import { writtenScript } from '../../template/storedScript';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -15,14 +18,20 @@ const MAX_DEPTH = 20;
 export type OpsResult = { ok: true; ops: PatchOp[]; names: string[] } | { ok: false; error: string };
 
 /** The template's own expression parser, loaded when she first changes a room. */
-export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof parseHandler }
+export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof parseHandler; herScript: typeof herScript }
+
+/** The room's code as it is at the base she changes. */
+export interface RoomCode { script: string; data?: DataManifest }
+
+export const MAX_SCRIPT_BYTES = 32 * 1024;
 
 const FOR = /^\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([A-Za-z_$][\w$]*)\s*)?\)|([A-Za-z_$][\w$]*))\s+(?:in|of)\s+([\s\S]+)$/;
 /** A node's fields, as she may write them. */
 const NODE_KEYS = new Set(['type', 'id', 'props', 'bind', 'on', 'text', 'children', 'cell', 'if', 'elseIf', 'else', 'for', 'key', 'model']);
 const propName = (k: string) => (k === 'art-value' ? 'artValue' : k);
 
-export function readOps(input: unknown, patch: string, parser: ExprParser): OpsResult {
+/** Without `code` she may not write code here. */
+export function readOps(input: unknown, patch: string, parser: ExprParser, code?: RoomCode): OpsResult {
   if (!Array.isArray(input) || !input.length) return { ok: false, error: 'ops: give at least one operation' };
   const names = new Map<string, string>();
   const name = (written: string) => {
@@ -156,8 +165,44 @@ export function readOps(input: unknown, patch: string, parser: ExprParser): OpsR
     }
   };
 
-  const ops = input.map((op, i): Obj => {
+  let written: string | undefined;
+  const script = (op: Obj, where: string) => {
+    if (!code) return fail(where, 'you cannot change the code of a room on this device');
+    if (op.op === 'script') {
+      if (typeof op.script !== 'string') return fail(where, 'script needs "script": the whole script');
+      written = op.script;
+      return;
+    }
+    const { find, with: by } = op;
+    if (!isText(find) || typeof by !== 'string') return fail(where, 'script.edit needs "find" and "with"');
+    const now = written ?? writtenScript(code.script);
+    const times = now.split(find).length - 1;
+    if (times !== 1) return fail(where, `"find" occurs ${times} times in the script; it must occur exactly once. room.view script shows it`);
+    written = now.split(find).join(by);
+  };
+
+  const ops = input.flatMap((op, i): Obj[] => {
     const where = `ops[${i}]`;
+    if (isObj(op) && (op.op === 'script' || op.op === 'script.edit')) {
+      script(op, where);
+      return [];
+    }
+    return [one(op, where)];
+  });
+  if (code && written !== undefined && !error) {
+    if (new TextEncoder().encode(written).length > MAX_SCRIPT_BYTES) fail('script', `is larger than ${MAX_SCRIPT_BYTES / 1024} KiB`);
+    else {
+      try {
+        ops.push({ op: 'script', ...parser.herScript(written, code.data) });
+      } catch (e) {
+        fail('script', e instanceof Error ? e.message : 'cannot be read');
+      }
+    }
+  }
+  if (error) return { ok: false, error };
+  return { ok: true, ops: ops as unknown as PatchOp[], names: [...names].map(([from, to]) => `${from} = ${to}`) };
+
+  function one(op: unknown, where: string): Obj {
     if (!isObj(op)) {
       fail(where, 'must be an object');
       return {};
@@ -191,10 +236,8 @@ export function readOps(input: unknown, patch: string, parser: ExprParser): OpsR
         return { op: 'art.put', name: target('name'), art: op.art };
       case 'art.remove': return { op: 'art.remove', name: target('name') };
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit' : ''}`);
         return {};
     }
-  });
-  if (error) return { ok: false, error };
-  return { ok: true, ops: ops as unknown as PatchOp[], names: [...names].map(([from, to]) => `${from} = ${to}`) };
+  }
 }

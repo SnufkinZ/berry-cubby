@@ -107,6 +107,19 @@ it('takes back everything a room wrote since a time, and leaves what others wrot
   f.db.close();
 });
 
+it('takes back what a room wrote up to a time, and leaves what it wrote again later', () => {
+  const f = fixture();
+  const [a, b] = ['a', 'b'].map((t) => `${f.write(add(t))}-1`);
+  const rename = (title: string, ids: string[], time: string) =>
+    f.write(() => ids.map((id) => ({ op: 'update' as const, type: 'task' as const, id, fields: { title } })), time);
+  rename('x', [a, b], '2026-12-03T05:00:00.000Z');
+  rename('y', [b], '2026-12-03T07:00:00.000Z');
+  const r = f.store.takeBackRoom({ room: 'today', since: '2026-12-03T04:00:00.000Z', until: '2026-12-03T06:00:00.000Z', actor: 'her' });
+  expect(r.left).toEqual([b]);
+  expect(tasks(f.store)).toEqual(['a', 'y']);
+  f.db.close();
+});
+
 it('makes one copy for day, week and month, none when nothing changed, and one a day after', async () => {
   const f = fixture();
   f.write(add('one'));

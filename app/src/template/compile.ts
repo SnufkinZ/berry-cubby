@@ -5,7 +5,6 @@
  * template or expression parser. Unknown tags, unknown props, invalid static
  * values, unknown names and a `v-for` without `:key` fail the build.
  */
-import { parse as parseScript } from '@babel/parser';
 import { createHash } from 'node:crypto';
 import { canonical } from '../protocol/canonical.ts';
 import { parse as parseSfc } from '@vue/compiler-sfc';
@@ -17,9 +16,11 @@ import type { Art } from '../blocks/types.ts';
 import type { ElementNode } from '@vue/compiler-dom';
 import { customArt, literalArt } from './literalArt.ts';
 import { checkValue, BLOCK_VOCABULARY, CANVAS_COLUMNS, VOCABULARY, type ComponentSpec, type PropSpec } from '../render/vocabulary.ts';
-import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, SCRIPT_APIS, type Expr, type TextPart, type TreeNode } from './ast.ts';
+import { EVENT_VALUE, HELPERS, MAIN_PAGE, PAGE_PARAMS, type Expr, type TextPart, type TreeNode } from './ast.ts';
 import { ExpressionError, namesIn, parseExpr, parseHandler } from './expr.ts';
 import type { DataManifest } from '../data/schema.ts';
+import { readScript, ScriptError } from './script.ts';
+import { storedScript } from './storedScript.ts';
 import { CHROME, SKY } from './skyBindings.ts';
 import { checkManifest } from '../data/permissions.ts';
 
@@ -76,39 +77,14 @@ function staticValue(spec: PropSpec, raw: string | undefined, where: string): Js
 }
 
 function parseScriptBlock(content: string, file: string): { bindings: string[]; body: string } {
-  let ast: any;
   try {
-    ast = parseScript(content, { sourceType: 'module' });
+    const { bindings, body, collections } = readScript(content);
+    for (const name of collections) console.warn(file + ': ' + name + ' looks like a record collection. Store user records in db.');
+    return { bindings, body };
   } catch (e) {
-    throw new CompileError(`${file}: script: ${(e as Error).message}`);
+    if (e instanceof ScriptError) throw new CompileError(`${file}: script: ${e.message}`);
+    throw e;
   }
-  const bindings: string[] = [];
-  const replacements: { start: number; end: number }[] = [];
-  for (const st of ast.program.body) {
-    if (st.type === 'ImportDeclaration' || st.type.startsWith('Export')) {
-      throw new CompileError(`${file}: scripts cannot import or export`);
-    }
-    if (st.type === 'FunctionDeclaration') bindings.push(st.id.name);
-    if (st.type === 'VariableDeclaration') {
-      for (const d of st.declarations) {
-        if (d.id.type !== 'Identifier') throw new CompileError(`${file}: top-level destructuring is not supported`);
-        bindings.push(d.id.name);
-        const init = d.init;
-        if (init?.callee?.name === 'useState' && init.arguments[1]?.type === 'ArrayExpression' &&
-            init.arguments[1].elements.some((el: { type: string } | null) => el?.type === 'ObjectExpression')) {
-          console.warn(file + ': ' + d.id.name + ' looks like a record collection. Store user records in db.');
-        }
-        if (init?.type === 'CallExpression' && init.callee.type === 'Identifier' && init.callee.name === 'defineProps') {
-          replacements.push({ start: init.start, end: init.end });
-        }
-      }
-    }
-  }
-  let body = content;
-  for (const r of replacements.sort((a, b) => b.start - a.start)) {
-    body = body.slice(0, r.start) + '__props' + body.slice(r.end);
-  }
-  return { bindings, body: body.trim() };
 }
 
 class TreeBuilder {
@@ -409,9 +385,7 @@ export function compileRoom(source: string, id: string, file = `${id}.room`): Co
 }
 
 export function buildBlueprint(c: CompiledSource): RoomBlueprint {
-  const sockets = ['db', 'useQuery', 'useRecord'].filter(name => new RegExp('\\b' + name + '\\b').test(c.setupBody) && !c.bindings.includes(name));
-  const script = [`const { ${[...SCRIPT_APIS, ...sockets, ...HELPERS].join(', ')} } = __api;`, c.setupBody,
-    `return { ${c.bindings.join(', ')} };`].join('\n');
+  const script = storedScript({ bindings: c.bindings, body: c.setupBody });
   const content = { format: 1 as const, id: c.id, pages: c.pages, script, ...(c.data && { data: c.data }), arts: c.arts ?? {}, ...(c.blocks && { blocks: c.blocks }) };
   const hash = createHash('sha256').update(canonical(content)).digest('hex');
   return { ...content, hash, ...(c.blocks && { artObjects: c.artObjects }) };

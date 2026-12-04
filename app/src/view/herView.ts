@@ -10,6 +10,7 @@ import type { Row, TypeName } from '../protocol/persistence';
 import { schema } from '../data/schema';
 import type { TreeNode } from '../template/ast';
 import { exprText, handlerText } from '../template/exprText';
+import { writtenScript } from '../template/storedScript';
 import type { Render } from './trialRender';
 
 export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script';
@@ -329,10 +330,7 @@ function blocks(c: Ctx, r: ViewRequest): string {
 
 /** The script as it was written, without the compiler's first and last line. */
 function script(c: Ctx): string {
-  const lines = c.document.script.split('\n');
-  if (/^const \{.*\} = __api;$/.test(lines[0])) lines.shift();
-  if (/^return \{.*\};$/.test(lines[lines.length - 1])) lines.pop();
-  return lines.join('\n').trim() || '(no script)';
+  return writtenScript(c.document.script) || '(no script)';
 }
 
 // ── history ──────────────────────────────────────────────────────────────
@@ -342,7 +340,7 @@ function history(c: Ctx, r: ViewRequest): string {
   const lines = entries.map(e => {
     const ids = [...e.changes.added.map(i => '+' + i), ...e.changes.removed.map(i => '-' + i), ...e.changes.changed.map(i => '~' + i)];
     const undid = e.actor === 'user' && e.affectsHers && (e.kind === 'undo' || e.changes.removed.length) ? '  ← undid yours' : '';
-    return `v${e.version} ${e.actor} ${e.kind}${e.reason ? ` "${cut40(e.reason)}"` : ''}${ids.length ? ' ' + ids.join(' ') : ''}${undid}`;
+    return `v${e.version} ${e.actor} ${e.kind}${e.reason ? ` "${cut40(e.reason)}"` : ''}${ids.length ? ' ' + ids.join(' ') : ''}${e.script ? ' (code)' : ''}${undid}`;
   });
   if (r.node !== undefined) {
     const p = c.src.provenance(c.room, r.node);

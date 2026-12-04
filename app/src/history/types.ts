@@ -51,6 +51,8 @@ export interface Differences {
   ambiguousMoves?: string[];
   nodes: Delta;
   arts: Delta;
+  /** The script changed. */
+  script?: true;
 }
 export interface HistoryEntry {
   version: number;
@@ -60,6 +62,8 @@ export interface HistoryEntry {
   reason?: string;
   source?: number | string;
   changes: Delta;
+  /** The script changed. */
+  script?: true;
   affectsHers: boolean;
 }
 export interface Attribution {

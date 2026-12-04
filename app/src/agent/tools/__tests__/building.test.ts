@@ -20,11 +20,13 @@ import { CHARACTERS } from '../../prompts';
 import { AgentMind, type ToolContext } from '../../runner/agentMind';
 import { createDeeds } from '../deeds';
 import { manualTool, MANUAL_INDEX } from '../manual';
-import * as exprParser from '../../../template/expr';
+import * as expr from '../../../template/expr';
+import * as scripts from '../../../template/script';
 import { readOps } from '../patchOps';
 import { recordTools } from '../recordTools';
 import { roomTools } from '../roomTools';
 
+const exprParser = { ...expr, ...scripts };
 const wasm = wasmCore();
 afterAll(() => wasm.close());
 
@@ -35,7 +37,8 @@ const call = (id: string, name: string, args: unknown): ModelEvent[] => [
   { kind: 'done', stop: 'tool-calls' },
 ];
 
-function home() {
+function home(scripts = true) {
+  const saved: number[] = [];
   const db = testDatabase();
   const store = new DataStore(() => db.connection);
   const history = new RoomHistory(store);
@@ -57,6 +60,8 @@ function home() {
       open: async () => {},
       history,
       parser: async () => exprParser,
+      scripts,
+      backup: async () => { saved.push(history.head('board').version); },
       check: (r) => { checks++; return checker.check(r); },
       view: async (r) => JSON.stringify(r),
       here: () => ({ room: 'board', page: 'main', params: {} }),
@@ -66,7 +71,7 @@ function home() {
     manualTool,
   ];
   const tool = (name: string) => tools.find((t) => t.spec.name === name)!;
-  return { store, history, tools, tool, moved, checks: () => checks, db };
+  return { store, history, tools, tool, moved, saved, checks: () => checks, db };
 }
 type Home = ReturnType<typeof home>;
 
@@ -113,6 +118,94 @@ const note = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'tex
 const change = (base: number, ops: unknown[], reason = 'a note') => ({ room: 'board', base, ops, reason });
 const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({ turn: 't', key: `k${++n}`, byMessage: true, ...over });
 const signal = new AbortController().signal;
+
+describe('code', () => {
+  const button = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'button', id: 'new.1', text: 'Fed {{ fed }}', on: { click: 'feed' } } };
+  const script = { op: 'script', script: "const fed = useState('fed', 0)\nfunction feed() { fed.value++ }" };
+  const coded = (base: number, ops: unknown[], tells?: string) => ({ ...change(base, ops), ...(tells && { tells }) });
+  const run = (h: Home, args: unknown, over: Partial<ToolContext> = {}) => h.tool('room.change').run(args, signal, ctx(over));
+  const head = (h: Home) => h.history.head('board');
+
+  it('makes one version of a button with its function, tells the user, and Undo takes both', async () => {
+    const h = home();
+    const w = wake(h, [call('c1', 'room.change', coded(1, [button, script], 'You can feed the fish.')), say('Done.')]);
+    w.mind.perceive(message());
+    await w.turns(1);
+    const [offer] = w.of('undo-offer');
+    expect(offer.deed).toEqual({ kind: 'room', room: 'board', version: 2, tells: 'You can feed the fish.' });
+    expect(h.saved).toEqual([1]);
+    expect(head(h).document.script).toContain('return { fed, feed };');
+    expect(h.history.history('board').at(-1)).toMatchObject({ actor: 'her', script: true });
+    await w.mind.undo(offer.notice);
+    expect(head(h).document.script).toContain('return {  };');
+    expect(h.history.history('board').at(-1)).toMatchObject({ actor: 'user', kind: 'undo', script: true, affectsHers: true });
+    const redo = h.history.redo({ room: 'board', request: h.history.requestId(), actor: 'user', size: 'small', base: 3, expect: 2 });
+    expect(redo.ok).toBe(true);
+    expect(head(h).document.script).toContain('function feed()');
+  });
+
+  it('changes only code, then only picture, each one version', async () => {
+    const h = home();
+    expect((await run(h, coded(1, [script], 'Feeding works.'))).ok).toBe(true);
+    const picture = await run(h, change(2, [button]));
+    expect(picture.undo?.deed).toEqual({ kind: 'room', room: 'board', version: 3 });
+    const edit = await run(h, coded(3, [{ op: 'script.edit', find: 'fed.value++', with: 'fed.value += 2' }], 'Two at once.'));
+    expect(edit.ok).toBe(true);
+    expect(head(h).document.script).toContain('fed.value += 2');
+    expect(h.history.history('board', 1).map((e) => !!e.script)).toEqual([true, false, true]);
+  });
+
+  it('refuses code it cannot read, without tells, or too large, and leaves the room as it was', async () => {
+    const bad: [unknown[], string | undefined, RegExp][] = [
+      [[script], undefined, /tells/],
+      [[{ op: 'script', script: 'const = 1' }], 'x', /script: /],
+      [[{ op: 'script', script: "import a from 'b'" }], 'x', /cannot import/],
+      [[{ op: 'script', script: 'const { a } = {}' }], 'x', /destructuring/],
+      [[{ op: 'script', script: `const a = '${'x'.repeat(33_000)}'` }], 'x', /32 KiB/],
+      [[script, { op: 'script.edit', find: 'fed', with: 'x' }], 'x', /occurs \d+ times/],
+    ];
+    for (const [ops, tells, problem] of bad) {
+      const h = home();
+      const result = await run(h, coded(1, ops, tells));
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(problem);
+      expect(head(h).version).toBe(1);
+    }
+  });
+
+  it('refuses to drop a function that a button uses', async () => {
+    const h = home();
+    await run(h, coded(1, [button, script], 'Feeding.'));
+    const result = await run(h, coded(2, [{ op: 'script', script: 'const fed = 1' }], 'x'));
+    expect(result.output).toMatch(/no "feed"/);
+    expect(head(h).version).toBe(2);
+  });
+
+  it('gives the same version to a call run again after the head moved, also for an edit', async () => {
+    const h = home();
+    await run(h, coded(1, [script], 'Feeding.'));
+    const args = coded(2, [{ op: 'script.edit', find: 'fed.value++', with: 'fed.value += 3' }], 'Three.');
+    const first = await run(h, args, { key: 'same' });
+    const again = await run(h, args, { key: 'same' });
+    expect([first.ok, again.ok, again.undo]).toEqual([true, true, first.undo]);
+    expect(head(h).version).toBe(3);
+  });
+
+  it('grants the record types the code names', () => {
+    const { herScript } = scripts;
+    expect(herScript("const all = useQuery({ type: 'note' })").data).toEqual({ read: ['note'], write: [] });
+    expect(herScript("function f() { db.insert('goal', {}) }", { read: ['note'], write: ['task'] }).data).toEqual({ read: ['note'], write: ['task', 'goal'] });
+    expect(herScript("const word = 'task'")).not.toHaveProperty('data');
+  });
+
+  it('is off where the switch is off, and never the user\'s', async () => {
+    const h = home(false);
+    expect((await run(h, coded(1, [script], 'x'))).output).toMatch(/cannot change the code/);
+    expect((await run(h, change(1, [note]))).ok).toBe(true);
+    const mine = h.history.change({ room: 'board', base: 2, actor: 'user', size: 'small', patch: { id: 'f'.repeat(28), ops: [{ op: 'script', script: '' }] } });
+    expect(mine).toEqual({ ok: false, reason: 'not-allowed' });
+  });
+});
 
 describe('rooms', () => {
   it('places a note, says which id it got, and Undo takes it back', async () => {

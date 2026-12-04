@@ -309,7 +309,7 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
   const ask = item.kind === 'consent' ? '_ask' : '';
   const title = deed.kind === 'room' ? ROOMS[deed.room]?.title : undefined;
   const line = deed.kind === 'room'
-    ? t(`shell.deed_room${ask}`, { name, room: title ? shell.text(title) : deed.room })
+    ? t(`shell.${deed.tells ? 'deed_code' : 'deed_room'}${ask}`, { name, room: title ? shell.text(title) : deed.room })
     : t(`shell.deed_${deed.op}${ask}`, { name, type: t(`shell.deed_type_${deed.type}`), title: deed.title });
   const open = item.state === 'open';
   return (
@@ -319,6 +319,7 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
       style={{ alignSelf: 'center', maxWidth: '92%', gap: space.xs, alignItems: 'center', paddingVertical: space.s, paddingHorizontal: space.m, borderRadius: radius.m, backgroundColor: s['surface-sunken'] }}
     >
       <Text role="caption" align="center">{line}</Text>
+      {deed.kind === 'room' && deed.tells ? <Text role="caption" align="center">{deed.tells}</Text> : null}
       {deed.kind === 'record' ? deed.changes.map((c) => (
         <Text key={c.field} role="caption" color="muted" align="center">
           {t('shell.deed_field', { field: t(`shell.deed_field_${c.field}`), from: value(c.from), to: value(c.to) })}

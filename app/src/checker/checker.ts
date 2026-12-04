@@ -17,6 +17,8 @@ import { checkVocabulary } from './layer2';
 import { checkLayout } from './layer3';
 
 export const CHECK_TIMEOUT_MS = 5000;
+/** A new script may change how any page looks. */
+export const SCRIPT_CHECK_TIMEOUT_MS = 15_000;
 const VARIANTS: readonly VariantName[] = ['current', 'narrow'];
 
 export interface CheckRequest {
@@ -50,6 +52,7 @@ export interface CheckerSources {
 
 /** The pages whose tree changed, or that may show an art that did. */
 export function touchedPages(before: RoomDocument, after: RoomDocument): string[] {
+  if (before.script !== after.script) return after.pages.map(p => p.name);
   const { arts } = compare(before, after).differences;
   const changed = new Set([...arts.added, ...arts.removed, ...arts.changed]);
   const old = new Map(before.pages.map(p => [p.name, canonical(p.tree)]));
@@ -101,7 +104,7 @@ export function createChecker(src: CheckerSources) {
         : classify({ before: head.document, after: document, herRoom: r.herRoom, provenance: node => src.provenance(r.room, node) });
 
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const expired = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), src.timeoutMs ?? CHECK_TIMEOUT_MS); });
+      const expired = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), src.timeoutMs ?? (head.document.script === document.script ? CHECK_TIMEOUT_MS : SCRIPT_CHECK_TIMEOUT_MS)); });
       const run = async (): Promise<CheckResult> => {
         let pack: StylePack;
         try {

@@ -477,6 +477,7 @@ export class AgentMind implements Mind {
     } else if (p.kind === 'room-changed') {
       const { changes, kind } = p.entry;
       const ids = [...changes.added.map((i) => '+' + i), ...changes.removed.map((i) => '-' + i), ...changes.changed.map((i) => '~' + i)];
+      if (p.entry.script) ids.push('code');
       this.passive.push(`They changed something of yours in room "${p.room}" (${kind}: ${ids.slice(0, 8).join(' ')}) (${clockTime(p.at)}).`);
     } else if (p.kind === 'room-opened') {
       this.passive.push(`They opened room "${p.room}" (${clockTime(p.at)}).`);

@@ -454,14 +454,15 @@ export class DataStore {
     return result;
   }
   /** Takes back everything a room wrote since a time. Records written by others since are left, and named. */
-  takeBackRoom(r: { room: string; since: string; actor: 'user' | 'her' }, time = new Date().toISOString()): { restored: string[]; left: string[] } {
+  takeBackRoom(r: { room: string; since: string; until?: string; actor: 'user' | 'her' }, time = new Date().toISOString()): { restored: string[]; left: string[] } {
     const types = new Set<TypeName>();
+    const until = r.until ?? '9999';
     const result = this.write(db => {
       const first = db.getAllSync<{ seq: number; id: string; before: string | null }>(
-        'SELECT seq,id,before FROM kept WHERE seq IN (SELECT min(seq) FROM kept WHERE room=? AND time>=? GROUP BY id) ORDER BY seq', r.room, r.since);
+        'SELECT seq,id,before FROM kept WHERE seq IN (SELECT min(seq) FROM kept WHERE room=? AND time>=? AND time<? GROUP BY id) ORDER BY seq', r.room, r.since, until);
       const restored: string[] = [], left: string[] = [];
       for (const k of first) {
-        const others = db.getFirstSync('SELECT 1 FROM kept WHERE id=? AND seq>? AND (room IS NULL OR room<>?)', k.id, k.seq, r.room);
+        const others = db.getFirstSync('SELECT 1 FROM kept WHERE id=? AND seq>? AND (room IS NULL OR room<>? OR time>=?)', k.id, k.seq, r.room, until);
         if (others) { left.push(k.id); continue; }
         const type = setRecord(db, k.id, k.before === null ? null : JSON.parse(k.before), r.actor, time);
         if (type) types.add(type);

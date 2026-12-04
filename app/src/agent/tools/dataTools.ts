@@ -1,6 +1,7 @@
 /** Her way to get data back: what was written over, the trash, and backups (data layer §5.11). */
 import type { Backups } from '../../data/backups';
 import { DataError, schema, type FieldPatch, type TypeName } from '../../data/schema';
+import type { RoomHistory } from '../../history/RoomHistory';
 import type { DataStore, StoredRecord } from '../../data/store';
 import type { Tool, ToolResult } from '../runner/agentMind';
 
@@ -12,9 +13,17 @@ const fieldsText = (f: FieldPatch) => JSON.stringify(Object.fromEntries(Object.e
 const recordText = (r: StoredRecord) => `${r.type} ${r.id} ${r.owner}${r.deletedAt ? ` removed ${r.deletedAt}` : ''} ${fieldsText(r.fields)}`;
 const limited = { type: 'integer', minimum: 1, maximum: 100 };
 
-export function dataTools(store: DataStore, backups: Backups): Tool[] {
+export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory): Tool[] {
+  /** When the code of that version ran: until the next version that changed the code. */
+  function ran(room: string, version: number) {
+    const [from, ...later] = rooms.history(room, version - 1);
+    if (from?.version !== version) return null;
+    const until = later.find((e) => e.script)?.time;
+    return { since: from.time, ...(until && { until }) };
+  }
+
   async function restore(args: unknown): Promise<ToolResult> {
-    const a = args as { from: 'history' | 'trash' | 'room' | 'backup'; seq?: number; id?: string; room?: string; since?: string; backup?: string; type?: TypeName };
+    const a = args as { from: 'history' | 'trash' | 'room' | 'backup'; seq?: number; id?: string; room?: string; since?: string; version?: number; backup?: string; type?: TypeName };
     const need = (key: 'seq' | 'id' | 'room' | 'since' | 'backup'): ToolResult => ({ ok: false, output: `from ${a.from} needs ${key}` });
     if (a.from === 'backup') {
       if (!a.backup) return need('backup');
@@ -25,10 +34,12 @@ export function dataTools(store: DataStore, backups: Backups): Tool[] {
     if (a.from === 'history' && a.seq === undefined) return need('seq');
     if (a.from === 'trash' && !a.id) return need('id');
     if (a.from === 'room' && !a.room) return need('room');
-    if (a.from === 'room' && (!a.since || !Number.isFinite(Date.parse(a.since)))) return need('since');
+    const time = a.from === 'room' && a.version !== undefined ? ran(a.room!, a.version) : null;
+    if (a.from === 'room' && a.version !== undefined && !time) return { ok: false, output: `${a.room} has no version ${a.version}.` };
+    if (a.from === 'room' && !time && (!a.since || !Number.isFinite(Date.parse(a.since)))) return need('since');
     if (!(await backups.before())) return { ok: false, output: 'Nothing was changed: the state now could not be backed up first.' };
     if (a.from === 'room') {
-      const { restored, left } = store.takeBackRoom({ room: a.room!, since: new Date(a.since!).toISOString(), actor: 'her' });
+      const { restored, left } = store.takeBackRoom({ room: a.room!, ...(time ?? { since: new Date(a.since!).toISOString() }), actor: 'her' });
       return { ok: true, output: [`${restored.length} records put back.`, ...(left.length ? [`Left alone, because something else wrote them since: ${left.slice(0, SHOWN).join(', ')}`] : [])].join('\n') };
     }
     const found = store.putBack(a.from === 'history' ? { seq: a.seq! } : { id: a.id! }, 'her');
@@ -86,12 +97,12 @@ export function dataTools(store: DataStore, backups: Backups): Tool[] {
     {
       spec: {
         name: 'data.restore',
-        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id. room: take back everything a room wrote since a time. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
+        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id. room: take back everything a room wrote since a time, or while the code of one version ran. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
         parameters: {
           type: 'object',
           properties: {
             from: { type: 'string', enum: ['history', 'trash', 'room', 'backup'] }, seq: { type: 'integer' }, id: { type: 'string' },
-            room: { type: 'string' }, since: { type: 'string', description: 'ISO 8601 instant' }, backup: { type: 'string' }, type: { type: 'string', enum: TYPES },
+            room: { type: 'string' }, since: { type: 'string', description: 'ISO 8601 instant' }, version: { type: 'integer' }, backup: { type: 'string' }, type: { type: 'string', enum: TYPES },
           },
           required: ['from'],
           additionalProperties: false,

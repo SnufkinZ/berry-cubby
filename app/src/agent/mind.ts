@@ -33,7 +33,7 @@ export type Perception =
 
 /** One thing she did or asks to do, as data; the shell words it in the UI language. */
 export type Deed =
-  | { kind: 'room'; room: string; version?: number }
+  | { kind: 'room'; room: string; version?: number; /** What works differently, in her words, when she changed the code. */ tells?: string }
   | { kind: 'record'; op: 'create' | 'update' | 'delete'; type: TypeName; id: string; title: string; changes: { field: string; from?: Json; to?: Json }[] };
 
 export type ItemState = 'open' | 'allowed' | 'declined' | 'undone' | 'expired';

@@ -51,13 +51,14 @@ function version(db: SqlConnection, room: string, n: number) {
   return db.getFirstSync<RecordRow>('SELECT * FROM versions WHERE room=? AND n=?', room, n);
 }
 function entry(row: RecordRow): HistoryEntry {
-  const { nodes, arts }: Differences = JSON.parse(row.changes);
+  const { nodes, arts, script }: Differences = JSON.parse(row.changes);
   return {
     version: row.n,
     time: row.time,
     actor: row.actor,
     kind: row.kind,
     affectsHers: !!row.affectsHers,
+    ...(script && { script }),
     ...(row.source !== null && { source: row.source }),
     ...(row.reason !== null && { reason: row.reason }),
     changes: {
@@ -97,6 +98,8 @@ function attribution(db: SqlConnection, room: string, id: string, part: 'nodes' 
   };
 }
 function affectsHerWork(db: SqlConnection, room: string, differences: Differences): boolean {
+  // Only she writes code.
+  if (differences.script) return true;
   const targets = { nodes: ids(differences.nodes), arts: ids(differences.arts) };
   if (!targets.nodes.length && !targets.arts.length) return false;
   // Probe the composite key once per target, before inserting this version.
@@ -292,6 +295,7 @@ export class RoomHistory {
       let after: RoomDocument,
         source: number | string | null = null;
       if (c.kind === 'change') {
+        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script')) return { ok: false, reason: 'not-allowed' };
         if (
           c.patch.ops.length > historyLimits.operations ||
           new TextEncoder().encode(JSON.stringify(c.patch)).length > historyLimits.patchBytes

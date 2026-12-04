@@ -11,6 +11,7 @@ import { manualTool } from './manual';
 import { presence } from './presence';
 import { recordTools } from './recordTools';
 import { roomTools } from './roomTools';
+import { SCRIPTS_ON } from './scriptSwitch';
 
 const installed = Object.keys(ROOMS).filter((id) => Object.hasOwn(ROOM_PACKAGES, id));
 
@@ -24,13 +25,15 @@ export const buildingTools: Tool[] = [
       if (!roomHistory.existingHead(room)) roomSource.resolve(ROOM_PACKAGES[room as keyof typeof ROOM_PACKAGES]);
     },
     history: roomHistory,
-    parser: () => import('../../template/expr'),
+    parser: async () => ({ ...(await import('../../template/expr')), ...(await import('../../template/script')) }),
+    scripts: SCRIPTS_ON,
+    backup: () => backups.before(),
     check: checkChange,
     view: (r) => herView.view(r),
     here: presence.here,
     move: presence.move,
   }),
   ...recordTools(deviceStore),
-  ...dataTools(deviceStore, backups),
+  ...dataTools(deviceStore, backups, roomHistory),
   manualTool,
 ];

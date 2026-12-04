@@ -156,6 +156,7 @@ export function compare(before: RoomUi, after: RoomUi) {
       new Map(Object.entries(after.arts)),
       (x, y) => canonical(x) === canonical(y),
     ),
+    ...(before.script !== undefined && before.script !== after.script && { script: true as const }),
   };
   const nodes = new Set(ids(differences.nodes)),
     arts = new Set(ids(differences.arts));

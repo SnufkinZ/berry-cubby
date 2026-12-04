@@ -5,6 +5,8 @@ import { narrowestColumn } from '../../blocks/grid';
 import { BLOCK_VOCABULARY, type PropKind } from '../../render/vocabulary';
 import type { Tool } from '../runner/agentMind';
 import { LIMITS } from '../wakes/wakes';
+import { schema } from '../../data/schema';
+import { SCRIPTS_ON } from './scriptSwitch';
 
 function kindText(k: PropKind): string {
   if (k.kind === 'enum' || k.kind === 'token') return k.values.join('|');
@@ -51,7 +53,7 @@ In a new node:
 {"type":"text-frame","id":"new.3","text":"{{ left }} to go"}
 {"type":"button","id":"new.4","text":"New","on":{"click":"startAdd"}}
 {"type":"stack","id":"new.5","for":"task in tasks","key":"task.id","if":"!task.done","children":[…]}   one copy per item
-Also elseIf and else on the next sibling, and model on an input. An event may pass values: "setDone(task.id, $event)". Events: button and portal click, checkbox and switch change, input input and submit, tap-area tap. Handlers can only run functions the room has.
+Also elseIf and else on the next sibling, and model on an input. An event may pass values: "setDone(task.id, $event)". Events: button and portal click, checkbox and switch change, input input and submit, tap-area tap. Handlers can only run functions the room has.${SCRIPTS_ON ? ' To give it new ones: chapter code.' : ''}
 
 Art takes no room of its own. Give it a place on a canvas, with a cell as large as the drawing. In a flow (stack, row, list, page) a node with art and nothing inside is not seen; add a canvas there first and put it on that.
 Art that follows a value (data steps): "steps":{"at":[0,0.5,1],"sheets":[[sheet],[sheet],[sheet]]} — one list of sheets per step, at most 12, rising. The last step whose "at" is not above the value is drawn. Give the node art, and bind art-value to the value.
@@ -63,9 +65,37 @@ effect plays block particles (${EFFECT_TYPES.map((e) => e.id).join(', ')}): {"ty
 
 Redoing a whole page: the page keeps working because its controls keep their events. Change their skins, colours and places instead of removing them. What you remove is gone with what it did. New art first, then the nodes that use it, and several smaller changes are easier to get right than one very large one. Draw a large area as one sheet with "stretch":{"kind":"repeat","x":[0,4],"y":[0,4]} or as a page skin; small sheets for single things. A page is at least ${narrowestColumn()} blocks wide inside its padding.`;
 
+const CODE = `The room's code is yours: you may change how a room works. Read it first with room.view script. Code and picture are separate; only names link them. One call may hold picture ops, code ops, or both. A new button and the function it runs belong in one call.
+
+{"op":"script.edit","find":"const left =","with":"const fed = useState('fed', {})\\nconst left ="}   find must occur exactly once
+{"op":"script","script":"…the whole script…"}
+With code, give "tells": one plain sentence on what works differently for the user. They see it with an Undo, never the code. Nobody asks them first.
+
+What a script is: plain JavaScript. Every top-level const, let and function is a name the pages can use. No import, export or top-level destructuring. At most 32 KiB.
+It has:
+useState(name: string, initial) → ref; read and set .value. Kept between visits, by name. Never rename a state whose value should stay.
+computed(() => value) → ref. watch(ref or () => value, (now, before) => {…}, {deep}).
+useQuery({type, where, orderBy: [['id','desc']], limit} or () => query) → ref of {items, total}, undefined until it has come. useRecord(type, id or () => id) → ref of the record.
+db.insert(type, fields) → the record with its id. db.update(type, id, fields): only the fields you name. db.remove(type, id).
+room.push(page, params), room.sheet(page, params), room.back(), room.go(room, {page}).
+t('key') and fmt, for the official texts.
+In the script write count.value; in the pages write count.
+
+Record types: ${Object.entries(schema).map(([type, fields]) => `${type} {${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join(', ')}}`).join(' ')}. Name a type as a plain string, so the app can see that the room uses it.
+Anything the user would miss goes in records, not in useState; useState is for how the room stands now.
+Writes run only inside what the user's tap or input starts, at most 100 at once. Opening the room never writes. There are no timers, no clock ticks and no network: something that moves by itself is art frames.
+Removed and overwritten values can be got back: data.history, data.restore. With from room and version it takes back what that version's code wrote.
+What the check proves: the code can be read, the names the pages use exist, and the pages can be drawn. It does not prove that it does what they asked. Think it through, and say so if you are not sure.
+
+A whole example. Add a counter to a room:
+[{"op":"script.edit","find":"function save()","with":"const taps = useState('taps', 0)\\nfunction tap() { taps.value++ }\\n\\nfunction save()"},
+ {"op":"add","parent":"n3","at":{"last":true},"node":{"type":"button","id":"new.1","text":"Tapped {{ taps }} times","on":{"click":"tap"}}}]
+tells: "There is a button that counts your taps."`;
+
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
   alive: { about: 'making your own things that move, follow values and answer touch, and redoing a whole page', text: () => ALIVE },
+  ...(SCRIPTS_ON && { code: { about: 'changing how a room works: its code, state, records and functions', text: () => CODE } }),
   components: { about: 'every component and its props', text: components },
   wakes: {
     about: 'how to wake yourself later, and the limits',

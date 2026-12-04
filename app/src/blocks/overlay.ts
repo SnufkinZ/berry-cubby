@@ -6,6 +6,7 @@
  */
 import type { Cell, Json } from '../protocol/index.ts';
 import type { Expr, Handler, TreeNode } from '../template/ast.ts';
+import type { DataManifest } from '../protocol/persistence.ts';
 import type { Art } from './types.ts';
 
 export interface RoomPage {
@@ -18,6 +19,8 @@ export interface RoomUi {
   pages: RoomPage[];
   /** Art by name. */
   arts: Record<string, Art>;
+  script?: string;
+  data?: DataManifest;
 }
 
 export interface StructuralPatch {
@@ -42,7 +45,8 @@ export type PatchOp =
   | { op: 'text'; node: string; text: TreeNode['text'] }
   | { op: 'hide'; node: string; hidden: boolean }
   | { op: 'art.put'; name: string; art: Art }
-  | { op: 'art.remove'; name: string };
+  | { op: 'art.remove'; name: string }
+  | { op: 'script'; script: string; data?: DataManifest };
 
 export type PatchFailure = 'missing-target' | 'duplicate-id' | 'bad-place' | 'not-allowed';
 
@@ -229,6 +233,13 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       delete room.arts[op.name];
       return;
     }
+    case 'script': {
+      if (room.script === undefined) throw new Fail('not-allowed');
+      room.script = op.script;
+      if (op.data) room.data = structuredCopy(op.data);
+      else delete room.data;
+      return;
+    }
   }
 }
 
@@ -238,8 +249,7 @@ function structuredCopy<T>(v: T): T {
 
 /**
  * Applies patches in order, each all or nothing, to a copy of the base. Any
- * other field of the document (a room history's script, data manifest)
- * is carried over unchanged.
+ * other field of the document is carried over unchanged.
  */
 export function applyOverlay<D extends RoomUi>(
   base: D,
