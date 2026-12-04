@@ -411,7 +411,9 @@ These are the author's rules of 2026-11-28, for structural patches:
      (`provenance` says the actor is `'user'`);
    - on any page, the nodes it adds, removes, changes or moves come to more
      than half of the nodes stored on that page before the change, and to at
-     least 3 nodes.
+     least 3 nodes. A page the change adds is not counted: nothing of the
+     user's was on it (the author's decision, 2026-12-04). Removing a page
+     counts as removing everything on it.
 3. **Everything else is `small`.**
 
 Code counts for nothing here: a change is sized by its picture alone
