@@ -463,6 +463,12 @@ shows her exactly what she placed.
     chapter out. One switch per platform: web on, Android and iOS off.
   - `data.restore` from a room with `version` takes back what the room wrote
     while that version's code ran, until the next version that changed the code.
+- **Types with code.** One more op, `{op:'type.put', name, fields}`, defines a
+  record type or adds fields to one (data layer §4.1.1). It goes into the room's
+  document, so the type and the code that uses it are checked, put in place and
+  refused together, and the store gets the type in the same transaction as the
+  version. `records.query`, `records.write` and her view's `data` part read any
+  type in the store.
 - **Drafts.** She may keep a change to herself, look at it, correct it and then
   put it in place. Nothing requires it.
   - `draft: 'new'` keeps the ops as the room's one draft, `'keep'` adds ops to

@@ -101,7 +101,7 @@ interface RecordBase {
   readonly createdAt: string     // ISO 8601 instant
   readonly updatedAt: string
 }
-type TypeName = 'task' | 'note' | 'goal' | 'event'
+type TypeName = string        // a built-in type, or one she defined (§4.1.1)
 ```
 
 | Type | Fields (provisional) |
@@ -121,6 +121,43 @@ The built-in types are the shared contract between rooms, her and the
 conversation; that interoperability is why they are platform-owned. Their
 fields grow only by the rules of building system §10 (add, alias on rename,
 never delete or narrow).
+
+#### 4.1.1 Types she defines
+
+She defines record types with the room code that uses them (plan_her_scripts
+§9.1, design_agent §4.5). This version lets her **add** types and fields;
+changing, hiding and removing them come later.
+
+```ts
+type Kind = 'text' | 'number' | 'money' | 'date' | 'datetime' | 'duration'
+          | 'boolean' | 'choice' | 'choices' | 'ref'
+interface FieldSpec { kind: Kind; required?: true; choices?: string[]  // choice, choices
+                      of?: TypeName }                                   // ref
+type TypeSpec = Record<string, FieldSpec>
+```
+
+- **Values.** `money` is `{minor, currency}`: a whole number of minor units and
+  an ISO 4217 code. `duration` is whole seconds, at least 0. `choice` is one of
+  its `choices`; `choices` is a list of distinct ones. `number` is finite. The
+  rest are as above.
+- **Names** are lowercase letters, digits and `_`, starting with a letter, at
+  most 32 characters, and not `id`, `type`, `owner`, `createdAt`, `updatedAt`.
+  A type has at most 32 fields, and a choice list at most 32 choices; the store
+  holds at most 64 types of hers.
+- **Where they live.** A room's document holds the types its code defines
+  (`types: Record<TypeName, TypeSpec>`), and its package carries them. When a
+  version that defines a type is committed, the store gets it in the same
+  transaction (table `types`: name, fields, the room and time it came from). The
+  store is the reference for every room: a type is shared, and Undo of the room
+  version, or removing the room, leaves the type and its records.
+- **Same name, same thing.** A type that exists may get more fields. A field
+  that exists keeps its kind, choices and target: a definition that differs is
+  refused. A field added later is never required, so records from before stay
+  valid. A built-in type may get fields of hers; its own fields stay as they are.
+- **Checking.** A room's writes, queries and code trials use its own types first,
+  then the store's. Where a type is used on a filter or sort: a `money` field
+  sorts by its minor units and cannot be filtered; a `choices` field can be
+  neither.
 
 ### 4.2 Script API
 
@@ -192,6 +229,10 @@ consulting the store and are deterministic under replay (engine §5.8).
 ```ts
 interface DataManifest { read: TypeName[]; write: TypeName[] }   // write implies read
 ```
+
+The manifest of her code is made from it: every type whose name the script holds
+as a string, among the built-in types, the store's and the room's own (design_agent
+§4.5).
 
 `RoomPackage` gains `data?: DataManifest` (absent means no access).
 Bundled rooms declare it in their `.room` source; the compiler copies it into

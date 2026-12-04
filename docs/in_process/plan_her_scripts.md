@@ -288,7 +288,7 @@ Replaces the five lines in the earlier proposal. The rest of that proposal
 | S3 | Checks and trial taps | One fixture per finding: syntax, unknown name, endless loop, crash on tap, invalid write |
 | S4 | Way out, state reset, switch | A room that breaks after a later tap can be rescued; state that the old script cannot read does not block Undo; all off on Android and iOS |
 | S5 | Rehearsal with the real model on the web | Both demo requests work; screenshots and cost shown to the author; whole-page change keeps task functions |
-| D1 | Structures with code (§9.1) | She adds an expense type and the code that uses it in one change; a failure in either leaves neither |
+| D1 | Structures with code (§9.1): defining types and adding fields (data layer §4.1.1); changing, hiding, removing and `convert` are D2 | She adds an expense type and the code that uses it in one change; a failure in either leaves neither |
 | D2 | Changing, converting and removing structures | Text amounts become money; a dropped field and type are restored by her from the trash and from a backup |
 | D3 | Export and import | Export, wipe, import gives identical records, types and trash |
 
