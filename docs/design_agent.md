@@ -400,7 +400,7 @@ Longer output is cut, and the cut is stated in the output.
 
 | Tool | Arguments | Backed by | Returns |
 |---|---|---|---|
-| `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
+| `room.view` | `room`, `page?` (default: the page the user is on, else the room's first page), `parts` (`units`, `map`, `relations`, `data`, `blocks`, `history`, `script`), `node?`, `region?` | `HerView.view` (her_view §4.3) | the requested parts as text, with `version` |
 | `room.change` | `room`, `base`, `ops: PatchOp[]`, `reason`, `importance` | a committed-result lookup, then the checker, then `RoomHistory.change` with `actor: 'her'` (her_view §5.1) | the new version, or the `Result` failure with the checker's messages (building system §12) |
 | `records.query` | `type`, `where?`, `limit?` | data layer, on her behalf (data layer §5.8) | matching records, compact |
 | `records.write` | `op`: `create` \| `update` \| `delete`, with `type`, `id`, `fields`, `mine?` (create only), `reason` | data layer | the record id, or a consent request (§4.6) |

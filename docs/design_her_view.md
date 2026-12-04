@@ -178,7 +178,7 @@ interface Render {
 ### 4.3 Her view
 
 ```ts
-type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history'
+type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script'
 
 interface HerView {
   view(r: { room: string; page?: string; parts: ViewPart[]
@@ -231,6 +231,9 @@ stacked. A region is at most 48×48 blocks.
 **`history`**: the last 10 history entries (actor, kind, reason, changed ids)
 and, for `node`, its provenance. A user's undo or removal of something hers
 is marked `← undid yours` (patch_log §4.6).
+
+**`script`**: the room's script as it was written, so that she knows what a
+name holds before she uses it.
 
 ### 4.4 Checker
 
