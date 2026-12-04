@@ -201,6 +201,8 @@ describe('size classifier', () => {
   });
   const by = (users: string[]) => (id: string): Provenance => users.includes(id) ? { created: { actor: 'user', version: 2, time: '' } } : { created: 'blueprint' };
   const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const withPage = (d: RoomDocument, ids: string[]): RoomDocument =>
+    ({ ...d, pages: [...d.pages, { name: 'detail', tree: { type: 'page', id: 'detail-root', children: ids.map(id => ({ type: 'stack', id })) } }] });
   it.each<[string, RoomDocument, RoomDocument, boolean, string[], string]>([
     ['anything in her room', doc(seven), doc([]), true, ['a'], 'small'],
     ['removing the user\'s node', doc(seven), doc(seven.slice(1)), false, ['a'], 'major'],
@@ -210,6 +212,8 @@ describe('size classifier', () => {
     ['more than half the page', doc(seven), doc(seven.slice(5)), false, [], 'major'],
     ['more than half, but fewer than 3 nodes', doc(['a', 'b']), doc([]), false, [], 'small'],
     ['an undo that brings a page back', doc([]), doc(['a', 'b', 'c']), false, [], 'major'],
+    ['a page she adds, however full', doc(seven), withPage(doc(seven), ['x', 'y', 'z']), false, [], 'small'],
+    ['removing a page with what is on it', withPage(doc(seven), ['x', 'y', 'z']), doc(seven), false, [], 'major'],
   ])('%s', (_, before, after, herRoom, users, size) => {
     const r = classify({ before, after, herRoom, provenance: by(users) });
     expect(r.size).toBe(size);

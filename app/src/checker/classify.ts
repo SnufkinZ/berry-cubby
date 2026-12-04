@@ -46,7 +46,10 @@ export function classify(r: {
   for (const id of [...nodes.added, ...nodes.removed, ...nodes.changed])
     for (const page of new Set([before.get(id)?.page, after.get(id)?.page]))
       if (page !== undefined) touched.set(page, (touched.get(page) ?? new Set()).add(id));
+  const existed = new Set(r.before.pages.map(p => p.name));
   for (const [page, ids] of touched) {
+    // A page the change adds held nothing of the user's (her_view §4.6).
+    if (!existed.has(page)) continue;
     const stored = [...before.values()].filter(e => e.page === page).length;
     if (ids.size >= 3 && ids.size > stored / 2)
       reasons.push(`it touches ${ids.size} nodes on page ${page}, which had ${stored}: ${[...ids].join(', ')}`);
