@@ -17,8 +17,11 @@ export const TEST_TOOL: ToolSpec = {
 const TOOL_TIME = '09:41';
 
 export type ConnectionResult =
-  | { ok: true; model: string; ms: number; reply: string; input: number; cachedInput: number; output: number }
+  | { ok: true; model: string; ms: number; reply: string; input: number; cachedInput: number; output: number; calls: CallTime[] }
   | { ok: false; model: string; ms: number; error: ModelErrorKind | 'no-tool-call' | 'no-reply'; message: string };
+
+/** One request's timing: until its first event, and until it ended. */
+export interface CallTime { firstMs: number; totalMs: number }
 
 export async function testConnection(
   client: ModelAdapter,
@@ -39,9 +42,16 @@ export async function testConnection(
     cacheKey: 'berrycubby-connection-test',
     maxOutputTokens: 2048,
   });
+  const calls: CallTime[] = [];
   const run = async (req: ModelRequest) => {
     const events: ModelEvent[] = [];
-    for await (const event of client.stream(req, signal)) events.push(event);
+    const from = clock.now();
+    let firstMs = -1;
+    for await (const event of client.stream(req, signal)) {
+      if (firstMs < 0) firstMs = clock.now() - from;
+      events.push(event);
+    }
+    calls.push({ firstMs: Math.max(0, firstMs), totalMs: clock.now() - from });
     return events;
   };
   const fail = (error: Extract<ConnectionResult, { ok: false }>['error'], message: string): ConnectionResult => ({
@@ -69,7 +79,7 @@ export async function testConnection(
     const usage = second.find((e): e is Extract<ModelEvent, { kind: 'usage' }> => e.kind === 'usage');
     return {
       ok: true, model, ms: clock.now() - start, reply,
-      input: usage?.input ?? 0, cachedInput: usage?.cachedInput ?? 0, output: usage?.output ?? 0,
+      input: usage?.input ?? 0, cachedInput: usage?.cachedInput ?? 0, output: usage?.output ?? 0, calls,
     };
   } catch (error) {
     if (error instanceof ModelError) return fail(error.kind, error.message);

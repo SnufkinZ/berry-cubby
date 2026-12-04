@@ -1,7 +1,7 @@
 /**
- * Model ids are settings (design_agent §4.12): the shipped profile's
- * `main` and `aux` can be changed without a code change, e.g. when a model
- * is renamed or retired.
+ * Model ids and the endpoint are settings (design_agent §4.12): the shipped
+ * profile's `main`, `aux` and base URL can be changed without a code change,
+ * e.g. when a model is renamed or retired, or for Azure OpenAI.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -20,17 +20,37 @@ export function loadProfile(): Promise<void> {
   loaded ??= AsyncStorage.getItem(KEY)
     .then((raw) => {
       if (!raw) return;
-      const saved = JSON.parse(raw) as Partial<Pick<ModelProfile, 'main' | 'aux'>>;
-      apply({ main: saved.main, aux: saved.aux });
+      const saved = JSON.parse(raw) as Partial<Pick<ModelProfile, 'main' | 'aux' | 'baseUrl'>>;
+      apply({ main: saved.main, aux: saved.aux, baseUrl: saved.baseUrl });
     })
     .catch(() => undefined);
   return loaded;
 }
 
-/** Saves model ids; an empty id falls back to the shipped default. */
-export async function setModels(models: { main?: string; aux?: string }): Promise<void> {
+/**
+ * A base URL as the user may paste it: the endpoint with or without
+ * `/responses`, with trailing slashes. Empty means the shipped one; null
+ * means it is not an https URL.
+ */
+export function normalizeBaseUrl(raw: string | undefined): string | null {
+  const text = (raw ?? '').trim();
+  if (!text) return OPENAI_PROFILE.baseUrl;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.search || url.hash) return null;
+  return url.href.replace(/\/+$/, '').replace(/\/responses$/, '').replace(/\/+$/, '');
+}
+
+/** Saves model ids and the endpoint; an empty one falls back to the shipped default. */
+export async function setModels(models: { main?: string; aux?: string; baseUrl?: string }): Promise<boolean> {
+  if (normalizeBaseUrl(models.baseUrl ?? profile.baseUrl) === null) return false;
   apply(models);
-  await AsyncStorage.setItem(KEY, JSON.stringify({ main: profile.main, aux: profile.aux })).catch(() => undefined);
+  await AsyncStorage.setItem(KEY, JSON.stringify({ main: profile.main, aux: profile.aux, baseUrl: profile.baseUrl })).catch(() => undefined);
+  return true;
 }
 
 export function subscribeProfile(listener: () => void): () => void {
@@ -38,10 +58,11 @@ export function subscribeProfile(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-function apply(models: { main?: string; aux?: string }) {
+function apply(models: { main?: string; aux?: string; baseUrl?: string }) {
   const main = models.main?.trim() || OPENAI_PROFILE.main;
   const aux = models.aux?.trim() || OPENAI_PROFILE.aux;
-  if (main === profile.main && aux === profile.aux) return;
-  profile = { ...OPENAI_PROFILE, main, aux };
+  const baseUrl = normalizeBaseUrl(models.baseUrl ?? profile.baseUrl) ?? OPENAI_PROFILE.baseUrl;
+  if (main === profile.main && aux === profile.aux && baseUrl === profile.baseUrl) return;
+  profile = { ...OPENAI_PROFILE, main, aux, baseUrl };
   listeners.forEach((l) => l());
 }

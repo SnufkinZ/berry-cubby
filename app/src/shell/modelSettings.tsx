@@ -19,7 +19,8 @@ import { useShell } from './ShellProvider';
 
 
 type Saved = { state: 'loading' } | { state: 'none' } | { state: 'saved'; hint: string };
-type Test = { state: 'idle' } | { state: 'running' } | { state: 'done'; result: ConnectionResult };
+type Retry = { delayMs: number; kind: string };
+type Test = { state: 'idle' } | { state: 'running' } | { state: 'done'; result: ConnectionResult; retries: Retry[] };
 
 export function ModelSettingsCard() {
   const t = useT();
@@ -71,12 +72,14 @@ export function ModelSettingsCard() {
     const controller = new AbortController();
     abort.current = controller;
     setTest({ state: 'running' });
+    const retries: Retry[] = [];
+    const client = appModelClient(profile, (_attempt, delayMs, error) => retries.push({ delayMs, kind: error.kind }));
     try {
-      const result = await testConnection(appModelClient(profile), profile.main, systemClock, controller.signal);
-      if (!controller.signal.aborted) setTest({ state: 'done', result });
+      const result = await testConnection(client, profile.main, systemClock, controller.signal);
+      if (!controller.signal.aborted) setTest({ state: 'done', result, retries });
     } catch {
       if (!controller.signal.aborted) {
-        setTest({ state: 'done', result: { ok: false, model: profile.main, ms: 0, error: 'network', message: '' } });
+        setTest({ state: 'done', result: { ok: false, model: profile.main, ms: 0, error: 'network', message: '' }, retries });
       }
     }
   };
@@ -120,40 +123,69 @@ export function ModelSettingsCard() {
         </View>
       ) : null}
 
-      {test.state === 'done' ? <TestResult result={test.result} /> : null}
+      {test.state === 'done' ? <TestResult result={test.result} retries={test.retries} /> : null}
 
-      <ModelIds key={`${profile.main}|${profile.aux}`} />
+      <ModelIds key={`${profile.main}|${profile.aux}|${profile.baseUrl}`} />
     </Card>
   );
 }
 
-function TestResult({ result }: { result: ConnectionResult }) {
+function TestResult({ result, retries }: { result: ConnectionResult; retries: Retry[] }) {
   const t = useT();
-  const seconds = (result.ms / 1000).toFixed(1);
+  const s = (ms: number) => (ms / 1000).toFixed(1);
+  const waited = retries.length ? (
+    <Text role="caption" color="muted">
+      {t('shell.model_test_retries', { count: retries.length, seconds: s(retries.reduce((a, r) => a + r.delayMs, 0)), kinds: [...new Set(retries.map((r) => r.kind))].join(', ') })}
+    </Text>
+  ) : null;
   if (result.ok) {
     return (
       <View style={{ gap: space.xs }}>
-        <Text color="success">{t('shell.model_test_ok', { model: result.model, seconds })}</Text>
+        <Text color="success">{t('shell.model_test_ok', { model: result.model, seconds: s(result.ms) })}</Text>
+        <Text role="caption" color="muted">
+          {result.calls.map((c, i) => t('shell.model_test_call', { n: i + 1, first: s(c.firstMs), total: s(c.totalMs) })).join(' · ')}
+        </Text>
+        {waited}
         <Text role="caption" color="muted">“{result.reply}”</Text>
       </View>
     );
   }
-  return <Text color="danger">{t('shell.model_test_failed_' + result.error.replace(/-/g, '_'), { model: result.model })}</Text>;
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text color="danger">{t('shell.model_test_failed_' + result.error.replace(/-/g, '_'), { model: result.model })}</Text>
+      {waited}
+    </View>
+  );
 }
 
-/** Model ids are settings (design_agent §4.12). */
+/** Model ids and the endpoint are settings (design_agent §4.12). */
 function ModelIds() {
   const t = useT();
   const profile = useSyncExternalStore(subscribeProfile, currentProfile, currentProfile);
+  const shown = (url: string) => (url === OPENAI_PROFILE.baseUrl ? '' : url);
   const [main, setMain] = useState(profile.main);
   const [aux, setAux] = useState(profile.aux);
-  const changed = main.trim() !== profile.main || aux.trim() !== profile.aux;
+  const [baseUrl, setBaseUrl] = useState(shown(profile.baseUrl));
+  const [bad, setBad] = useState(false);
+  const changed = main.trim() !== profile.main || aux.trim() !== profile.aux || baseUrl.trim() !== shown(profile.baseUrl);
+  const save = async () => setBad(!(await setModels({ main, aux, baseUrl })));
   return (
     <View style={{ gap: space.s }}>
       <Input label={t('shell.model_main')} value={main} onChangeText={setMain} placeholder={OPENAI_PROFILE.main} />
       <Input label={t('shell.model_aux')} value={aux} onChangeText={setAux} placeholder={OPENAI_PROFILE.aux} />
+      <Input
+        label={t('shell.model_endpoint')}
+        value={baseUrl}
+        onChangeText={(text) => {
+          setBaseUrl(text);
+          setBad(false);
+        }}
+        placeholder={OPENAI_PROFILE.baseUrl}
+        error={bad ? t('shell.model_endpoint_bad') : undefined}
+      />
+      <Text role="caption" color="muted">{t('shell.model_endpoint_hint')}</Text>
       <View style={{ flexDirection: 'row', gap: space.s }}>
-        <Button tone="soft" disabled={!changed} onPress={() => void setModels({ main, aux })}>{t('shell.model_ids_save')}</Button>
+        <Button tone="soft" disabled={!changed} onPress={() => void save()}>{t('shell.model_ids_save')}</Button>
       </View>
     </View>
   );

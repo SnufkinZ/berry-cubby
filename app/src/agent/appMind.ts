@@ -49,7 +49,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
   if (mind) return mind;
   void loadProfile();
-  const client = appModelClient(currentProfile());
+  const client = appModelClient(currentProfile);
   const log = new SessionLog(files, `agent/${character.id}`, systemClock);
   const store = new MemoryStore(files, `agent/${character.id}/memory`, systemClock);
   let summary = '';
