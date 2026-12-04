@@ -294,6 +294,23 @@ If layer 1 fails, layers 2 and 3 do not run.
 | `pairing` | The text colour is recommended on the block beneath it (`allowedText`) | warning |
 | `one-me` | At most one `me` per page | error |
 
+**Code trial.** It runs after layer 2, only when the script changed, and only
+where the app gives the checker a trial. It opens every page with the new code,
+from the room's saved state, then sends each control one event (a tap, a change
+or an input with a short text), each in a fresh scratch copy (engine §4.3).
+Controls that are disabled are left out. Different controls come before further
+copies of one in a `v-for`; at most 40 are tried. Nothing is written or
+published.
+
+| Code | Rule | Severity |
+|---|---|---|
+| `code-failed` | The page opens with the new code | error |
+| `control-failed` | The control's event ends without an exception, a limit or a refused write; a warning when the same control already fails with the old code | error |
+| `untried` | Names how many controls were not tried | warning |
+
+A message from the code ends with the line it came from, when the engine knows
+it, counted as `room.view` shows the script. The trial proves that the code does not crash, not that it does what was asked.
+
 **Layer 3: rendered layout.** This runs on the trial render, in both
 variants, for every page the patch touches.
 

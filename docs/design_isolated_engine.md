@@ -211,7 +211,7 @@ room's live runtime. It adds no turn kind:
 ```ts
 interface TrialExpansion {
   expand(r: { pkg: RoomPackage; instance: Omit<PageInstance, 'instance'>;
-              sky?: SkyReading }): Promise<
+              sky?: SkyReading; act?: RoomEvent | InputMessage }): Promise<
     | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string }
     | { ok: false; reason: Failure | 'data_unavailable'; detail: string }>
 }
@@ -223,7 +223,11 @@ interface TrialExpansion {
 3. It runs an ordinary `pages` message turn opening only the requested
    instance, with the subscriptions' current results, as the replay of §5.4
    does.
-4. It destroys the runtime. Nothing the turns return is committed or
+4. With `act`, it then sends that one event or input, as the user would. The
+   writes the turn asks for are run in a transaction that is always rolled back,
+   so a write the store would refuse fails the expansion, and so does state
+   above its size limit. The result's nodes are the page before the act.
+5. It destroys the runtime. Nothing the turns return is committed or
    published: no checkpoint, writes, navigation, art or problems.
 
 The candidate's script is the one compiled, so a candidate that changes the
