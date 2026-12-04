@@ -5,6 +5,7 @@ import type { StorageRoom } from '../../protocol/persistence';
 import { Backups, expired, KEEP, type BackupInfo, type BackupVault } from '../backups';
 import type { Write } from '../schema';
 import { DataStore, decodeRecord, RECORD_COLUMNS } from '../store';
+import { applyStructure } from '../structures';
 import { testDatabase } from './nodeSqlite';
 
 const pkg: StorageRoom = { id: 'today', hash: 'h', data: { read: [], write: ['task', 'goal', 'note'] } };
@@ -45,6 +46,8 @@ function fixture() {
           if (Object.values(copy.connection.getFirstSync<object>('PRAGMA quick_check(1)')!)[0] !== 'ok') throw new Error('malformed');
         },
         records: async () => copy.connection.getAllSync<never>(`SELECT ${RECORD_COLUMNS} FROM records`).map(decodeRecord),
+        types: async () => copy.connection.getAllSync<{ id: string; name: string; def: string; removed: string | null }>('SELECT id,name,def,removed FROM types')
+          .map((r) => ({ ...r, def: JSON.parse(r.def) })),
         close: async () => copy.close(),
       };
     },
@@ -161,6 +164,26 @@ it('restores one record, one type or all, backs up first, and keeps what was mad
   expect(tasks(f.store)).toEqual(['a', 'b', 'new']);
   expect((await f.backups.list()).length).toBe(undo + 1);
   expect(await f.backups.restore({ backup: 'none', actor: 'user' })).toEqual({ ok: false, reason: 'unknown' });
+  f.db.close();
+});
+
+it('brings a removed type back from a backup, its definition with its records', async () => {
+  const f = fixture();
+  const expense = { id: 't1', fields: { title: { id: 'f1', kind: 'text' as const, required: true as const } } };
+  const room: StorageRoom = { id: 'money', hash: 'h', data: { read: ['expense'], write: ['expense'] } };
+  const at = { room: 'money', actor: 'her' as const, time: '2026-12-03T01:00:00.000Z' };
+  f.store.storedTypes();
+  f.store.write((db) => applyStructure(db, [{ op: 'type.put', name: 'expense', type: expense, change: true }], { ...at, version: 1 }));
+  f.store.typesChanged();
+  f.write((p) => [{ op: 'insert', type: 'expense', id: `${p}-1`, fields: { title: 'Lunch' } }], undefined, room);
+  await f.backups.before();
+  const backup = (await f.backups.list())[0].id;
+  f.store.write((db) => applyStructure(db, [{ op: 'type.drop', name: 'expense', id: 't1', remove: true }], { ...at, version: 2 }));
+  f.store.typesChanged();
+  f.store.emptyTrash();
+  expect(f.store.view()).not.toHaveProperty('expense');
+  expect(await f.backups.restore({ backup, actor: 'her', type: 'expense' })).toEqual({ ok: true, restored: 1 });
+  expect(f.store.records({ type: 'expense' }).items).toMatchObject([{ title: 'Lunch' }]);
   f.db.close();
 });
 

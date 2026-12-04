@@ -1,6 +1,9 @@
 import { dataLimits, type RoomTypes, type StoredCheckpoint, type StorageRoom } from '../protocol/persistence';
 import { compileQuery } from './query';
-import { addsOnly, builtIn, checkType, checkTypeSpec, DataError, fieldsFor, joinSpec, reject, sameValue, specOf, TYPE_LIMITS, typesWith, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type TypeSpec, type Types, type Write } from './schema';
+import { Catalog, fieldsToIds, fieldsToNames, nameIn, queryToIds, rowToNames, specOfDef, writeToIds } from './catalog';
+import { checkType, DataError, fieldsFor, reject, sameValue, specsOf, type Bindings, type FieldPatch, type Fields, type Query, type Results, type Row, type TypeName, type TypeSpec, type Types, type Write } from './schema';
+import { migrateToIds, readCatalog, removedFields, removedTypes, restoreRemovedField, restoreRemovedType, reviveType } from './structures';
+import type { Entry } from './catalog';
 import { grant } from './permissions';
 import { canonical } from '../protocol/canonical';
 
@@ -20,7 +23,7 @@ export interface StoredRecord {
 const ACT_KEY_DAYS = 30;
 /** How long a value that was written over can be put back from the store itself. */
 const KEPT_DAYS = 90;
-export const DATABASE_VERSION = 7;
+export const DATABASE_VERSION = 8;
 export const RECORD_COLUMNS = 'id,type,owner,createdAt,updatedAt,deletedAt,fields';
 /** Who wrote: the user through a room, or her. */
 interface Writer { actor: 'user' | 'her'; room?: string; hash?: string }
@@ -59,7 +62,7 @@ function transaction<T>(db: SqlConnection, action: () => T) {
 }
 
 /** A record's `updatedAt` always rises when it is written (data layer §5.8). */
-function nextStamp(db: SqlConnection, id: string, now: string) {
+export function nextStamp(db: SqlConnection, id: string, now: string) {
   const last = db.getFirstSync<{ updatedAt: string }>('SELECT updatedAt FROM records WHERE id=?', id)?.updatedAt;
   return last !== undefined && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
 }
@@ -76,15 +79,15 @@ function keep(db: SqlConnection, by: Writer, op: string, before: StoredRecord | 
   db.runSync('DELETE FROM kept WHERE time<?', new Date(Date.parse(now) - KEPT_DAYS * 86_400_000).toISOString());
 }
 
-/** The write itself, with what it replaced kept in the same transaction. */
-function applyWrite(db: SqlConnection, w: Write, now: string, by: Writer, types: Types, owner = 'user'): FieldPatch {
+/** The write itself, by ids, with what it replaced kept in the same transaction. */
+function applyWrite(db: SqlConnection, w: Write, now: string, by: Writer, types: Types, owner = 'user', label?: (key: string) => string): FieldPatch {
   const before = typeof w.id === 'string' ? storedRecord(db, w.id) : null;
-  const changed = writeRecord(db, w, now, owner, types);
+  const changed = writeRecord(db, w, now, owner, types, label);
   if (w.op !== 'update' || Object.keys(changed).length) keep(db, by, w.op, before, w.id, now);
   return changed;
 }
 
-function writeRecord(db: SqlConnection, w: Write, now: string, owner: string, types: Types): FieldPatch {
+function writeRecord(db: SqlConnection, w: Write, now: string, owner: string, types: Types, label?: (key: string) => string): FieldPatch {
   if (typeof w.id !== 'string' || !w.id) reject('Expected record id');
   if (w.op === 'remove') {
     const row = db.getFirstSync('SELECT id FROM records WHERE id=? AND type=? AND deletedAt IS NULL', w.id, w.type);
@@ -93,11 +96,11 @@ function writeRecord(db: SqlConnection, w: Write, now: string, owner: string, ty
     return {};
   }
   if (w.op !== 'insert' && w.op !== 'update') reject('Unknown write operation');
-  const fields = fieldsFor(w.type, w.fields, w.op === 'insert', types);
-  const spec = specOf(types, w.type);
+  const fields = fieldsFor(w.type, w.fields, w.op === 'insert', types, false, label);
+  const spec = types(w.type)!;
   for (const [key, value] of Object.entries(fields))
     if (spec[key].kind === 'ref' && typeof value === 'string' && !db.getFirstSync('SELECT id FROM records WHERE type=? AND id=? AND deletedAt IS NULL', spec[key].of!, value))
-      reject(`Referenced ${spec[key].of} does not exist`);
+      reject(`Referenced ${label?.(key) ?? key} does not exist`);
   if (w.op === 'insert') {
     db.runSync("INSERT INTO records VALUES(?,?,?,?,?,?,NULL)", w.id, w.type, owner, now, now, JSON.stringify(fields));
     return fields;
@@ -116,21 +119,21 @@ function writeRecord(db: SqlConnection, w: Write, now: string, owner: string, ty
   return changed;
 }
 
-type LogEntry = { time: string; actor: 'user' | 'her'; room?: string; hash?: string; op: Write['op'] | 'restore'; type: TypeName; id: string; fields: FieldPatch };
-function appendLog(db: SqlConnection, e: LogEntry) {
+export type LogEntry = { time: string; actor: 'user' | 'her'; room?: string; hash?: string; op: Write['op'] | 'restore' | 'convert'; type: TypeName; id: string; fields: FieldPatch };
+export function appendLog(db: SqlConnection, e: LogEntry) {
   const entry = JSON.stringify(e);
   const bytes = new TextEncoder().encode(entry).length + 8;
   db.runSync('INSERT INTO change_log(entry,bytes) VALUES(?,?)', entry, bytes);
   return bytes;
 }
 
-function storedRecord(db: SqlConnection, id: string): StoredRecord | null {
+export function storedRecord(db: SqlConnection, id: string): StoredRecord | null {
   const row = db.getFirstSync<Omit<StoredRecord, 'fields'> & { fields: string }>(
     `SELECT ${RECORD_COLUMNS} FROM records WHERE id=?`, id);
   return row && decodeRecord(row);
 }
 
-function trimLog(db: SqlConnection, added: number) {
+export function trimLog(db: SqlConnection, added: number) {
   let size = db.getFirstSync<{ bytes: number }>('SELECT bytes FROM log_usage')!.bytes + added;
   if (size > dataLimits.changeLogBytes) {
     const cutoff = db.getFirstSync<{ seq: number; removed: number }>(
@@ -143,29 +146,6 @@ function trimLog(db: SqlConnection, added: number) {
 }
 
 /** Makes a record what it was, as a new recorded change; null means it did not exist yet. Returns its type if anything changed. */
-/** Her types in the store (§4.1.1). */
-function storedTypes(db: SqlConnection): Record<string, TypeSpec> {
-  return Object.fromEntries(db.getAllSync<{ name: string; fields: string }>('SELECT name,fields FROM types').map(r => [r.name, JSON.parse(r.fields)]));
-}
-
-/** Puts a room's types in the store, in the transaction of its version. A type only grows. */
-export function putTypes(db: SqlConnection, types: RoomTypes, room: string, time: string) {
-  const stored = storedTypes(db);
-  const all = typesWith(stored);
-  for (const [name, next] of Object.entries(types) as [string, TypeSpec][]) {
-    const problem = checkTypeSpec(name, next, typesWith(stored, types as Record<string, TypeSpec>)) ?? addsOnly(name, all(name), next);
-    if (problem) reject(problem);
-    const own = builtIn(name);
-    const mine = Object.fromEntries(Object.entries(next).filter(([key]) => !own || !Object.hasOwn(own, key)));
-    const joined = joinSpec(stored[name], mine);
-    if (JSON.stringify(joined) === JSON.stringify(stored[name] ?? {}) && (stored[name] || !Object.keys(mine).length)) continue;
-    if (!stored[name] && Object.keys(stored).length >= TYPE_LIMITS.types) reject(`The store holds at most ${TYPE_LIMITS.types} types`);
-    db.runSync('INSERT INTO types(name,fields,room,time) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET fields=excluded.fields,room=excluded.room,time=excluded.time',
-      name, JSON.stringify(joined), room, time);
-    stored[name] = joined;
-  }
-}
-
 function setRecord(db: SqlConnection, id: string, to: StoredRecord | null, actor: 'user' | 'her', time: string): TypeName | undefined {
   const now = storedRecord(db, id);
   if (to) checkType(to.type);
@@ -190,20 +170,45 @@ export class DataStore {
   /** Records the user wrote through a room, once committed. */
   readonly recordListeners = new Set<(w: { type: TypeName; id: string }) => void>();
   constructor(private open: () => SqlConnection, readonly prepare?: () => Promise<void>) {}
-  private typeCache?: Record<string, TypeSpec>;
-  /** Every type: built-in, the store's, then the room's own. */
-  types(room?: { types?: RoomTypes }): Types {
-    this.typeCache ??= this.read(db => storedTypes(db));
-    return typesWith(this.typeCache, room?.types as Record<string, TypeSpec> | undefined);
+  private catalogCache?: Catalog;
+  /** Her types by id, with what a change not yet committed would make. */
+  catalog(pending?: RoomTypes): Catalog {
+    this.catalogCache ??= this.read(db => readCatalog(db));
+    return this.catalogCache.with(pending);
   }
-  /** Her types, by name. */
+  /** The types as a room sees them (§4.1.1); without a room, as she does. */
+  view(room?: { types?: RoomTypes; pending?: RoomTypes }, hidden = false): Bindings {
+    return this.catalog(room?.pending).view(room?.types, hidden);
+  }
+  /** Specs by the names a room, or she, uses. */
+  types(room?: { types?: RoomTypes; pending?: RoomTypes }): Types {
+    const specs = specsOf(this.view(room));
+    return type => (Object.hasOwn(specs, type) ? specs[type] : undefined);
+  }
+  /** Her types and her fields on built-in ones, by name, as she would write them. */
   storedTypes(): Record<string, TypeSpec> {
-    this.types();
-    return { ...this.typeCache };
+    const cat = this.catalog();
+    const view = cat.current();
+    return Object.fromEntries(Object.entries(cat.hers()).map(([name, def]) => [name, specOfDef(view, def)]));
   }
-  /** Call after a transaction that may have put types. */
+  /** The ids of the types a room names. */
+  typeIds(room: { types?: RoomTypes } | undefined, names: Iterable<TypeName>): Set<string> {
+    const view = this.view(room);
+    return new Set([...names].map(n => view[n]?.id ?? n));
+  }
+  /** A record's fields by the names she sees now. */
+  named(r: StoredRecord): StoredRecord & { typeName: string } {
+    const view = this.view(undefined, true);
+    const name = nameIn(view, r.type);
+    return { ...r, typeName: name, fields: fieldsToNames(view[name], r.fields) as Fields };
+  }
+  /** Checks a room's query as `query` would. */
+  checkQuery(pkg: StorageRoom, q: Query) {
+    compileQuery(queryToIds(this.view(pkg), q), this.catalog(pkg.pending).ids());
+  }
+  /** Call after a transaction that may have changed types. */
   typesChanged() {
-    this.typeCache = undefined;
+    this.catalogCache = undefined;
   }
   private db() {
     if (this.connection) return this.connection;
@@ -263,6 +268,7 @@ export class DataStore {
       CREATE TABLE types(name TEXT PRIMARY KEY, fields TEXT NOT NULL, room TEXT NOT NULL, time TEXT NOT NULL);
       PRAGMA user_version=7;
       `);
+      if (from < 8) migrateToIds(db);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
         const events = (changes: string) => `json_each(${changes}) part
@@ -322,21 +328,29 @@ export class DataStore {
       return `${row?.r ?? 0}.${row?.s ?? 0}`;
     });
   }
-  query(pkg: StorageRoom, q: Query): Results[string] {
+  query(pkg: StorageRoom, q: Query, hidden = false): Results[string] {
     grant(pkg.data, q.type, false);
-    const { where, args, limit, order } = compileQuery(q, this.types(pkg));
+    const view = this.view(pkg, hidden);
+    const { where, args, limit, order } = compileQuery(queryToIds(view, q), this.catalog(pkg.pending).ids());
+    const out = (row: RawRow) => rowToNames(view, decode(row));
     return available(() => {
       const db = this.db();
       const from = ' FROM records WHERE ' + where;
       const columns = 'SELECT id,type,owner,createdAt,updatedAt,fields';
       if (q.id !== undefined) {
         const record = db.getFirstSync<RawRow>(columns + from, ...args);
-        return record && decode(record);
+        return record && out(record);
       }
       const { total } = db.getFirstSync<{ total: number }>('SELECT count(*) AS total' + from, ...args)!;
-      const items = db.getAllSync<RawRow>(columns + from + ' ORDER BY ' + order + ' LIMIT ?', ...args, limit).map(decode);
+      const items = db.getAllSync<RawRow>(columns + from + ' ORDER BY ' + order + ' LIMIT ?', ...args, limit).map(out);
       return { total, items };
     });
+  }
+  /** A room's write by names, checked and turned into ids; applied in the transaction `db` is in. */
+  private roomWrite(db: SqlConnection, pkg: StorageRoom, w: Write, now: string, view: Bindings, cat: Catalog) {
+    grant(pkg.data, w.type, true);
+    const stored = writeToIds(view, w);
+    return { stored, changed: applyWrite(db, stored, now, { actor: 'user', room: pkg.id, hash: pkg.hash }, cat.ids(), 'user', cat.label(view, stored.type)) };
   }
   commit(pkg: StorageRoom, cp: StoredCheckpoint, previous: StoredCheckpoint | undefined, writes: Write[], now: string, prefix: string, writable: boolean, expectedRevision?: number,
     script?: { key: string; aside?: { script: string; checkpoint: StoredCheckpoint } }) {
@@ -347,7 +361,7 @@ export class DataStore {
     if (new TextEncoder().encode(encoded).length > dataLimits.persistedBytes) throw new DataError('data_limit', 'Room state exceeds its size limit');
     const stateChanged = !previous || encoded !== persisted(previous);
     if (!stateChanged && !writes.length) return expectedRevision;
-    const types = this.types(pkg);
+    const view = this.view(pkg), cat = this.catalog(pkg.pending);
     const committed = available(() => {
       const db = this.db();
       return transaction(db, () => {
@@ -356,10 +370,9 @@ export class DataStore {
         let inserted = 0;
         let logBytes = 0;
         for (const w of writes) {
-          grant(pkg.data, w.type, true);
           if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-          const changed = applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash }, types);
-          logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: w.type, id: w.id, fields: changed });
+          const { stored, changed } = this.roomWrite(db, pkg, w, now, view, cat);
+          logBytes += appendLog(db, { time: now, actor: 'user', room: pkg.id, hash: pkg.hash, op: w.op, type: stored.type, id: w.id, fields: changed });
         }
         if (logBytes) trimLog(db, logBytes);
         if (stateChanged) db.runSync('INSERT INTO room_state(room,hash,checkpoint,revision,script) VALUES(?,?,?,?,?) ON CONFLICT(room) DO UPDATE SET hash=excluded.hash, checkpoint=excluded.checkpoint, revision=excluded.revision, script=excluded.script', pkg.id, pkg.hash, encoded, revision + 1, script?.key ?? null);
@@ -386,7 +399,7 @@ export class DataStore {
     if (new TextEncoder().encode(JSON.stringify({ state: cp.state, dates: cp.dates, random: cp.random })).length > dataLimits.persistedBytes)
       throw new DataError('data_limit', 'Room state exceeds its size limit');
     if (!turns.some(t => t.writes.length)) return read();
-    const types = this.types(pkg);
+    const view = this.view(pkg), cat = this.catalog(pkg.pending);
     return available(() => {
       const db = this.db();
       db.execSync('BEGIN IMMEDIATE');
@@ -394,9 +407,8 @@ export class DataStore {
         for (const { writes, now, prefix } of turns) {
           let inserted = 0;
           for (const w of writes) {
-            grant(pkg.data, w.type, true);
             if (w.op === 'insert' && w.id !== prefix + '-' + (++inserted)) reject('Invalid insert id');
-            applyWrite(db, w, now, { actor: 'user', room: pkg.id, hash: pkg.hash }, types);
+            this.roomWrite(db, pkg, w, now, view, cat);
           }
         }
         return read();
@@ -411,10 +423,10 @@ export class DataStore {
   record(id: string): StoredRecord | null {
     return this.read(db => storedRecord(db, id));
   }
-  /** Every live record is readable on her behalf. */
+  /** Every live record is readable on her behalf, hidden fields too. */
   records(q: Query) {
     const types = [q.type];
-    return this.query({ id: 'her', hash: '', data: { read: types, write: [] } }, q) as { total: number; items: Row[] };
+    return this.query({ id: 'her', hash: '', data: { read: types, write: [] } }, q, true) as { total: number; items: Row[] };
   }
   /** Whether a write was committed under this key. */
   acted(key: string): boolean {
@@ -426,31 +438,36 @@ export class DataStore {
     let touched = false;
     const result = this.write((db): ActResult => {
       checkType(w.type);
+      const view = this.view(), cat = this.catalog();
+      const def = view[w.type] ?? reject('Unknown record type ' + w.type);
+      const label = cat.label(view, def.id);
       const written = canonical(w);
       const prior = db.getFirstSync<{ write: string; result: string }>('SELECT write,result FROM acts WHERE key=?', r.key);
       if (prior) return prior.write === written ? JSON.parse(prior.result) : { ok: false, reason: 'duplicate' };
       const before = w.op === 'create' ? null : storedRecord(db, w.id);
-      if (w.op !== 'create' && (!before || before.deletedAt !== null || before.type !== w.type)) reject('Record does not exist');
+      if (w.op !== 'create' && (!before || before.deletedAt !== null || before.type !== def.id)) reject('Record does not exist');
       if (before && r.expect !== undefined && before.updatedAt !== r.expect) return { ok: false, reason: 'changed' };
       const op = w.op === 'create' ? 'insert' as const : w.op === 'delete' ? 'remove' as const : 'update' as const;
       let changes: FieldPatch = {};
-      const unchanged = w.op === 'update' && Object.entries(fieldsFor(w.type, w.fields, false, this.types())).every(([k, v]) => sameValue(before!.fields[k] ?? null, v));
+      const stored = w.op === 'delete' ? undefined : fieldsToIds(def, w.fields);
+      const unchanged = w.op === 'update' && Object.entries(fieldsFor(def.id, stored, false, cat.ids(), false, label)).every(([k, v]) => sameValue(before!.fields[k] ?? null, v));
       if (!unchanged) {
-        changes = applyWrite(db, { op, type: w.type, id: newId, ...(w.op !== 'delete' && { fields: w.fields }) } as Write, time, { actor: 'her' }, this.types(), w.op === 'create' ? w.owner : undefined);
-        trimLog(db, appendLog(db, { time, actor: 'her', op, type: w.type, id: newId, fields: changes }));
+        changes = applyWrite(db, { op, type: def.id, id: newId, ...(stored && { fields: stored }) } as Write, time, { actor: 'her' }, cat.ids(), w.op === 'create' ? w.owner : undefined, label);
+        trimLog(db, appendLog(db, { time, actor: 'her', op, type: def.id, id: newId, fields: changes }));
         touched = true;
       }
       const after = storedRecord(db, newId)!;
+      const shown = fieldsToNames(def, after.fields);
       const done: ActResult = {
-        ok: true, id: newId, title: String(after.fields.title ?? after.fields.body ?? ''), fields: changes,
+        ok: true, id: newId, title: String(shown.title ?? shown.body ?? ''), fields: fieldsToNames(def, changes),
         ...(!unchanged && { undo: { op: w.op, type: w.type, id: newId, updatedAt: after.updatedAt,
-          before: Object.fromEntries(Object.keys(changes).map(k => [k, before?.fields[k] ?? null])) } }),
+          before: fieldsToNames(def, Object.fromEntries(Object.keys(changes).map(k => [k, before?.fields[k] ?? null]))) } }),
       };
       db.runSync('DELETE FROM acts WHERE time<?', new Date(Date.parse(time) - ACT_KEY_DAYS * 86_400_000).toISOString());
       db.runSync('INSERT INTO acts VALUES(?,?,?,?)', r.key, time, written, JSON.stringify(done));
       return done;
     });
-    if (touched) this.changed(w.type);
+    if (touched) this.changed(this.view()[w.type]?.id ?? w.type);
     return result;
   }
   /** The user takes one of her writes back, unless the record has changed since. */
@@ -464,15 +481,17 @@ export class DataStore {
         if (prior) return prior.write === written ? { ok: true as const } : { ok: false as const, reason: 'refused' as const };
         const row = storedRecord(db, u.id);
         if (!row || row.updatedAt !== u.updatedAt) return { ok: false as const, reason: 'changed' as const };
-        const entry = { time, actor: 'user' as const, type: u.type, id: u.id };
+        const view = this.view(), cat = this.catalog();
+        const def = view[u.type] ?? reject('Unknown record type ' + u.type);
+        const entry = { time, actor: 'user' as const, type: def.id, id: u.id };
         let bytes: number;
         if (u.op === 'delete') {
           db.runSync('UPDATE records SET deletedAt=NULL,updatedAt=? WHERE id=?', nextStamp(db, u.id, time), u.id);
           keep(db, { actor: 'user' }, 'restore', row, u.id, time);
           bytes = appendLog(db, { ...entry, op: 'restore', fields: {} });
         } else {
-          const w: Write = u.op === 'create' ? { op: 'remove', type: u.type, id: u.id } : { op: 'update', type: u.type, id: u.id, fields: u.before };
-          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time, { actor: 'user' }, this.types()) });
+          const w: Write = u.op === 'create' ? { op: 'remove', type: def.id, id: u.id } : { op: 'update', type: def.id, id: u.id, fields: fieldsToIds(def, u.before) };
+          bytes = appendLog(db, { ...entry, op: w.op, fields: applyWrite(db, w, time, { actor: 'user' }, cat.ids(), 'user', cat.label(view, def.id)) });
         }
         trimLog(db, bytes);
         db.runSync('INSERT INTO acts VALUES(?,?,?,?)', key, time, written, '{}');
@@ -483,7 +502,7 @@ export class DataStore {
       if (e instanceof DataError && e.code === 'data_rejected') return { ok: false, reason: 'refused' };
       throw e;
     }
-    if (touched) this.changed(u.type);
+    if (touched) this.changed(this.view()[u.type]?.id ?? u.type);
     return result;
   }
 
@@ -507,12 +526,51 @@ export class DataStore {
         `SELECT ${RECORD_COLUMNS} FROM records WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC,id LIMIT ?`, limit).map(decodeRecord),
     }));
   }
+  /** The live records of a type, by ids, oldest first. */
+  liveRecords(typeId: string, limit = 10_001): StoredRecord[] {
+    return this.read(db => db.getAllSync<Parameters<typeof decodeRecord>[0]>(
+      `SELECT ${RECORD_COLUMNS} FROM records WHERE type=? AND deletedAt IS NULL ORDER BY createdAt,id LIMIT ?`, typeId, limit).map(decodeRecord));
+  }
+  /** Puts a type back as a backup held it, unless it is live. */
+  bringBackType(entry: Entry, actor: 'user' | 'her', time = new Date().toISOString()) {
+    void actor;
+    const done = this.write(db => reviveType(db, entry, time));
+    if (done) this.structuresChanged(new Set([entry.id]));
+    return done;
+  }
+  /** Tells open rooms and her that these types changed. */
+  structuresChanged(ids: Set<string>) {
+    this.typesChanged();
+    if (ids.size) this.notify(ids);
+  }
+  /** Removed types, latest first; each comes back with its records (§5.11). */
+  removedTypes() {
+    return this.read(db => removedTypes(db));
+  }
+  /** Fields structure changes removed, latest first. */
+  removedFields() {
+    return this.read(db => removedFields(db));
+  }
+  /** Puts a removed field back with its values. Null when there is none by that name. */
+  restoreField(type: string, field: string, actor: 'user' | 'her', time = new Date().toISOString()) {
+    const result = this.write(db => restoreRemovedField(db, type, field, actor, time));
+    if (result) this.structuresChanged(new Set([result.type]));
+    return result;
+  }
+  /** Brings a removed type back from the trash. Null when there is none by that name. */
+  restoreType(name: string, actor: 'user' | 'her', time = new Date().toISOString()) {
+    const result = this.write(db => restoreRemovedType(db, name, actor, time));
+    this.typesChanged();
+    if (result) this.notify(new Set([result.type]));
+    return result;
+  }
   /** Physically deletes what is in the trash. Only the user's tap calls this. */
   emptyTrash(): number {
     return this.write(db => {
       const n = db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM records WHERE deletedAt IS NOT NULL')!.n;
       db.runSync('DELETE FROM kept WHERE id IN (SELECT id FROM records WHERE deletedAt IS NOT NULL)');
       db.runSync('DELETE FROM records WHERE deletedAt IS NOT NULL');
+      db.runSync('DELETE FROM structure_records WHERE id NOT IN (SELECT id FROM records)');
       return n;
     });
   }

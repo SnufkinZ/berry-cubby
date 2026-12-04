@@ -72,7 +72,9 @@ function home(scripts = true) {
       here: () => ({ room: 'board', page: 'main', params: {} }),
       move: (room, to) => { moved.push([room, to]); return true; },
       drafts: draftStore(files),
-      types: () => store.storedTypes(),
+      catalog: () => store.catalog(),
+      records: (t) => store.liveRecords(t),
+      settle: (s) => engine.settle(s),
     }),
     ...recordTools(store),
     manualTool,
@@ -219,18 +221,34 @@ describe('types', () => {
     title: { kind: 'text', required: true }, amount: { kind: 'money', required: true }, kind: { kind: 'choice', choices: ['food', 'travel'] }, on: { kind: 'date' },
   } };
   const button = { op: 'add', parent: 'root', at: { last: true }, node: { type: 'button', id: 'new.1', text: 'Add', on: { click: 'add' } } };
-  const script = (fields: string) => ({ op: 'script', script: `const n = useState('n', 0)
-function add() { db.insert('expense', ${fields}) }` });
+  const script = (fields: string, type = 'expense') => ({ op: 'script', script: `const n = useState('n', 0)\nfunction add() { db.insert('${type}', ${fields}) }` });
   const good = script("{ title: 'Lunch', amount: { minor: 1250, currency: 'EUR' }, kind: 'food' }");
   const run = (h: Home, ops: unknown[]) => h.tool('room.change').run({ ...change(h.history.head('board').version, ops, 'expenses'), tells: 'You can add expenses.' }, signal, ctx());
+  const spend = (h: Home, fields: Record<string, unknown>) => h.store.act({ key: `s${++n}`, write: { op: 'create', type: 'expense', owner: 'user', fields: fields as never } });
+  const amounts = (h: Home) => h.store.records({ type: 'expense' }).items.map((r) => r.amount);
+  const step = (h: Home, kind: 'undo' | 'redo', expect: number) =>
+    h.history[kind]({ room: 'board', request: h.history.requestId(), actor: 'user', size: 'small', base: h.history.head('board').version, expect });
+  /** A room with an expense type whose amounts are text. */
+  async function textAmounts(...values: string[]) {
+    const h = home();
+    expect((await run(h, [{ op: 'type.put', name: 'expense', fields: { title: { kind: 'text', required: true }, amount: { kind: 'text' } } }])).ok).toBe(true);
+    values.forEach((amount, i) => spend(h, { title: 'Item ' + i, amount }));
+    return h;
+  }
+  const toMoney = { op: 'type.put', name: 'expense', replace: true, fields: { title: { kind: 'text', required: true }, amount: { kind: 'money', required: true } },
+    convert: "(r) => ({ ...r, amount: { minor: Math.round(Number(r.amount) * 100), currency: 'EUR' } })" };
 
-  it('adds an expense type and the code that uses it in one version', async () => {
+  it('adds an expense type and the code that uses it in one version, with permanent ids', async () => {
     const h = home();
     const result = await run(h, [expense, button, good]);
     expect(result.ok).toBe(true);
-    expect(h.history.head('board')).toMatchObject({ version: 2, document: { types: { expense: expense.fields } } });
+    expect(h.history.head('board')).toMatchObject({ version: 2, document: { types: { expense: { id: 't1', fields: {
+      title: { id: 'f1', kind: 'text' }, amount: { id: 'f2', kind: 'money' }, kind: { id: 'f3' }, on: { id: 'f4' } } } } } });
     expect(h.store.storedTypes()).toEqual({ expense: expense.fields });
-    expect(h.history.head('board').document.script).toContain("db.insert('expense'");
+    spend(h, { title: 'Lunch', amount: { minor: 1250, currency: 'EUR' } });
+    const [row] = h.db.connection.getAllSync<{ type: string; fields: string }>("SELECT type,fields FROM records WHERE type='t1'");
+    expect(JSON.parse(row.fields)).toEqual({ f1: 'Lunch', f2: { minor: 1250, currency: 'EUR' } });
+    expect(h.store.records({ type: 'expense' }).items[0]).toMatchObject({ type: 'expense', title: 'Lunch', amount: { minor: 1250, currency: 'EUR' } });
   });
 
   it('leaves neither the type nor the code when either fails', async () => {
@@ -251,30 +269,76 @@ function add() { db.insert('expense', ${fields}) }` });
     }
   });
 
-  it('keeps the type after Undo, and lets a type only grow', async () => {
-    const h = home();
-    await run(h, [expense, button, good]);
-    const offer = h.history.undo({ room: 'board', request: h.history.requestId(), actor: 'user', size: 'small', base: 2, expect: 2 });
-    expect(offer.ok).toBe(true);
-    expect(h.history.head('board').document.types).toBeUndefined();
-    expect(h.store.storedTypes()).toHaveProperty('expense');
-    const changed = await run(h, [{ op: 'type.put', name: 'expense', fields: { amount: { kind: 'number' } } }]);
-    expect(changed.ok).toBe(false);
-    expect(changed.output).toMatch(/amount/);
-    const required = await run(h, [{ op: 'type.put', name: 'expense', fields: { note: { kind: 'text', required: true } } }]);
-    expect(required.ok).toBe(false);
-    const grown = await run(h, [{ op: 'type.put', name: 'expense', fields: { note: { kind: 'text' } } }]);
-    expect(grown.ok).toBe(true);
-    expect(Object.keys(h.store.storedTypes().expense)).toEqual(['title', 'amount', 'kind', 'on', 'note']);
+  it('makes text amounts money with convert, tried on all records first; Undo and Redo take it back and forth', async () => {
+    const h = await textAmounts('12.5', '3');
+    const result = await run(h, [toMoney]);
+    expect(result.output).toMatch(/expense: 2 of 2 records converted/);
+    expect(result.ok).toBe(true);
+    expect(amounts(h)).toEqual([{ minor: 1250, currency: 'EUR' }, { minor: 300, currency: 'EUR' }]);
+    const v = h.history.head('board').version;
+    expect(step(h, 'undo', v).ok).toBe(true);
+    expect(amounts(h)).toEqual(['12.5', '3']);
+    expect(h.store.storedTypes().expense.amount).toEqual({ kind: 'text' });
+    expect(step(h, 'redo', v).ok).toBe(true);
+    expect(amounts(h)).toEqual([{ minor: 1250, currency: 'EUR' }, { minor: 300, currency: 'EUR' }]);
   });
 
-  it('gives a built-in type her own field, never changes its own', async () => {
+  it('changes nothing when a record does not convert, unless she keeps the failed ones', async () => {
+    const h = await textAmounts('12.5', 'lots');
+    const refused = await run(h, [toMoney]);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toMatch(/1 of 2 records converted, 1 failed[\s\S]*amount/);
+    expect(amounts(h)).toEqual(['12.5', 'lots']);
+    const kept = await run(h, [{ ...toMoney, failed: 'keep' }]);
+    expect(kept.ok).toBe(true);
+    expect(amounts(h)).toEqual([{ minor: 1250, currency: 'EUR' }, 'lots']);
+  });
+
+  it('without convert, keeps what fits and puts the rest in the trash; a removed field comes back with its values', async () => {
+    const h = await textAmounts('12.5');
+    const refused = await run(h, [{ op: 'type.put', name: 'expense', replace: true, fields: { title: { kind: 'text', required: true }, amount: { kind: 'money', required: true } } }]);
+    expect(refused.output).toMatch(/1 of 1 expense records do not fit/);
+    expect((await run(h, [{ op: 'type.put', name: 'expense', replace: true, fields: { title: { kind: 'text', required: true } } }])).ok).toBe(true);
+    expect(h.store.records({ type: 'expense' }).items[0]).not.toHaveProperty('amount');
+    expect(h.store.removedFields()).toMatchObject([{ type: 'expense', field: 'amount', records: 1 }]);
+    expect(h.store.restoreField('expense', 'amount', 'her')).toMatchObject({ restored: 1 });
+    expect(amounts(h)).toEqual(['12.5']);
+  });
+
+  it('renames fields and types, keeping ids and values; hides a field from rooms', async () => {
+    const h = await textAmounts('7');
+    expect((await run(h, [{ op: 'type.put', name: 'expense', replace: true, rename: { amount: 'price' }, fields: { title: { kind: 'text', required: true }, price: { kind: 'text' } } }])).ok).toBe(true);
+    expect(h.store.records({ type: 'expense' }).items[0]).toMatchObject({ price: '7' });
+    expect((await run(h, [{ op: 'type.rename', name: 'expense', to: 'spending' }])).ok).toBe(true);
+    expect(h.store.records({ type: 'spending' }).items[0]).toMatchObject({ type: 'spending', price: '7' });
+    expect(h.store.view()).not.toHaveProperty('expense');
+    expect((await run(h, [{ op: 'type.put', name: 'spending', replace: true, fields: { title: { kind: 'text', required: true }, price: { kind: 'text', hidden: true } } }])).ok).toBe(true);
+    const room = { id: 'r', hash: 'h', data: { read: ['spending'], write: ['spending'] } };
+    expect(h.store.query(room, { type: 'spending' })).toMatchObject({ items: [{ title: 'Item 0' }] });
+    expect((h.store.query(room, { type: 'spending' }) as { items: object[] }).items[0]).not.toHaveProperty('price');
+    expect(h.store.records({ type: 'spending' }).items[0]).toMatchObject({ price: '7' });
+  });
+
+  it('removes a type to the trash, and brings it back with its records', async () => {
+    const h = await textAmounts('1', '2');
+    expect((await run(h, [{ op: 'type.remove', name: 'expense' }])).ok).toBe(true);
+    expect(h.store.view()).not.toHaveProperty('expense');
+    expect(h.store.removedTypes()).toMatchObject([{ name: 'expense', records: 2 }]);
+    expect(h.store.restoreType('expense', 'her')).toMatchObject({ left: [] });
+    expect(amounts(h)).toEqual(['1', '2']);
+  });
+
+  it('keeps an added type after Undo, and gives a built-in type her field only', async () => {
     const h = home();
+    await run(h, [expense, button, good]);
+    expect(step(h, 'undo', 2).ok).toBe(true);
+    expect(h.history.head('board').document.types).toBeUndefined();
+    expect(h.store.storedTypes()).toHaveProperty('expense');
+    expect((await run(h, [{ op: 'type.put', name: 'expense', fields: { amount: { kind: 'number' } } }])).output).toMatch(/replace: true/);
     expect((await run(h, [{ op: 'type.put', name: 'task', fields: { mood: { kind: 'choice', choices: ['calm', 'busy'] } } }])).ok).toBe(true);
-    expect(h.store.storedTypes()).toEqual({ task: { mood: { kind: 'choice', choices: ['calm', 'busy'] } } });
-    const id = usersTask(h);
-    expect(h.store.record(id)!.fields).not.toHaveProperty('mood');
-    expect((await run(h, [{ op: 'type.put', name: 'task', fields: { title: { kind: 'number' } } }])).ok).toBe(false);
+    expect(h.store.storedTypes().task).toEqual({ mood: { kind: 'choice', choices: ['calm', 'busy'] } });
+    expect((await run(h, [{ op: 'type.put', name: 'task', replace: true, fields: { title: { kind: 'number' } } }])).ok).toBe(false);
+    expect((await run(h, [{ op: 'type.remove', name: 'task' }])).ok).toBe(false);
   });
 });
 

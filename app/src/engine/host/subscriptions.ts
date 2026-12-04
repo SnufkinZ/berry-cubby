@@ -1,4 +1,3 @@
-import { compileQuery } from '../../data/query';
 import { DataError, reject, type Results, type Subscription, type TypeName } from '../../data/schema';
 import { grant } from '../../data/permissions';
 import type { DataStore } from '../../data/store';
@@ -17,7 +16,7 @@ export class Subscriptions {
       if (!id || ids.has(id)) reject('Invalid subscription id');
       ids.add(id);
       grant(this.pkg.data, query.type, false);
-      compileQuery(query);
+      this.store.checkQuery(this.pkg, query);
     }
   }
   adopt(list?: Subscription[]) {
@@ -30,10 +29,11 @@ export class Subscriptions {
     }
     this.entries = next;
   }
+  /** `types`: the ids of the types that changed. */
   invalidate(types: Set<TypeName>) {
     let matched = false;
     for (const entry of this.entries.values()) {
-      if (types.has(entry.query.type)) {
+      if (types.has(this.store.view(this.pkg)[entry.query.type]?.id ?? entry.query.type)) {
         entry.dirty = 'write';
         matched = true;
       }

@@ -1,5 +1,6 @@
 import type { PatchFailure, RoomUi, StructuralPatch } from '../blocks/overlay';
 import type { DataManifest } from '../protocol/persistence';
+import type { Converted } from '../data/structures';
 
 export interface RoomDocument extends RoomUi {
   blocks?: true;
@@ -23,6 +24,8 @@ interface Edit {
 }
 export interface Change extends Edit {
   patch: StructuralPatch;
+  /** What her convert functions made of the records, by type id (data layer §4.1.1). */
+  converted?: Record<string, Converted>;
   reason?: string;
   importance?: 'low' | 'normal' | 'high';
 }

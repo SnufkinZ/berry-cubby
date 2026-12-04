@@ -2,7 +2,8 @@
 import type { Art } from '../blocks/types';
 import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
 import { DataError } from '../data/schema';
-import { putTypes, type DataStore, type SqlConnection } from '../data/store';
+import type { DataStore, SqlConnection } from '../data/store';
+import { applyStructure, revertStructures } from '../data/structures';
 import { historyLimits } from '../protocol/persistence';
 import { compare, ids } from './compare';
 import { canonical, formatOne, hashObject, readDocument, readObject, saveDocument } from './objects';
@@ -267,6 +268,7 @@ export class RoomHistory {
   }
   private submit(c: Command): Result {
     let event: HistoryEntry | undefined;
+    let changedTypes = new Set<string>();
     const result = this.store.write((db): Result => {
       const { room, kind } = c;
       const request = c.kind === 'change' ? c.patch.id : c.request;
@@ -339,8 +341,9 @@ export class RoomHistory {
       const affectsHers = affectsHerWork(db, room, differences);
       const n = s.head + 1,
         time = new Date().toISOString();
-      // The store gets the room's types with its version (data layer §4.1.1).
-      if (after.types) putTypes(db, after.types, room, time);
+      // Structures change with the version that changes them, and go back and forth with it (data layer §4.1.1).
+      if (c.kind === 'change') changedTypes = applyStructure(db, c.patch.ops, { room, version: n, actor: c.actor, time }, c.converted);
+      else if (c.kind === 'undo' || c.kind === 'redo') changedTypes = revertStructures(db, room, c.expect, c.kind === 'undo', c.actor, time).changed;
       const manifest = saveDocument(db, after);
       const id = hashObject({ room, n, parent: parent.id, manifest, kind, time });
       db.runSync(
@@ -379,7 +382,7 @@ export class RoomHistory {
       event = entry(version(db, room, n)!);
       return { ok: true, version: n };
     });
-    this.store.typesChanged?.();
+    this.store.structuresChanged?.(changedTypes);
     if (event) this.notify(c.room, event);
     return result;
   }

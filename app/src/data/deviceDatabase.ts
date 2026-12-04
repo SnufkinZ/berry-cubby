@@ -62,6 +62,11 @@ async function openCopy(bytes: Uint8Array): Promise<OpenCopy & { db: SQLiteDatab
     async records() {
       return (await db.getAllAsync<Parameters<typeof decodeRecord>[0]>(`SELECT ${RECORD_COLUMNS} FROM records`)).map(decodeRecord);
     },
+    async types() {
+      // A backup made before types had ids holds none by id.
+      const rows = await db.getAllAsync<{ id: string; name: string; def: string; removed: string | null }>('SELECT id,name,def,removed FROM types').catch(() => []);
+      return rows.map((r) => ({ id: r.id, name: r.name, def: JSON.parse(r.def), removed: r.removed }));
+    },
     close: () => db.closeAsync(),
   };
 }

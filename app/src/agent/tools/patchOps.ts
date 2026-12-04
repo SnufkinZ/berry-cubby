@@ -8,7 +8,8 @@ import type { TextPart } from '../../template/ast';
 import type { parseExpr, parseHandler } from '../../template/expr';
 import type { herScript } from '../../template/script';
 import { writtenScript } from '../../template/storedScript';
-import { addsOnly, BUILT_IN, checkTypeSpec, typesWith, type TypeSpec } from '../../data/schema';
+import { Catalog } from '../../data/catalog';
+import { typeOps, type Convert } from './typeOps';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -16,7 +17,7 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 const NEW = /^new\.([1-9]\d*)$/;
 const MAX_DEPTH = 20;
 
-export type OpsResult = { ok: true; ops: PatchOp[]; names: string[] } | { ok: false; error: string };
+export type OpsResult = { ok: true; ops: PatchOp[]; names: string[]; converts?: Convert[] } | { ok: false; error: string };
 
 /** The template's own expression parser, loaded when she first changes a room. */
 export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof parseHandler; herScript: typeof herScript }
@@ -25,9 +26,9 @@ export interface ExprParser { parseExpr: typeof parseExpr; parseHandler: typeof 
 export interface RoomCode {
   script: string;
   data?: DataManifest;
-  /** The room's own types, and the store's (data layer §4.1.1). */
+  /** The types the room is bound to, and the store's (data layer §4.1.1). */
   types?: RoomTypes;
-  stored?: Record<string, TypeSpec>;
+  catalog?: Catalog;
 }
 
 export const MAX_SCRIPT_BYTES = 32 * 1024;
@@ -188,20 +189,15 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
     written = now.split(find).join(by);
   };
 
-  const pending: Record<string, TypeSpec> = {};
-  const typePut = (op: Obj, where: string): Obj[] => {
-    if (!code) { fail(where, 'you cannot define record types on this device'); return []; }
-    const name = String(op.name);
-    const own = typesWith(code.stored, code.types as Record<string, TypeSpec>, pending);
-    const problem = checkTypeSpec(name, op.fields, typesWith(code.stored, code.types as Record<string, TypeSpec>, pending, { [name]: op.fields as TypeSpec }))
-      ?? addsOnly(name, own(name), op.fields as TypeSpec);
-    if (problem) { fail(where, problem); return []; }
-    pending[name] = { ...pending[name], ...(op.fields as TypeSpec) };
-    return [{ op: 'type.put', name, fields: op.fields }];
-  };
+  const types = code && typeOps(code.catalog ?? new Catalog([]), code.types);
+  let typed = false;
   const ops = input.flatMap((op, i): Obj[] => {
     const where = `ops[${i}]`;
-    if (isObj(op) && op.op === 'type.put') return typePut(op, where);
+    if (isObj(op) && (op.op === 'type.put' || op.op === 'type.rename' || op.op === 'type.remove')) {
+      if (!types) { fail(where, 'you cannot define record types on this device'); return []; }
+      typed = true;
+      return types.read(op, problem => fail(where, problem));
+    }
     if (isObj(op) && (op.op === 'script' || op.op === 'script.edit')) {
       script(op, where);
       return [];
@@ -212,14 +208,17 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
     if (new TextEncoder().encode(written).length > MAX_SCRIPT_BYTES) fail('script', `is larger than ${MAX_SCRIPT_BYTES / 1024} KiB`);
     else {
       try {
-        ops.push({ op: 'script', ...parser.herScript(written, code.data, [...new Set([...Object.keys(BUILT_IN), ...Object.keys(code.stored ?? {}), ...Object.keys(code.types ?? {}), ...Object.keys(pending)])]) });
+        const made = parser.herScript(written, code.data, types!.known());
+        ops.push({ op: 'script', ...made });
+        ops.push(...types!.bind(made.data));
       } catch (e) {
         fail('script', e instanceof Error ? e.message : 'cannot be read');
       }
     }
   }
+  if (code && typed && written === undefined && !error) ops.push(...types!.bind(code.data));
   if (error) return { ok: false, error };
-  return { ok: true, ops: ops as unknown as PatchOp[], names: [...names].map(([from, to]) => `${from} = ${to}`) };
+  return { ok: true, ops: ops as unknown as PatchOp[], names: [...names].map(([from, to]) => `${from} = ${to}`), ...(types?.converts.length && { converts: types.converts }) };
 
   function one(op: unknown, where: string): Obj {
     if (!isObj(op)) {
@@ -255,7 +254,7 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
         return { op: 'art.put', name: target('name'), art: op.art };
       case 'art.remove': return { op: 'art.remove', name: target('name') };
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit, type.put' : ''}`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
         return {};
     }
   }

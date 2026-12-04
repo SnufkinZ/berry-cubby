@@ -49,7 +49,10 @@ export type PatchOp =
   | { op: 'art.put'; name: string; art: Art }
   | { op: 'art.remove'; name: string }
   | { op: 'script'; script: string; data?: DataManifest }
-  | { op: 'type.put'; name: string; fields: RoomTypes[string] };
+  /** Binds the room to a type by this name; with `change`, the store also puts the definition (data layer §4.1.1). */
+  | { op: 'type.put'; name: string; type: RoomTypes[string]; change?: true; base?: string; failed?: 'keep'; convert?: string }
+  /** Unbinds a name; with `remove`, the store removes the type. */
+  | { op: 'type.drop'; name: string; id?: string; remove?: true };
 
 export type PatchFailure = 'missing-target' | 'duplicate-id' | 'bad-place' | 'not-allowed';
 
@@ -238,10 +241,16 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
     }
     case 'type.put': {
       if (room.script === undefined) throw new Fail('not-allowed');
-      const before = room.types?.[op.name] ?? {};
-      for (const [key, field] of Object.entries(op.fields))
-        if (Object.hasOwn(before, key) && JSON.stringify(before[key]) !== JSON.stringify(field)) throw new Fail('not-allowed');
-      room.types = { ...room.types, [op.name]: { ...before, ...structuredCopy(op.fields) } };
+      room.types = { ...room.types, [op.name]: structuredCopy(op.type) };
+      return;
+    }
+    case 'type.drop': {
+      if (room.script === undefined) throw new Fail('not-allowed');
+      if (room.types && Object.hasOwn(room.types, op.name)) {
+        const { [op.name]: _, ...rest } = room.types;
+        if (Object.keys(rest).length) room.types = rest;
+        else delete room.types;
+      }
       return;
     }
     case 'script': {

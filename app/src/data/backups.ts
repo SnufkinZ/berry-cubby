@@ -3,6 +3,7 @@
  * Rooms' code never reaches them.
  */
 import { DataError } from './schema';
+import type { Entry } from './catalog';
 import type { DataStore, StoredRecord } from './store';
 
 export type BackupTag = 'change' | 'day' | 'week' | 'month';
@@ -21,6 +22,8 @@ export interface OpenCopy {
   /** Throws when the copy is damaged. */
   verify(): Promise<void>;
   records(): Promise<StoredRecord[]>;
+  /** Her types as the copy holds them. */
+  types?(): Promise<Entry[]>;
   close(): Promise<void>;
 }
 export interface BackupVault {
@@ -53,7 +56,7 @@ export function expired(list: BackupInfo[]): string[] {
   return list.filter((b) => !kept.has(b.id)).map((b) => b.id);
 }
 
-export type RestoreResult = { ok: true; restored: number } | { ok: false; reason: 'no-backup' | 'unknown' | 'damaged' };
+export type RestoreResult = { ok: true; restored: number } | { ok: false; reason: 'no-backup' | 'unknown' | 'damaged' } | { ok: false; reason: 'taken'; detail: string };
 
 export class Backups {
   private queue: Promise<unknown> = Promise.resolve();
@@ -120,12 +123,16 @@ export class Backups {
 
   /** The records a backup holds. */
   async read(id: string): Promise<StoredRecord[] | null> {
+    return (await this.copy(id))?.records ?? null;
+  }
+  /** The records and types a backup holds. */
+  async copy(id: string): Promise<{ records: StoredRecord[]; types: Entry[] } | null> {
     const bytes = await (await this.s.vault()).bytes(id);
     if (!bytes) return null;
     const copy = await this.s.open(bytes);
     try {
       await copy.verify();
-      return await copy.records();
+      return { records: await copy.records(), types: (await copy.types?.()) ?? [] };
     } finally {
       await copy.close();
     }
@@ -134,15 +141,27 @@ export class Backups {
   /** Brings records back as the backup holds them. Records it does not hold stay as they are. */
   restore(r: { backup: string; actor: 'user' | 'her'; type?: string; id?: string }): Promise<RestoreResult> {
     return this.serial(async () => {
-      let found: StoredRecord[] | null;
+      let held: Awaited<ReturnType<Backups['copy']>>;
       try {
-        found = await this.read(r.backup);
+        held = await this.copy(r.backup);
       } catch {
         return { ok: false, reason: 'damaged' };
       }
-      if (!found) return { ok: false, reason: 'unknown' };
+      if (!held) return { ok: false, reason: 'unknown' };
+      const found = held.records;
+      // A type is named as the backup names it; its definition comes back with it when the store no longer has it.
+      const entry = r.type === undefined ? undefined : held.types.find((t) => t.name === r.type);
+      const typeId = entry?.id ?? r.type;
       if (!(await this.make(['change']))) return { ok: false, reason: 'no-backup' };
-      const wanted = found.filter((x) => (r.type === undefined || x.type === r.type) && (r.id === undefined || x.id === r.id)
+      if (entry) {
+        try {
+          this.s.store.bringBackType(entry, r.actor);
+        } catch (e) {
+          if (e instanceof DataError && e.code === 'data_rejected') return { ok: false, reason: 'taken', detail: e.message };
+          throw e;
+        }
+      }
+      const wanted = found.filter((x) => (typeId === undefined || x.type === typeId) && (r.id === undefined || x.id === r.id)
         // What the backup already held as removed is not taken away again.
         && x.deletedAt === null);
       if (r.id !== undefined && !wanted.length) return { ok: false, reason: 'unknown' };

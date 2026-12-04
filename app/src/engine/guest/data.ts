@@ -1,7 +1,7 @@
 import { computed, readonly, shallowRef, type ShallowRef, type ComputedRef } from '@vue/reactivity';
 import { dataLimits } from '../../protocol/persistence';
 import type { Turn } from '../types';
-import { DataError, fieldsFor, isObject, typesWith, type TypeSpec, type Types, type DataManifest, type Query, type Results, type Subscription, type TypeName, type Write } from '../../data/schema';
+import { DataError, fieldsFor, isObject, specsOf, typesWith, type Bindings, type Types, type DataManifest, type Query, type Results, type Subscription, type TypeName, type Write } from '../../data/schema';
 import { grant } from '../../data/permissions';
 
 type Source = Query | (() => Query | null);
@@ -23,10 +23,10 @@ export class GuestData {
   private inserted = 0;
   private failure?: Error;
   get limitFailure() { return this.failure instanceof DataError && this.failure.code === 'data_limit'; }
-  /** Built-in types and the room's own; the host knows the rest and checks every write again. */
+  /** Built-in types and the ones the room is bound to; the host knows the rest and checks every write again. */
   private types: Types;
-  constructor(private manifest?: DataManifest, own?: Record<string, TypeSpec>) {
-    this.types = typesWith(own);
+  constructor(private manifest?: DataManifest, own?: Bindings) {
+    this.types = typesWith(specsOf(own));
   }
   /** Checks what the guest knows of the type; fields it does not know go to the host. */
   private fields(type: TypeName, input: unknown, insert: boolean) {

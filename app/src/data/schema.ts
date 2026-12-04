@@ -1,4 +1,4 @@
-import type { FieldPatch, Fields, TypeName } from '../protocol/persistence';
+import type { FieldPatch, Fields, RoomTypes, TypeName } from '../protocol/persistence';
 export type { DataManifest, FieldPatch, Fields, Money, Query, Results, Row, Subscription, TypeName, Value, Write } from '../protocol/persistence';
 
 /** Record types and their fields (docs/design_data_layer.md §4.1, §4.1.1). */
@@ -9,10 +9,18 @@ export interface FieldSpec {
   required?: true;
   /** For `choice` and `choices`. */
   choices?: string[];
-  /** For `ref`: the type it points to. */
+  /** For `ref`: the type it points to (its name in a spec she writes, its id in a `FieldDef`). */
   of?: TypeName;
+  /** Kept in the records, out of every room's reach (§4.1.1). */
+  hidden?: true;
 }
 export type TypeSpec = Record<string, FieldSpec>;
+/** A field with its permanent id. */
+export interface FieldDef extends FieldSpec { id: string }
+/** A type with its permanent id and its fields by name; `seq` is the last field number used. */
+export interface TypeDef { id: string; fields: Record<string, FieldDef>; seq?: number }
+/** Types by the names someone sees them by. */
+export type Bindings = Record<TypeName, TypeDef>;
 /** Finds a type by name; undefined when there is none. */
 export type Types = (type: TypeName) => TypeSpec | undefined;
 
@@ -24,6 +32,17 @@ export const BUILT_IN: Record<string, TypeSpec> = {
   event: { title: { kind: 'text', required: true }, start: { kind: 'datetime', required: true }, end: { kind: 'datetime' }, allDay: { kind: 'boolean' }, place: { kind: 'text' } },
 };
 export const builtIn: Types = type => (Object.hasOwn(BUILT_IN, type) ? BUILT_IN[type] : undefined);
+/** A built-in type and its own fields have their names as ids, so records from before keep their shape. */
+export const BUILT_IN_DEFS: Bindings = Object.fromEntries(Object.entries(BUILT_IN).map(([name, spec]) =>
+  [name, { id: name, fields: Object.fromEntries(Object.entries(spec).map(([key, f]) => [key, { ...f, id: key }])) }]));
+
+/** Specs by name from bindings: `of` becomes the name the bindings give that type; hidden fields are left out unless asked for. */
+export function specsOf(given: Bindings | RoomTypes | undefined, hidden = false): Record<string, TypeSpec> {
+  const bindings = given as Bindings | undefined;
+  const names = new Map(Object.entries(bindings ?? {}).filter(([, d]) => d && typeof d.id === 'string').map(([name, d]) => [d.id, name]));
+  return Object.fromEntries(Object.entries(bindings ?? {}).filter(([, d]) => isObject(d) && isObject(d.fields)).map(([name, d]) => [name, Object.fromEntries(
+    Object.entries(d.fields).filter(([, f]) => hidden || !f.hidden).map(([key, { id: _, ...f }]) => [key, f.of === undefined ? f : { ...f, of: names.get(f.of) ?? f.of }]))]));
+}
 
 export const TYPE_LIMITS = { types: 64, fields: 32, choices: 32, name: 32 };
 const NAME = /^[a-z][a-z0-9_]*$/;
@@ -99,24 +118,29 @@ export function valueFor(field: FieldSpec | Kind, value: unknown): Fields[string
  * Checks a write's fields against the type. `lenient`: the guest's early check,
  * which leaves fields it does not know to the host.
  */
-export function fieldsFor(type: TypeName, input: unknown, insert: true, types?: Types, lenient?: boolean): Fields;
-export function fieldsFor(type: TypeName, input: unknown, insert: boolean, types?: Types, lenient?: boolean): FieldPatch;
-export function fieldsFor(type: TypeName, input: unknown, insert: boolean, types: Types = builtIn, lenient = false): FieldPatch {
+export function fieldsFor(type: TypeName, input: unknown, insert: true, types?: Types, lenient?: boolean, label?: (key: string) => string): Fields;
+export function fieldsFor(type: TypeName, input: unknown, insert: boolean, types?: Types, lenient?: boolean, label?: (key: string) => string): FieldPatch;
+export function fieldsFor(type: TypeName, input: unknown, insert: boolean, types: Types = builtIn, lenient = false, label: (key: string) => string = k => k): FieldPatch {
   const spec = specOf(types, type);
   if (!isObject(input)) reject('Expected record fields');
   const result: FieldPatch = {};
   for (const [key, v] of Object.entries(input)) {
     if (!Object.hasOwn(spec, key)) {
       if (lenient && !SYSTEM.has(key)) { result[key] = v as Fields[string]; continue; }
-      reject('Unknown field ' + key);
+      reject('Unknown field ' + label(key));
     }
     const field = spec[key];
     const optional = !field.required && field.kind !== 'boolean';
-    result[key] = !insert && optional && v === null ? null : valueFor(field, v);
+    try {
+      result[key] = !insert && optional && v === null ? null : valueFor(field, v);
+    } catch (e) {
+      if (e instanceof DataError) reject(`${label(key)}: ${e.message}`);
+      throw e;
+    }
   }
   if (insert) for (const [key, field] of Object.entries(spec)) {
     if (Object.hasOwn(result, key)) continue;
-    if (field.required) reject('Missing field ' + key);
+    if (field.required) reject('Missing field ' + label(key));
     if (field.kind === 'boolean') result[key] = false;
   }
   return result;
@@ -131,8 +155,10 @@ export function checkTypeSpec(name: string, spec: unknown, types: Types): string
     const at = `${name}.${key}`;
     if (!isName(key)) return `field ${at}: lowercase letters, digits and _, starting with a letter, not a system field name`;
     if (!isObject(f) || !KINDS.includes(f.kind as Kind)) return `field ${at}: kind is one of ${KINDS.join(', ')}`;
-    if (Object.keys(f).some(k => !['kind', 'required', 'choices', 'of'].includes(k))) return `field ${at}: only kind, required, choices and of`;
+    if (Object.keys(f).some(k => !['kind', 'required', 'choices', 'of', 'hidden'].includes(k))) return `field ${at}: only kind, required, choices, of and hidden`;
     if (f.required !== undefined && f.required !== true) return `field ${at}: required is true or absent`;
+    if (f.hidden !== undefined && f.hidden !== true) return `field ${at}: hidden is true or absent`;
+    if (f.hidden && f.required) return `field ${at}: a hidden field cannot be required; nothing could write it`;
     const choosing = f.kind === 'choice' || f.kind === 'choices';
     if (choosing !== (f.choices !== undefined)) return `field ${at}: choices go with kind choice or choices, and only there`;
     if (choosing) {
@@ -146,8 +172,9 @@ export function checkTypeSpec(name: string, spec: unknown, types: Types): string
   return undefined;
 }
 
-const same = (a: FieldSpec, b: FieldSpec) => a.kind === b.kind && !!a.required === !!b.required && a.of === b.of
-  && JSON.stringify(a.choices ?? []) === JSON.stringify(b.choices ?? []);
+export const sameField = (a: FieldSpec, b: FieldSpec) => a.kind === b.kind && !!a.required === !!b.required && a.of === b.of
+  && !!a.hidden === !!b.hidden && JSON.stringify(a.choices ?? []) === JSON.stringify(b.choices ?? []);
+const same = sameField;
 /** Whether `next` only adds to `old`: a field that exists stays as it is, a new one is not required. */
 export function addsOnly(name: string, old: TypeSpec | undefined, next: TypeSpec): string | undefined {
   if (!old) return undefined;
@@ -156,7 +183,7 @@ export function addsOnly(name: string, old: TypeSpec | undefined, next: TypeSpec
       if (f.required) return `field ${name}.${key}: a field added to a type that exists cannot be required; its records have no value for it`;
       continue;
     }
-    if (!same(old[key], f)) return `field ${name}.${key} exists as ${JSON.stringify(old[key])}; it cannot be changed yet`;
+    if (!same(old[key], f)) return `field ${name}.${key} exists as ${JSON.stringify(old[key])}; to change it, give the whole type with replace: true`;
   }
   return undefined;
 }

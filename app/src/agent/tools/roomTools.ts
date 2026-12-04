@@ -3,7 +3,8 @@ import type { CheckRequest, CheckResult } from '../../checker/checker';
 import { findingLines } from '../../checker/findings';
 import { applyOverlay, type PatchOp } from '../../blocks/overlay';
 import type { RoomDocument } from '../../history/types';
-import type { TypeSpec } from '../../data/schema';
+import { Catalog, type Catalog as CatalogType } from '../../data/catalog';
+import type { StoredRecord } from '../../data/store';
 import type { RoomHistory } from '../../history/RoomHistory';
 import type { Params } from '../../protocol';
 import type { BodyPlacement } from '../../shell/body';
@@ -13,6 +14,8 @@ import type { Tool, ToolContext, ToolResult } from '../runner/agentMind';
 import { DataError } from '../../data/schema';
 import { joinOps, renamed, type DraftStore } from './drafts';
 import { readOps, type ExprParser, type OpsResult } from './patchOps';
+import { tryConverts } from './convert';
+import type { Convert } from './typeOps';
 
 export interface RoomToolDeps {
   /** The installed rooms, and whether each is her own. */
@@ -23,7 +26,7 @@ export interface RoomToolDeps {
   parser(): Promise<ExprParser>;
   /** Whether she may write code here. */
   scripts: boolean;
-  /** Copies the data before she changes code. */
+  /** Copies the data before she changes code or structures; false when no copy could be made. */
   backup?(): Promise<unknown>;
   check(r: CheckRequest): Promise<CheckResult>;
   view(r: ViewRequest): Promise<string>;
@@ -32,8 +35,11 @@ export interface RoomToolDeps {
   here(): { room: string; page: string; params: Params } | undefined;
   move(room: string, to: BodyPlacement): boolean;
   drafts: DraftStore;
-  /** Her record types in the store. */
-  types?(): Record<string, TypeSpec>;
+  /** The store's types (data layer §4.1.1). */
+  catalog?(): CatalogType;
+  /** The live records of a type, and the sandbox her convert functions run in. */
+  records?(typeId: string): StoredRecord[];
+  settle?(script: string): Promise<{ ok: true; state: Record<string, unknown> } | { ok: false; detail: string }>;
 }
 
 /** The room with a patch on it, or nothing when it does not fit. */
@@ -99,7 +105,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     const again = draft !== 'use' && !!kept?.calls.includes(ctx.key);
     const onlyDraft = draft === 'use' && Array.isArray(ops) && !ops.length;
     const read: OpsResult = used ? { ok: true, ops: used.ops, names: [] } : again ? { ok: true, ops: kept!.ops, names: [] }
-      : onlyDraft ? { ok: true, ops: [], names: [] } : readOps(ops, id, await d.parser(), d.scripts ? { ...at, stored: d.types?.() } : undefined);
+      : onlyDraft ? { ok: true, ops: [], names: [] } : readOps(ops, id, await d.parser(), d.scripts ? { ...at, catalog: d.catalog?.() } : undefined);
     const whole = !read.ok ? [] : used || again ? read.ops : joinOps(earlier, read.ops);
     const told = used ? used.tells : tells?.trim() || from?.tells;
     const codes = whole.some((op) => op.op === 'script');
@@ -141,14 +147,57 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       await d.drafts.write(room, { ...drafts!, uses: { ...drafts!.uses, [ctx.key]: { id, base, ops: whole, ...(told && { tells: told }) } } });
     if (checked.size === 'major' && !ctx.consented)
       return { ok: false, output: '', effort: 'medium', consent: { question: reason, about: { kind: 'room', room }, target: { kind: 'room', room, base } } };
-    if (codes) await d.backup?.();
-    const result = d.history.change({
-      room, base, patch, actor: 'her', size: checked.size, reason, ...(importance && { importance }), ...(ctx.consented && { consent: true as const }),
-    });
-    if (result.ok) return done(result.version, findingLines([], checked.warnings));
+    const structure = whole.some((op) => (op.op === 'type.put' && op.change) || (op.op === 'type.drop' && op.remove));
+    const saved = codes || structure ? await d.backup?.() : undefined;
+    if (structure && saved === false) return fail('Not changed: no backup of the data could be made, and a change of structures needs one. Try again later.');
+    const notes: string[] = [];
+    let converted;
+    const converts = convertsIn(whole);
+    if (converts.length) {
+      if (!d.records || !d.settle) return fail('convert cannot run on this device');
+      const tried = await tryConverts(converts, { records: d.records, settle: d.settle, parser: d.parser, catalog: () => d.catalog?.() ?? new Catalog([]) });
+      const keep = whole.some((op) => op.op === 'type.put' && op.failed === 'keep');
+      if (tried.failed && !keep) return fail(['Not changed:', ...tried.lines, "Fix convert, or add failed: 'keep' to leave the failed records as they are."].join('\n'));
+      notes.push(...tried.lines);
+      converted = tried.converted;
+    }
+    let result;
+    try {
+      result = d.history.change({
+        room, base, patch, actor: 'her', size: checked.size, reason, ...(importance && { importance }), ...(ctx.consented && { consent: true as const }),
+        ...(converted && { converted }),
+      });
+    } catch (e) {
+      if (e instanceof DataError && e.code === 'data_rejected') return fail('Not changed: ' + e.message);
+      throw e;
+    }
+    if (result.ok && structure) notes.push(...usedElsewhere(room, whole));
+    if (result.ok) return done(result.version, [...notes, ...findingLines([], checked.warnings)]);
     if (result.reason === 'stale') return fail(`stale: the room is now at version ${result.head}. View it again.`);
     if (result.reason === 'pinned') return fail(`pinned by the user: ${result.nodes.join(', ')}`);
     return fail(result.reason);
+  }
+
+  /** The convert functions in a patch, with the definitions they go from and to. */
+  function convertsIn(ops: PatchOp[]): Convert[] {
+    const cat = d.catalog?.();
+    return ops.flatMap((op) => op.op === 'type.put' && op.change && typeof op.convert === 'string' && cat?.def(op.type.id)
+      ? [{ name: op.name, id: op.type.id, from: cat.def(op.type.id)!, to: op.type as Convert['to'], source: op.convert }] : []);
+  }
+  /** Other rooms whose code uses a type the change changed (data layer §4.1.1, other rooms). */
+  function usedElsewhere(room: string, ops: PatchOp[]): string[] {
+    const ids = new Set(ops.flatMap((op) => (op.op === 'type.put' && op.change ? [op.type.id] : op.op === 'type.drop' && op.remove && op.id ? [op.id] : [])));
+    const cat = d.catalog?.();
+    const lines: string[] = [];
+    for (const r of d.rooms()) {
+      if (r.id === room) continue;
+      let doc: RoomDocument;
+      try { doc = d.history.head(r.id).document; } catch { continue; }
+      const names = [...(doc.data?.read ?? []), ...(doc.data?.write ?? [])];
+      const uses = names.filter((n) => ids.has(doc.types?.[n]?.id ?? cat?.byName(n)?.id ?? ''));
+      if (uses.length) lines.push(`${r.id} uses ${[...new Set(uses)].join(', ')}; look at it.`);
+    }
+    return lines;
   }
 
   return [

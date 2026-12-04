@@ -10,10 +10,14 @@ const SHOWN = 20;
 const CUT = 60;
 const cut = (s: string) => (Array.from(s).length > CUT ? Array.from(s).slice(0, CUT - 1).join('') + '…' : s);
 const fieldsText = (f: FieldPatch) => JSON.stringify(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v])));
-const recordText = (r: StoredRecord) => `${r.type} ${r.id} ${r.owner}${r.deletedAt ? ` removed ${r.deletedAt}` : ''} ${fieldsText(r.fields)}`;
+const recordText = (r: StoredRecord & { typeName?: string }) => `${r.typeName ?? r.type} ${r.id} ${r.owner}${r.deletedAt ? ` removed ${r.deletedAt}` : ''} ${fieldsText(r.fields)}`;
 const limited = { type: 'integer', minimum: 1, maximum: 100 };
 
 export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory): Tool[] {
+  /** Records by the names she sees now. */
+  const shown = (r: StoredRecord) => recordText(store.named(r));
+  /** A type's id now, for filters by name. */
+  const idOf = (type?: string) => (type === undefined ? undefined : store.view(undefined, true)[type]?.id ?? store.removedTypes().find((t) => t.name === type)?.id ?? type);
   /** When the code of that version ran: until the next version that changed the code. */
   function ran(room: string, version: number) {
     const [from, ...later] = rooms.history(room, version - 1);
@@ -23,16 +27,17 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
   }
 
   async function restore(args: unknown): Promise<ToolResult> {
-    const a = args as { from: 'history' | 'trash' | 'room' | 'backup'; seq?: number; id?: string; room?: string; since?: string; version?: number; backup?: string; type?: TypeName };
+    const a = args as { from: 'history' | 'trash' | 'room' | 'backup'; seq?: number; id?: string; room?: string; since?: string; version?: number; backup?: string; type?: TypeName; field?: string };
     const need = (key: 'seq' | 'id' | 'room' | 'since' | 'backup'): ToolResult => ({ ok: false, output: `from ${a.from} needs ${key}` });
     if (a.from === 'backup') {
       if (!a.backup) return need('backup');
       const r = await backups.restore({ backup: a.backup, actor: 'her', ...(a.type && { type: a.type }), ...(a.id && { id: a.id }) });
       if (r.ok) return { ok: true, output: `${r.restored} records brought back.` };
+      if (r.reason === 'taken') return { ok: false, output: `Nothing was changed: ${r.detail}.` };
       return { ok: false, output: { unknown: 'Not in that backup.', damaged: 'That backup cannot be read. Try another.', 'no-backup': 'Nothing was changed: the state now could not be backed up first.' }[r.reason] };
     }
     if (a.from === 'history' && a.seq === undefined) return need('seq');
-    if (a.from === 'trash' && !a.id) return need('id');
+    if (a.from === 'trash' && !a.id && !a.type) return need('id');
     if (a.from === 'room' && !a.room) return need('room');
     const time = a.from === 'room' && a.version !== undefined ? ran(a.room!, a.version) : null;
     if (a.from === 'room' && a.version !== undefined && !time) return { ok: false, output: `${a.room} has no version ${a.version}.` };
@@ -42,8 +47,18 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
       const { restored, left } = store.takeBackRoom({ room: a.room!, ...(time ?? { since: new Date(a.since!).toISOString() }), actor: 'her' });
       return { ok: true, output: [`${restored.length} records put back.`, ...(left.length ? [`Left alone, because something else wrote them since: ${left.slice(0, SHOWN).join(', ')}`] : [])].join('\n') };
     }
+    if (a.from === 'trash' && !a.id && a.field) {
+      const back = store.restoreField(a.type!, a.field, 'her');
+      if (!back) return { ok: false, output: `No removed field ${a.type}.${a.field} in the trash.` };
+      return { ok: true, output: `${a.type}.${a.field} is back; ${back.restored} records have their values again.` };
+    }
+    if (a.from === 'trash' && !a.id) {
+      const back = store.restoreType(a.type!, 'her');
+      if (!back) return { ok: false, output: `No removed type ${a.type} in the trash.` };
+      return { ok: true, output: [`${a.type} is back, with its records.`, ...(back.left.length ? [`Left alone, because something else wrote them since: ${back.left.slice(0, SHOWN).join(', ')}`] : [])].join('\n') };
+    }
     const found = store.putBack(a.from === 'history' ? { seq: a.seq! } : { id: a.id! }, 'her');
-    return found ? { ok: true, output: recordText(found) } : { ok: false, output: 'Not found.' };
+    return found ? { ok: true, output: shown(found) } : { ok: false, output: 'Not found.' };
   }
 
   return [
@@ -65,14 +80,23 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
         const a = args as { what: 'changes' | 'trash'; type?: TypeName; id?: string; room?: string; limit?: number };
         if (a.what === 'trash') {
           const { total, items } = store.trash(a.limit ?? SHOWN);
-          const shown = items.filter((r) => (!a.type || r.type === a.type) && (!a.id || r.id === a.id));
-          return { ok: true, output: [`${total} in the trash.`, ...shown.map(recordText)].join('\n') };
+          const types = store.removedTypes().filter((t) => !a.type || t.name === a.type);
+          const id = idOf(a.type);
+          const records = items.filter((r) => (!id || r.type === id) && (!a.id || r.id === a.id));
+          return { ok: true, output: [
+            ...types.map((t) => `type ${t.name} removed ${t.removed}, ${t.records} records; data.restore from trash with type brings it back`),
+            ...store.removedFields().filter((f) => !a.type || f.type === a.type)
+              .map((f) => `field ${f.type}.${f.field} removed ${f.removed}, values of ${f.records} records; data.restore from trash with type and field brings it back`),
+            `${total} records in the trash.`, ...records.map(shown)].join('\n') };
         }
         const { what: _, limit, ...filter } = a;
-        const list = store.kept({ ...filter, limit: limit ?? SHOWN });
+        const list = store.kept({ ...filter, ...(filter.type && { type: idOf(filter.type) }), limit: limit ?? SHOWN });
         return {
           ok: true,
-          output: list.length ? list.map((k) => `seq ${k.seq} ${k.time} ${k.room ? `room ${k.room}` : k.actor} ${k.op} ${k.type} ${k.id} before: ${k.before ? `${k.before.deletedAt ? 'removed ' : ''}${fieldsText(k.before.fields)}` : 'did not exist'}`).join('\n') : 'None.',
+          output: list.length ? list.map((k) => {
+            const before = k.before && store.named(k.before);
+            return `seq ${k.seq} ${k.time} ${k.room ? `room ${k.room}` : k.actor} ${k.op} ${before?.typeName ?? k.type} ${k.id} before: ${before ? `${before.deletedAt ? 'removed ' : ''}${fieldsText(before.fields)}` : 'did not exist'}`;
+          }).join('\n') : 'None.',
         };
       }),
     },
@@ -90,18 +114,19 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
         }
         const records = await backups.read(a.backup).catch(() => null);
         if (!records) return { ok: false, output: 'That backup cannot be read.' };
-        const shown = records.filter((r) => !a.type || r.type === a.type);
-        return { ok: true, output: [`${shown.length} records`, ...shown.slice(0, a.limit ?? SHOWN).map(recordText)].join('\n') };
+        const id = idOf(a.type);
+        const held = records.filter((r) => !id || r.type === id);
+        return { ok: true, output: [`${held.length} records`, ...held.slice(0, a.limit ?? SHOWN).map(shown)].join('\n') };
       }),
     },
     {
       spec: {
         name: 'data.restore',
-        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id. room: take back everything a room wrote since a time, or while the code of one version ran. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
+        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id, a removed type with its records by type, or a removed field with its values by type and field. room: take back everything a room wrote since a time, or while the code of one version ran. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
         parameters: {
           type: 'object',
           properties: {
-            from: { type: 'string', enum: ['history', 'trash', 'room', 'backup'] }, seq: { type: 'integer' }, id: { type: 'string' },
+            from: { type: 'string', enum: ['history', 'trash', 'room', 'backup'] }, seq: { type: 'integer' }, id: { type: 'string' }, field: { type: 'string', description: 'with trash and type: a removed field' },
             room: { type: 'string' }, since: { type: 'string', description: 'ISO 8601 instant' }, version: { type: 'integer' }, backup: { type: 'string' }, type: { type: 'string' },
           },
           required: ['from'],

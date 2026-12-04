@@ -7,7 +7,7 @@ import { hashObject } from '../history/objects';
 import type { HistoryEntry, Provenance, RoomDocument } from '../history/types';
 import type { Box, PageBox } from '../render/blocks/pageLayout';
 import type { Row, TypeName } from '../protocol/persistence';
-import { typesWith, type TypeSpec } from '../data/schema';
+import { specsOf, typesWith } from '../data/schema';
 import type { TreeNode } from '../template/ast';
 import { exprText, handlerText } from '../template/exprText';
 import { writtenScript } from '../template/storedScript';
@@ -260,7 +260,7 @@ function data(c: Ctx): string {
   if (!types.length) return 'this room reads no records';
   return types.map(type => {
     const { total, items } = c.src.records(c.room, c.document, type);
-    const spec = typesWith(c.document.types as Record<string, TypeSpec> | undefined)(type);
+    const spec = typesWith(specsOf(c.document.types))(type);
     const key = Object.keys(spec ?? items[0] ?? {}).find(f => !['title', 'body', 'id', 'type', 'owner', 'createdAt', 'updatedAt'].includes(f));
     const shown = items.slice(0, 5).map(row => {
       const title = row.title ?? row.body ?? row.id;

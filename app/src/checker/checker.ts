@@ -8,6 +8,7 @@ import type { StylePack } from '../blocks/types';
 import { compare } from '../history/compare';
 import { canonical } from '../history/objects';
 import type { Actor, Provenance, RoomDocument, Size } from '../history/types';
+import type { RoomTypes } from '../protocol/persistence';
 import type { Params } from '../protocol';
 import type { Expr, TreeNode } from '../template/ast';
 import { TrialFailed, type Render, type VariantName } from '../view/trialRender';
@@ -48,7 +49,7 @@ export interface CheckerSources {
   pack(): Promise<StylePack>;
   render(r: { room: string; page: string; params: Params; document: RoomDocument; variant: VariantName }): Promise<Render>;
   /** Runs changed code before it is committed; without it, code is only drawn. */
-  tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params }): Promise<Finding[]>;
+  tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<Finding[]>;
   timeoutMs?: number;
 }
 
@@ -116,8 +117,12 @@ export function createChecker(src: CheckerSources) {
         }
         const vocabulary = checkVocabulary(document, pack);
         if (vocabulary.some(f => f.severity === 'error')) return { ...refuse(vocabulary, [], document), size, sizeReasons: reasons };
-        const tried = head.document.script !== document.script
-          ? await src.tryCode?.({ room: r.room, before: head.document, document, params: page => (r.instance?.page === page ? r.instance.params : {}) }) ?? [] : [];
+        // A structure change is tried with the room's code too, over the structure it would make (data layer §4.1.1).
+        const pending = Object.fromEntries(r.patch.ops.flatMap(op => (op.op === 'type.put' && op.change ? [[op.name, op.type]] : [])));
+        const structure = r.patch.ops.some(op => (op.op === 'type.put' && op.change) || (op.op === 'type.drop' && op.remove));
+        const tried = head.document.script !== document.script || structure
+          ? await src.tryCode?.({ room: r.room, before: head.document, document, params: page => (r.instance?.page === page ? r.instance.params : {}),
+            ...(Object.keys(pending).length && { pending }) }) ?? [] : [];
         if (tried.some(f => f.severity === 'error')) return { ...refuse([...vocabulary, ...tried], [], document), size, sizeReasons: reasons };
         const rendered = document.blocks ? await layout(r, head.document, document) : [];
         const findings = [...vocabulary, ...tried, ...mergeVariants(rendered)];

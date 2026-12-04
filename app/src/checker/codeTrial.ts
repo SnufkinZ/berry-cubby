@@ -3,6 +3,7 @@ import type { TrialAct, TrialInstance, TrialResult } from '../engine/host/layer'
 import type { RoomPackage } from '../engine/types';
 import { packageFromDocument } from '../history/packages';
 import type { RoomDocument } from '../history/types';
+import type { RoomTypes } from '../protocol/persistence';
 import type { NodeId, Params, RenderNode } from '../protocol';
 import type { SkyReading } from '../blocks/skyClock';
 import type { Finding } from './findings';
@@ -30,9 +31,9 @@ const source = (id: NodeId) => plain(id).split('#')[0];
 const detail = (r: Extract<TrialResult, { ok: false }>) => `${r.reason}: ${r.detail}`;
 
 export function createCodeTrial(expand: Expand, where: Where) {
-  return async (r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params }): Promise<Finding[]> => {
+  return async (r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<Finding[]> => {
     const findings: Finding[] = [];
-    const pkg = packageFromDocument(r.room, r.document);
+    const pkg = { ...packageFromDocument(r.room, r.document), ...(r.pending && { pending: r.pending }) };
     const old = packageFromDocument(r.room, r.before);
     const acts: { page: string; at: Awaited<ReturnType<Where>>; act: TrialAct; copy: boolean }[] = [];
     for (const { name: page } of r.document.pages) {

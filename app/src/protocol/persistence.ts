@@ -15,9 +15,14 @@ export interface StoredCheckpoint {
   random: number;
 }
 
-/** The types a room's code defines (docs/design_data_layer.md §4.1.1). */
-export type RoomTypes = Record<string, Record<string, { kind: string; required?: true; choices?: string[]; of?: string }>>;
-export interface StorageRoom { id: string; hash: string; data?: DataManifest; types?: RoomTypes }
+/**
+ * The types a room's code uses, by the names it uses, with their permanent ids
+ * (docs/design_data_layer.md §4.1.1). `of` holds a type id.
+ */
+export type RoomTypes = Record<string, { id: string; seq?: number;
+  fields: Record<string, { id: string; kind: string; required?: true; choices?: string[]; of?: string; hidden?: true }> }>;
+/** `pending`: the structure a change not yet committed would make; only its code trial passes it. */
+export interface StorageRoom { id: string; hash: string; data?: DataManifest; types?: RoomTypes; pending?: RoomTypes }
 export type TypeName = string;
 export type Money = { minor: number; currency: string };
 export type Value = string | boolean | number | Money | string[];

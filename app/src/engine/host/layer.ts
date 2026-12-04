@@ -277,7 +277,7 @@ class Connection implements LogicConnection {
           this.emit(m);
         }
         if (result.writes?.length && this.store) {
-          const types = new Set(result.writes.map(w => w.type));
+          const types = this.store.typeIds(this.pkg, result.writes.map(w => w.type));
           this.store.listeners.forEach(listener => listener(types));
         }
         this.queueRefresh();
@@ -530,6 +530,23 @@ export type TrialInstance = Omit<PageInstance, 'instance'>;
 export type TrialAct = Extract<RenderMessage, { type: 'event' | 'input' }>;
 export interface TrialExpansion {
   expand(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; acts?: readonly TrialAct[] }): Promise<TrialResult>;
+  /** Loads a script with no pages in a scratch runtime and gives its state; nothing is kept (data layer §4.1.1, convert). */
+  settle(script: string): Promise<{ ok: true; state: Record<string, unknown> } | { ok: false; detail: string }>;
+}
+
+async function settleScript(core: EngineCore, script: string): Promise<Awaited<ReturnType<TrialExpansion['settle']>>> {
+  let id: number | undefined;
+  try {
+    id = await core.create(limits);
+    const pkg: RoomPackage = { format: 1, id: 'settle', hash: 'settle', pages: [], script };
+    const turn: Turn = { kind: 'load', guest, pkg, props: {}, now: new Date().toISOString(), seed: 0, budgetMs: limits.loadMs };
+    const result: Result = JSON.parse(await core.run(id, JSON.stringify(turn)));
+    return result.ok ? { ok: true, state: result.checkpoint.state as Record<string, unknown> } : { ok: false, detail: `${result.reason}: ${result.detail}` };
+  } catch (e) {
+    return { ok: false, detail: e instanceof Error ? e.message : 'failed' };
+  } finally {
+    if (id !== undefined) core.destroy(id);
+  }
 }
 
 /** Runs a scratch runtime: load from the committed checkpoint, open one page, settle its queries, do the acts, discard. */
@@ -596,7 +613,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
       apply(done);
       const writes = done.writes ?? [];
       turns.push({ writes, now: at, prefix });
-      subscriptions?.invalidate(new Set(writes.map(w => w.type)));
+      subscriptions?.invalidate(store!.typeIds(pkg, writes.map(w => w.type)));
       for (let rounds = 0; store && subscriptions; rounds++) {
         if (rounds > dataLimits.dataTurns) throw new DataError('data_limit', 'Queries kept changing during the trial');
         const data = store.rehearse(pkg, done.checkpoint, turns, () => subscriptions.read());
@@ -625,6 +642,9 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
   return {
     expand({ pkg, instance, sky, acts }) {
       return new Promise<TrialResult>(resolve => schedule(async () => resolve(await expandTrial(core, store, pkg, instance, sky, acts))));
+    },
+    settle(script) {
+      return new Promise(resolve => schedule(async () => resolve(await settleScript(core, script))));
     },
     open(room, props = {}) {
       const pkg = Object.hasOwn(bundled, room.id) ? bundled[room.id] : external?.enabled() ? external.resolve(room.id) : undefined;
