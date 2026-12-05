@@ -36,6 +36,11 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
       if (r.reason === 'taken') return { ok: false, output: `Nothing was changed: ${r.detail}.` };
       return { ok: false, output: { unknown: 'Not in that backup.', damaged: 'That backup cannot be read. Try another.', 'no-backup': 'Nothing was changed: the state now could not be backed up first.' }[r.reason] };
     }
+    if (a.from === 'trash' && a.room && !a.id && !a.type) {
+      const back = rooms.bringBack(a.room);
+      if (back.ok) return { ok: true, output: `${a.room} is back, in the rooms list. dock.arrange can put it in the dock.` };
+      return { ok: false, output: back.reason === 'too-many' ? 'Too many rooms of yours are in use. Remove one first.' : `No removed room ${a.room} in the trash.` };
+    }
     if (a.from === 'history' && a.seq === undefined) return need('seq');
     if (a.from === 'trash' && !a.id && !a.type) return need('id');
     if (a.from === 'room' && !a.room) return need('room');
@@ -65,7 +70,7 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
     {
       spec: {
         name: 'data.history',
-        description: 'What records were before they were written: newest first, each with a seq for data.restore. what: changes (kept 90 days) or trash (removed records).',
+        description: 'What records were before they were written: newest first, each with a seq for data.restore. what: changes (kept 90 days) or trash (removed records, types, fields and rooms).',
         parameters: {
           type: 'object',
           properties: {
@@ -83,7 +88,9 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
           const types = store.removedTypes().filter((t) => !a.type || t.name === a.type);
           const id = idOf(a.type);
           const records = items.filter((r) => (!id || r.type === id) && (!a.id || r.id === a.id));
+          const gone = a.type || a.id ? [] : rooms.herRooms({ removed: true }).filter((r) => r.removed && (!a.room || r.room === a.room));
           return { ok: true, output: [
+            ...gone.map((r) => `room ${r.room} "${r.title}" removed ${r.removed}; data.restore from trash with room brings it back`),
             ...types.map((t) => `type ${t.name} removed ${t.removed}, ${t.records} records; data.restore from trash with type brings it back`),
             ...store.removedFields().filter((f) => !a.type || f.type === a.type)
               .map((f) => `field ${f.type}.${f.field} removed ${f.removed}, values of ${f.records} records; data.restore from trash with type and field brings it back`),
@@ -122,7 +129,7 @@ export function dataTools(store: DataStore, backups: Backups, rooms: RoomHistory
     {
       spec: {
         name: 'data.restore',
-        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id, a removed type with its records by type, or a removed field with its values by type and field. room: take back everything a room wrote since a time, or while the code of one version ran. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
+        description: 'Get data back. from history: one record as it was before seq. trash: one removed record by id, a removed type with its records by type, a removed field with its values by type and field, or a removed room by room. room: take back everything a room wrote since a time, or while the code of one version ran. backup: one record (id), one type, or everything; records made since stay. A backup is made first.',
         parameters: {
           type: 'object',
           properties: {

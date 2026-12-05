@@ -9,8 +9,9 @@ import { createDialogHistory } from './dialogHistory';
 
 type Anchor = { x: number; y: number; width: number; height: number };
 
-export function ProfileMenu({ onProfile, onArrange, children }: {
+export function ProfileMenu({ onProfile, onRooms, onArrange, children }: {
   onProfile: () => void;
+  onRooms?: () => void;
   onArrange?: () => void;
   children?: ReactNode;
 }) {
@@ -28,7 +29,7 @@ export function ProfileMenu({ onProfile, onArrange, children }: {
   }, [history]);
 
   function open() {
-    if (!onArrange) return onProfile();
+    if (!onArrange && !onRooms) return onProfile();
     avatar.current?.measureInWindow((x, y, width, height) => {
       if (!avatar.current) return;
       history.opened();
@@ -42,14 +43,14 @@ export function ProfileMenu({ onProfile, onArrange, children }: {
   const menuWidth = Math.min(224, width - 2 * space.s);
   return <>
     <Pressable ref={avatar} role="button" aria-label={t('shell.profile')} onPress={open}
-      aria-expanded={onArrange ? !!anchor : undefined}
+      aria-expanded={onArrange || onRooms ? !!anchor : undefined}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
       {children ?? <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: s['action-soft'],
         alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="person" size={20} color={s['action-soft-ink']} />
       </View>}
     </Pressable>
-    {anchor && onArrange && (
+    {anchor && (onArrange || onRooms) && (
       <Modal visible transparent animationType="none" onRequestClose={() => close()}>
         <View style={{ flex: 1 }}>
           <Pressable role="button" aria-label={t('shell.dialog_close')} onPress={() => close()}
@@ -64,10 +65,14 @@ export function ProfileMenu({ onProfile, onArrange, children }: {
               style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s }}>
               <Text>{t('shell.profile_title')}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => close(onArrange)}
+            {onRooms ? <Pressable accessibilityRole="button" onPress={() => close(onRooms)}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s }}>
+              <Text>{t('shell.rooms_title')}</Text>
+            </Pressable> : null}
+            {onArrange ? <Pressable accessibilityRole="button" onPress={() => close(onArrange)}
               style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: space.s }}>
               <Text>{t('shell.arrange_page')}</Text>
-            </Pressable>
+            </Pressable> : null}
           </View>
         </View>
       </Modal>

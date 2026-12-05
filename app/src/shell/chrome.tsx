@@ -19,7 +19,8 @@ import { columnWidth } from '../render/layout/RoomFrame';
 import { ChromeArt } from './ChromeArt';
 import { useBlockChromeLook } from './blockChromeLook';
 import { DOCK_GAP, DOCK_HEIGHT, dockCentre } from './chromeGeometry';
-import { DOCK, MAX_DOCK_SLOTS, ROOMS } from './config';
+import { MAX_DOCK_SLOTS } from './config';
+import { dockSlots, useRegistry } from './registry';
 import { roomUsesBlocks } from './roomHistory';
 import { ProfileMenu } from './ProfileMenu';
 import { useShell } from './ShellProvider';
@@ -76,11 +77,12 @@ export function Dock() {
     !(top?.kind === 'room' && top.sheet && Platform.OS !== 'web');
   const { pack, art, variant } = useBlockChromeLook();
   const pixel = blockDock && variant === 'pixel' ? art : undefined;
+  useRegistry();
   const items = [
-    ...DOCK.filter((d) => ROOMS[d.room])
+    ...dockSlots()
       .slice(0, MAX_DOCK_SLOTS)
-      .map((d) => ({ id: d.room, icon: d.icon, label: shell.text(d.label), active: top?.kind === 'room' && top.room === d.room })),
-    { id: 'chat', icon: 'chat' as const, label: t('shell.chat'), active: top?.kind === 'chat' },
+      .map((d) => ({ id: d.room, icon: d.icon, herArt: d.art, label: shell.text(d.label), active: top?.kind === 'room' && top.room === d.room })),
+    { id: 'chat', icon: 'chat' as const, herArt: undefined, label: t('shell.chat'), active: top?.kind === 'chat' },
   ];
   const fill = blur ? chrome.dock : chrome.dockSolid;
   const w = Math.max(0, columnWidth(width) - space.m * 2);
@@ -169,7 +171,9 @@ export function Dock() {
                     : blockDock && it.active && !pixel ? { transform: [{ translateY: -12 }] } : undefined
                 }
               >
-                {glyph && art
+                {it.herArt && pack
+                  ? <ChromeArt art={it.herArt} pack={pack} fit={28} />
+                  : glyph && art
                   ? <ChromeArt art={glyph} pack={pack} unit={halfPt(scale)} ink={it.active ? art.inkActive : art.inkMuted} />
                   : <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />}
               </View>
@@ -218,7 +222,7 @@ export function HeaderRow({ title, profile, reserveBack, onHeight, arranging, on
           <Text>{t('shell.arrange_done')}</Text>
         </Pressable>
       ) : profile ? (
-        <ProfileMenu key={onArrange ? "arrange" : "profile"} onProfile={shell.openProfile} onArrange={onArrange} />
+        <ProfileMenu key={onArrange ? "arrange" : "profile"} onProfile={shell.openProfile} onRooms={shell.openRooms} onArrange={onArrange} />
       ) : null}
     </View>
   );

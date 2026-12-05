@@ -17,6 +17,8 @@ interface Manifest {
   script: string;
   data?: RoomDocument['data'];
   types?: RoomDocument['types'];
+  title?: string;
+  icon?: string;
 }
 export function saveDocument(db: SqlConnection, doc: RoomDocument): string {
   function put(value: unknown) {
@@ -33,6 +35,8 @@ export function saveDocument(db: SqlConnection, doc: RoomDocument): string {
     script: put(doc.script),
     data: doc.data,
     ...(doc.types && { types: doc.types }),
+    ...(doc.title !== undefined && { title: doc.title }),
+    ...(doc.icon !== undefined && { icon: doc.icon }),
   };
   return put(manifest);
 }
@@ -45,6 +49,8 @@ export const formatOne: Adapter = (m, read) => ({
   script: read(m.script),
   ...(m.data && { data: m.data }),
   ...(m.types && { types: m.types }),
+  ...(m.title !== undefined && { title: m.title }),
+  ...(m.icon !== undefined && { icon: m.icon }),
 });
 export function readObject<T>(db: SqlConnection, key: string): T {
   // One web SQLite worker reply is bounded. A page or art object can span several replies.

@@ -27,7 +27,11 @@ import { WayBack } from './WayBack';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
 import { BlockTopBand } from './BlockTopBand';
 import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
-import { ROOMS, WORLD } from './config';
+import { DOCK, ROOMS, WORLD } from './config';
+import { ChromeArt } from './ChromeArt';
+import { useBlockChromeLook } from './blockChromeLook';
+import { dockRooms, registryRooms, roomIcon, useRegistry } from './registry';
+import { Icon } from '../design/icons';
 import { useMessages } from './conversation';
 import { Composer, MessageBubble, TypingBubble } from './her';
 import { entryFromRoute } from './routes';
@@ -252,6 +256,40 @@ export function ProfileScreen() {
       <Button tone="soft" onPress={() => router.push('/settings')}>
         {t('shell.settings')}
       </Button>
+    </ScreenFrame>
+  );
+}
+
+/** Every room in the registry, dock rooms first (navigation §4.2). */
+export function RoomsScreen() {
+  const shell = useShell();
+  const t = useT();
+  const s = useTheme().semantic;
+  const { pack } = useBlockChromeLook();
+  useRegistry();
+  const docked = dockRooms();
+  return (
+    <ScreenFrame title={t('shell.rooms_title')}>
+      <Card padding="s">
+        {registryRooms().map((room) => {
+          const entry = ROOMS[room];
+          const title = entry?.title ? shell.text(entry.title) : room;
+          const art = roomIcon(room);
+          const icon = DOCK.find((d) => d.room === room)?.icon ?? 'home';
+          return (
+            <Pressable key={room} role="button" aria-label={title} onPress={() => shell.openRoom(room)} testID={`rooms-${room}`}
+              style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.s }}>
+              <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+                {art && pack ? <ChromeArt art={art} pack={pack} fit={28} /> : <Icon name={icon} color={s['ink-muted']} />}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text>{title}</Text>
+                {docked.includes(room) ? <Text role="caption" color="muted">{t('shell.rooms_in_dock')}</Text> : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </Card>
     </ScreenFrame>
   );
 }

@@ -3,6 +3,8 @@ import type { CheckRequest, CheckResult } from '../../checker/checker';
 import { findingLines } from '../../checker/findings';
 import { applyOverlay, type PatchOp } from '../../blocks/overlay';
 import type { RoomDocument } from '../../history/types';
+import { EMPTY_ROOM, ROOM_ID } from '../../history/emptyRoom';
+import { MAX_HER_ROOMS } from '../../history/RoomHistory';
 import { Catalog, type Catalog as CatalogType } from '../../data/catalog';
 import type { StoredRecord } from '../../data/store';
 import type { RoomHistory } from '../../history/RoomHistory';
@@ -18,8 +20,8 @@ import { tryConverts } from './convert';
 import type { Convert } from './typeOps';
 
 export interface RoomToolDeps {
-  /** The installed rooms, and whether each is her own. */
-  rooms(): { id: string; hers: boolean }[];
+  /** The installed rooms, whether each is her own room, and whether she built it. */
+  rooms(): { id: string; hers: boolean; built?: boolean }[];
   /** Installs a room nobody has opened yet. */
   open(room: string): Promise<void>;
   history: RoomHistory;
@@ -40,6 +42,12 @@ export interface RoomToolDeps {
   /** The live records of a type, and the sandbox her convert functions run in. */
   records?(typeId: string): StoredRecord[];
   settle?(script: string): Promise<{ ok: true; state: Record<string, unknown> } | { ok: false; detail: string }>;
+  /** The saved dock (navigation §4.2); without it she builds rooms only into the rooms list. */
+  dock?: {
+    rooms(): string[];
+    add(room: string): boolean;
+    arrange(rooms: string[]): { ok: true; before: string[]; now: string[] } | { ok: false; error: string };
+  };
 }
 
 /** The room with a patch on it, or nothing when it does not fit. */
@@ -71,6 +79,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
   }
 
   async function change(args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    if ((args as { create?: unknown }).create != null) return build(args, ctx);
     const { room, base, ops, reason, importance, tells, draft } = args as { room: string; base: number; ops: unknown; reason: string; tells?: string; draft?: 'new' | 'keep' | 'use' | null; importance?: 'low' | 'normal' | 'high' };
     const unknown = unknownRoom(room);
     if (unknown) return unknown;
@@ -176,6 +185,77 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     if (result.reason === 'stale') return fail(`stale: the room is now at version ${result.head}. View it again.`);
     if (result.reason === 'pinned') return fail(`pinned by the user: ${result.nodes.join(', ')}`);
     return fail(result.reason);
+  }
+
+  /** A room she builds (design_agent §4.5): her ops on the empty room, version 1, behind the user's consent. */
+  async function build(args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    const { room, base, ops, reason, importance, tells, draft, create } = args as {
+      room: string; base: number; ops: unknown; reason: string; tells?: string; draft?: string | null; importance?: 'low' | 'normal' | 'high';
+      create: { title?: unknown; icon?: unknown; dock?: unknown };
+    };
+    if (failures.turn !== ctx.turn) failures = { turn: ctx.turn, rooms: new Map() };
+    const fail = (output: string): ToolResult => {
+      failures.rooms.set(room, (failures.rooms.get(room) ?? 0) + 1);
+      return { ok: false, output, effort: 'high' };
+    };
+    const title = typeof create.title === 'string' ? create.title.trim() : '';
+    if (!title || [...title].length > 40) return fail('create needs "title": the room\'s name in your words, at most 40 characters.');
+    if (create.icon != null && typeof create.icon !== 'string') return fail('create.icon names an art of this change, e.g. "new.1".');
+    if (draft) return fail('A new room cannot be a draft. Build it, look at it with room.look, and change it after.');
+    if (base !== 0) return fail('A new room has base 0.');
+    if (!ROOM_ID.test(room)) return fail('A room id is lowercase letters, digits and dashes, starting with a letter.');
+    const id = ctx.key;
+    const patch = (whole: PatchOp[]) => ({ id, ops: whole });
+    const read: OpsResult = Array.isArray(ops) && !ops.length && create.icon == null ? { ok: true, ops: [], names: [] }
+      : readOps([...(Array.isArray(ops) ? ops : []), ...(typeof create.icon === 'string' ? [{ op: 'room.set', icon: create.icon }] : [])],
+        id, await d.parser(), d.scripts ? { ...EMPTY_ROOM, catalog: d.catalog?.() } : undefined);
+    // A call run again after a restart finds its room built.
+    const built = read.ok ? d.history.committed({ room, patch: patch(read.ops) }) : null;
+    if (built === 'duplicate') return fail('duplicate: this call already made a different change.');
+    if (!built && d.rooms().some((r) => r.id === room)) return fail(`There is a room "${room}" already. Choose another id.`);
+    if (!read.ok) return fail(read.error);
+    const whole = read.ops;
+    const codes = whole.some((op) => op.op === 'script');
+    const told = tells?.trim();
+    if (codes && !told) return fail('A room with code needs "tells": one sentence on what it does for the user.');
+    if (whole.some((op) => op.op === 'type.put' && op.convert)) return fail('A new room has no records to convert. Leave out convert.');
+    const names = read.names.length ? [`Names: ${read.names.join(', ')}`] : [];
+    const deed = { kind: 'room' as const, room, act: 'build' as const, title, ...(codes && { tells: told }) };
+    const done = (notes: string[]): ToolResult => ({
+      ok: true,
+      output: [`Done: ${room} is built, at version 1.`, ...names, ...notes].join('\n'),
+      effort: 'medium',
+      undo: { deed: { ...deed, version: 1 }, action: { kind: 'build', room } },
+    });
+    if (built) return done([]);
+    if ((failures.rooms.get(room) ?? 0) >= MAX_FAILURES)
+      return { ok: false, output: `${MAX_FAILURES} tries at ${room} failed in this turn. Stop here, tell the user plainly if it matters, and write what you learned in your notebook.` };
+    const mine = d.rooms().filter((r) => r.built).length;
+    if (mine >= MAX_HER_ROOMS) return fail(`There are ${MAX_HER_ROOMS} rooms of yours already. Remove one first, with room.remove.`);
+    const checked = await d.check({ room, base: 0, patch: patch(whole), actor: 'her', herRoom: false, create: { title } });
+    if (!checked.ok) return fail(['Not built:', ...findingLines(checked.errors, checked.warnings)].join('\n'));
+    if (!ctx.consented) return { ok: false, output: '', effort: 'medium', consent: { question: reason, about: deed, target: { kind: 'room', room, base: 0 } } };
+    const structure = whole.some((op) => op.op === 'type.put' && op.change);
+    const saved = codes || structure ? await d.backup?.() : undefined;
+    if (structure && saved === false) return fail('Not built: no backup of the data could be made, and new structures need one. Try again later.');
+    let result;
+    try {
+      result = d.history.build({ room, patch: patch(whole), title, consent: true, reason, ...(importance && { importance }) });
+    } catch (e) {
+      if (e instanceof DataError && e.code === 'data_rejected') return fail('Not built: ' + e.message);
+      throw e;
+    }
+    if (!result.ok) {
+      if (result.reason === 'taken') return fail(`The id "${room}" was used by a room before. Choose another.`);
+      if (result.reason === 'too-many') return fail(`There are ${MAX_HER_ROOMS} rooms of yours already. Remove one first.`);
+      if (result.reason === 'apply') return fail(`Not built: operation ${result.op + 1} failed: ${result.failure}.`);
+      return fail(result.reason);
+    }
+    const notes: string[] = [];
+    if (create.dock === true)
+      notes.push(d.dock?.add(room) ? 'It is in the dock.' : 'The dock is full: it is in the rooms list only. dock.arrange can make room.');
+    else notes.push('It is in the rooms list (profile menu, Rooms). create.dock or dock.arrange puts it in the dock.');
+    return done([...notes, ...findingLines([], checked.warnings)]);
   }
 
   /** The convert functions in a patch, with the definitions they go from and to. */
@@ -293,6 +373,17 @@ export function roomTools(d: RoomToolDeps): Tool[] {
             importance: { type: 'string', enum: ['low', 'normal', 'high'] },
             draft: { type: 'string', enum: ['new', 'keep', 'use'], description: 'new: keep these ops as a fresh draft; keep: add them to the draft; use: put the draft in place, with these ops if any. Without it the change is made now' },
             ...(d.scripts && { tells: { type: 'string', minLength: 1, maxLength: 200, description: "when you change code: one sentence, in the user's language, on what works differently for them; they read it" } }),
+            create: {
+              type: 'object',
+              description: 'Build a new room instead: room is a new id (lowercase, digits, dashes), base 0, and the ops go onto an empty room (one page "main" whose root is "page"). The user is always asked first. manual.read "rooms" has an example.',
+              properties: {
+                title: { type: 'string', minLength: 1, maxLength: 40, description: "the room's name, in the user's language" },
+                icon: { type: 'string', description: 'an art of these ops (e.g. "new.1"), at most 16×16 blocks, shown in the dock and the rooms list' },
+                dock: { type: 'boolean', description: 'true: put it in the first free dock slot' },
+              },
+              required: ['title'],
+              additionalProperties: false,
+            },
           },
           required: ['room', 'base', 'ops', 'reason'],
           additionalProperties: false,
@@ -300,6 +391,55 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       },
       run: (args, _signal, ctx) => change(args, ctx),
     },
+    {
+      spec: {
+        name: 'room.remove',
+        description: 'Remove a room you built: it leaves the dock and the rooms list. Its history and the records it wrote stay, and data.restore can bring it back. The user is always asked first.',
+        parameters: {
+          type: 'object',
+          properties: {
+            room: { type: 'string' },
+            reason: { type: 'string', minLength: 1, maxLength: 200, description: "why, in the user's language; they read it" },
+          },
+          required: ['room', 'reason'],
+          additionalProperties: false,
+        },
+      },
+      async run(args, _signal, ctx) {
+        const { room, reason } = args as { room: string; reason: string };
+        const entry = d.rooms().find((r) => r.id === room);
+        const title = entry ? d.history.herRooms().find((h) => h.room === room)?.title : undefined;
+        if (!entry || !title) {
+          // A call run again after a restart finds its room removed.
+          if (d.history.herRooms({ removed: true }).some((h) => h.room === room && h.removed) && ctx.consented) return { ok: true, output: `${room} is removed.` };
+          return { ok: false, output: entry ? `${room} is not a room you built; only those can be removed.` : `No room "${room}".` };
+        }
+        const deed = { kind: 'room' as const, room, act: 'remove' as const, title };
+        const head = d.history.head(room).version;
+        if (!ctx.consented) return { ok: false, output: '', effort: 'medium', consent: { question: reason, about: deed, target: { kind: 'room', room, base: head } } };
+        const result = d.history.removeRoom(room);
+        if (!result.ok) return { ok: false, output: result.reason };
+        return { ok: true, output: `${room} is removed. data.restore with from "trash" and room brings it back.`, undo: { deed, action: { kind: 'remove', room } } };
+      },
+    },
+    ...(d.dock ? [{
+      spec: {
+        name: 'dock.arrange',
+        description: `Arrange the dock: the rooms in its slots, in order, at most 4 (Chat always comes after them). today stays in it. A slot the user pinned stays where it is. Rooms left out are still in the rooms list. The user sees a notice and can undo it.`,
+        parameters: {
+          type: 'object',
+          properties: { rooms: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4 } },
+          required: ['rooms'],
+          additionalProperties: false,
+        },
+      },
+      async run(args: unknown): Promise<ToolResult> {
+        const { rooms } = args as { rooms: string[] };
+        const result = d.dock!.arrange(rooms);
+        if (!result.ok) return { ok: false, output: result.error };
+        return { ok: true, output: `The dock: ${result.now.join(', ')}, chat.`, undo: { deed: { kind: 'dock', rooms: result.now }, action: { kind: 'dock', before: result.before, now: result.now } } };
+      },
+    } satisfies Tool] : []),
     {
       spec: {
         name: 'me.move',

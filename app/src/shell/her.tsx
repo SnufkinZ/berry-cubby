@@ -307,9 +307,10 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
   const value = (v: unknown) =>
     v === null || v === undefined || v === '' ? t('shell.deed_none') : v === true ? t('shell.deed_yes') : v === false ? t('shell.deed_no') : String(v);
   const ask = item.kind === 'consent' ? '_ask' : '';
-  const title = deed.kind === 'room' ? ROOMS[deed.room]?.title : undefined;
+  const title = deed.kind === 'room' ? (deed.title !== undefined ? { text: deed.title } : ROOMS[deed.room]?.title) : undefined;
   const line = deed.kind === 'room'
-    ? t(`shell.${deed.tells ? 'deed_code' : 'deed_room'}${ask}`, { name, room: title ? shell.text(title) : deed.room })
+    ? t(`shell.${deed.act ? `deed_${deed.act}` : deed.tells ? 'deed_code' : 'deed_room'}${ask}`, { name, room: title ? shell.text(title) : deed.room })
+    : deed.kind === 'dock' ? t('shell.deed_dock', { name })
     : t(`shell.deed_${deed.op}${ask}`, { name, type: t(`shell.deed_type_${deed.type}`), title: deed.title });
   const open = item.state === 'open';
   return (

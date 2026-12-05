@@ -10,7 +10,7 @@ import type { NavigateRequest, Params } from '../protocol/index.ts';
 export type Entry =
   | { kind: 'room'; room: string; page: string | null; params: Params; sheet?: true; visitStart?: true }
   | { kind: 'chat' }
-  | { kind: 'screen'; name: 'profile' | 'settings' | 'dev' };
+  | { kind: 'screen'; name: 'profile' | 'settings' | 'rooms' | 'dev' };
 
 export interface World {
   /** Every room that exists, with its page names (the first is the root page). */
@@ -183,12 +183,17 @@ export function runningLink(stack: Entry[], world: World, target: Entry | null):
 /**
  * The top entry's page was taken away by a reload (she removed or renamed it,
  * or an undo did): it leaves the stack, or a base shows the room's first page.
+ * A removed room leaves too; a lone base whose room left the dock gives way to home.
  */
 export function pageGone(stack: Entry[], world: World): Decision | null {
   const t = top(stack);
-  if (t?.kind !== 'room' || t.page === null) return null;
+  if (t?.kind !== 'room') return null;
   const pages = world.rooms[t.room]?.pages;
-  if (!pages || pages.includes(t.page)) return null;
+  // A removed room, or a base whose room left the dock, gives way to home.
+  if (!pages) return stack.length > 1 ? ok({ type: 'pop' }) : ok({ type: 'replaceBase', entry: roomRoot(world.home) });
+  if (t.page === null) return stack.length === 1 && !t.sheet && !world.dock.includes(t.room) && t.room !== world.home
+    ? ok({ type: 'replaceBase', entry: roomRoot(world.home) }) : null;
+  if (pages.includes(t.page)) return null;
   return stack.length > 1 ? ok({ type: 'pop' }) : ok({ type: 'replaceBase', entry: roomRoot(t.room) });
 }
 

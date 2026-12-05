@@ -1,8 +1,8 @@
 import { deviceStore } from '../data/sqlite';
 import type { RoomPackageSource } from '../engine/host/layer';
 import type { RoomPackage } from '../engine/types';
-import { RoomHistory } from '../history/RoomHistory';
-import { openBlueprint } from '../history/packages';
+import { EMPTY_ROOM, RoomHistory } from '../history/RoomHistory';
+import { openBlueprint, packageFromDocument } from '../history/packages';
 import { SCRIPTS_ON } from '../agent/tools/scriptSwitch';
 import { namesHold } from '../checker/layer2';
 import { DataError } from '../data/schema';
@@ -18,7 +18,9 @@ export function roomUsesBlocks(id: string) {
 
 /** Whether the script is hers: it differs from the one the room began with. */
 export function isHerScript(room: string, script: string): boolean {
-  return roomHistory.outcome({ room, redo: 1 }).script !== script;
+  // A room she built began with no code of its own.
+  const first = Object.hasOwn(ROOM_PACKAGES, room) ? roomHistory.outcome({ room, redo: 1 }).script : EMPTY_ROOM.script;
+  return first !== script;
 }
 
 /** The version whose script comes before the head's, whether the picture can stay, and whether later changes go (engine §5.4). Null when the head's script is not hers. */
@@ -26,7 +28,7 @@ export function wayBack(room: string): { version: number; keep: boolean; loses: 
   const { version: now, document: head } = roomHistory.head(room);
   if (!isHerScript(room, head.script)) return null;
   const first = roomHistory.history(room).find((e) => e.script && roomHistory.outcome({ room, redo: e.version }).script === head.script);
-  if (!first) return null;
+  if (!first || first.version < 2) return null;
   const version = first.version - 1;
   const { script } = roomHistory.outcome({ room, redo: version });
   const keep = namesHold({ ...head, script });
@@ -46,6 +48,9 @@ export function onCatalogChange(listener: () => void) {
 export const roomSource: RoomPackageSource = {
   readArt: hash => roomHistory.readArt(hash),
   resolve(blueprint: RoomPackage) {
+    // A room she built opens from its head only; a removed one does not open.
+    if (!Object.hasOwn(ROOM_PACKAGES, blueprint.id) && !roomHistory.existingHead(blueprint.id))
+      throw new DataError('room_unavailable', 'This room was removed');
     const pkg = openBlueprint(roomHistory, blueprint, ROOMS[blueprint.id]?.kind !== 'her');
     if (!SCRIPTS_ON && isHerScript(pkg.id, pkg.script)) throw new DataError('room_unavailable', 'Her scripts are off on this device');
     const route = WORLD.rooms[pkg.id],
@@ -65,9 +70,16 @@ export const roomSource: RoomPackageSource = {
   },
 };
 
+/** A room she built, for the engine: a stand-in blueprint that opens from the stored head. */
+export function herBlueprint(id: string): RoomPackage | undefined {
+  if (Object.hasOwn(ROOM_PACKAGES, id) || !roomHistory.existingHead(id)) return undefined;
+  return packageFromDocument(id, EMPTY_ROOM);
+}
+
 /** Resolve navigation (including cold links) from a previously installed head before the first page list. */
 export async function prepareRoomCatalog() {
   await deviceStore.prepare?.();
+  await (await import('./registry')).loadRegistry();
   for (const id of Object.keys(ROOM_PACKAGES)) {
     try {
       const head = roomHistory.existingHead(id);

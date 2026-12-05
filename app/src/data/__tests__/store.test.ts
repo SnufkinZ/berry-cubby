@@ -126,7 +126,7 @@ it('adds the checkpoint revision to a v1 database and rolls back a failed migrat
         expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:1});
       } else {
         expect(f.store.load(pkg.id)).toMatchObject({hash:pkg.hash,revision:1,checkpoint:{state:cp.state,dates:cp.dates,random:cp.random}});
-        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:8});
+        expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({user_version:9});
       }
     } finally { f.close(); }
   }
@@ -205,14 +205,15 @@ describe('types she defines', () => {
     try {
       f.store.load('none');
       f.connection.execSync(`DROP TABLE structure_records; DROP TABLE structures; DROP TABLE types;
-        CREATE TABLE types(name TEXT PRIMARY KEY, fields TEXT NOT NULL, room TEXT NOT NULL, time TEXT NOT NULL); PRAGMA user_version=7;`);
+        CREATE TABLE types(name TEXT PRIMARY KEY, fields TEXT NOT NULL, room TEXT NOT NULL, time TEXT NOT NULL);
+        ALTER TABLE rooms DROP COLUMN removed; PRAGMA user_version=7;`);
       f.connection.runSync('INSERT INTO types VALUES(?,?,?,?)', 'expense', JSON.stringify({ title: { kind: 'text', required: true }, goal: { kind: 'ref', of: 'goal' } }), 'money', now);
       f.connection.runSync('INSERT INTO types VALUES(?,?,?,?)', 'task', JSON.stringify({ mood: { kind: 'text' } }), 'money', now);
       f.connection.runSync("INSERT INTO records VALUES('e-1','expense','user',?,?,?,NULL)", now, now, JSON.stringify({ title: 'Lunch' }));
       f.connection.runSync("INSERT INTO records VALUES('k-1','task','user',?,?,?,NULL)", now, now, JSON.stringify({ title: 'Do', done: false, important: false, mood: 'ok' }));
       const reopened = new DataStore(() => f.connection);
       reopened.load('none');
-      expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 8 });
+      expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 9 });
       expect(reopened.catalog().current().expense).toEqual({ id: 't1', seq: 2, fields: { title: { id: 'f1', kind: 'text', required: true }, goal: { id: 'f2', kind: 'ref', of: 'goal' } } });
       expect(reopened.records({ type: 'expense' }).items[0]).toMatchObject({ title: 'Lunch' });
       expect(reopened.records({ type: 'task' }).items[0]).toMatchObject({ title: 'Do', mood: 'ok' });

@@ -23,6 +23,9 @@ export interface RoomUi {
   data?: DataManifest;
   /** The record types the room's code defines (data layer §4.1.1). */
   types?: RoomTypes;
+  /** A room she built: its title in her words, and the art drawn as its icon (design_agent §4.5). */
+  title?: string;
+  icon?: string;
 }
 
 export interface StructuralPatch {
@@ -57,7 +60,17 @@ export type PatchOp =
   | { op: 'page.add'; name: string; node: TreeNode; after?: string }
   /** Any page but the first, with everything on it. */
   | { op: 'page.remove'; name: string }
-  | { op: 'page.rename'; name: string; to: string };
+  | { op: 'page.rename'; name: string; to: string }
+  /** A room she built: its title, and its icon by art name (`null` takes the icon away). */
+  | { op: 'room.set'; title?: string; icon?: string | null };
+
+/** The largest icon art, in blocks a side. */
+export const ICON_BLOCKS = 16;
+export const TITLE_CHARS = 40;
+function fitsIcon(art: Art) {
+  const most = art.grain === 'half' ? ICON_BLOCKS * 2 : ICON_BLOCKS;
+  return art.base.every((s) => s.w <= most && s.h <= most);
+}
 
 /** A page name: lowercase letters, digits and dashes (navigation §4.4). */
 export const PAGE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -239,11 +252,13 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
         } else if (op.name.startsWith('u.')) throw new Fail('missing-target');
         else throw new Fail('not-allowed');
       }
+      if (room.icon === op.name && !fitsIcon(op.art)) throw new Fail('not-allowed');
       room.arts[op.name] = structuredCopy(op.art);
       return;
     }
     case 'art.remove': {
       if (!(op.name in room.arts)) throw new Fail('missing-target');
+      if (room.icon === op.name) throw new Fail('not-allowed');
       delete room.arts[op.name];
       return;
     }
@@ -275,6 +290,22 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       if (!page) throw new Fail('missing-target');
       if (!PAGE_NAME.test(op.to) || room.pages.some(p => p.name === op.to)) throw new Fail('not-allowed');
       page.name = op.to;
+      return;
+    }
+    case 'room.set': {
+      if (room.title === undefined) throw new Fail('not-allowed');
+      if (op.title !== undefined) {
+        const title = op.title.trim();
+        if (!title || [...title].length > TITLE_CHARS) throw new Fail('not-allowed');
+        room.title = title;
+      }
+      if (op.icon === null) delete room.icon;
+      else if (op.icon !== undefined) {
+        const art = room.arts[op.icon];
+        if (!art) throw new Fail('missing-target');
+        if (!fitsIcon(art)) throw new Fail('not-allowed');
+        room.icon = op.icon;
+      }
       return;
     }
     case 'type.put': {

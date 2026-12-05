@@ -14,6 +14,7 @@ export const ROUTE = {
   chat: 'chat',
   profile: 'profile',
   settings: 'settings',
+  rooms: 'rooms',
   dev: 'dev',
 } as const;
 
@@ -57,6 +58,7 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
       return { kind: 'chat' };
     case ROUTE.profile:
     case ROUTE.settings:
+    case ROUTE.rooms:
     case ROUTE.dev:
       return { kind: 'screen', name };
     default:

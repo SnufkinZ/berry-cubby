@@ -170,4 +170,15 @@ describe('a page a reload took away (design_navigation §3)', () => {
     expect(pageGone([today, page('today', 'list')], gone)).toBeNull();
     expect(pageGone([today], gone)).toBeNull();
   });
+
+  it('leaves a removed room, and a lone base whose room left the dock', () => {
+    const { budget: _, ...rooms } = world.rooms;
+    const removed = { ...world, rooms };
+    expect(pageGone([today, roomRoot('budget')], removed)).toEqual({ ok: true, op: { type: 'pop' } });
+    expect(pageGone([roomRoot('budget')], removed)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
+    const undocked = { ...world, dock: ['today'] };
+    expect(pageGone([roomRoot('me')], undocked)).toEqual({ ok: true, op: { type: 'replaceBase', entry: today } });
+    expect(pageGone([today, roomRoot('me')], undocked)).toBeNull();
+    expect(pageGone([roomRoot('me')], world)).toBeNull();
+  });
 });

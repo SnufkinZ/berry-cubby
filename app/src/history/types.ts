@@ -29,6 +29,24 @@ export interface Change extends Edit {
   reason?: string;
   importance?: 'low' | 'normal' | 'high';
 }
+/** Her change that builds a room (design_agent §4.5): applied to an empty room, stored as version 1. */
+export interface Build {
+  room: string;
+  patch: StructuralPatch;
+  title: string;
+  consent?: true;
+  converted?: Record<string, Converted>;
+  reason?: string;
+  importance?: 'low' | 'normal' | 'high';
+}
+/** A room she built, as the registry and the rooms list see it. */
+export interface HerRoom {
+  room: string;
+  title: string;
+  icon?: string;
+  /** When it was removed; absent for a room in use. */
+  removed?: string;
+}
 export interface Step extends Edit {
   request: string;
   expect: number;
@@ -43,7 +61,9 @@ export type Result =
   | { ok: false; reason: 'stale'; head: number }
   | { ok: false; reason: 'pinned'; nodes: string[] }
   | { ok: false; reason: 'apply'; op: number; failure: PatchFailure }
-  | { ok: false; reason: 'needs-consent' | 'not-allowed' | 'nothing' | 'unknown-target' | 'duplicate' };
+  | { ok: false; reason: 'needs-consent' | 'not-allowed' | 'nothing' | 'unknown-target' | 'duplicate' }
+  /** A room id that is not one, or that a room has had; or more rooms of hers than allowed. */
+  | { ok: false; reason: 'taken' | 'too-many' };
 export interface Delta {
   added: string[];
   removed: string[];
@@ -56,6 +76,8 @@ export interface Differences {
   arts: Delta;
   /** The script changed. */
   script?: true;
+  /** Her room's title or icon changed. */
+  room?: true;
 }
 export interface HistoryEntry {
   version: number;

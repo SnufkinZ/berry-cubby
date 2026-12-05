@@ -55,7 +55,12 @@ Art is drawn in blocks: each row has w characters, "." is empty, the legend maps
 Making a thing that moves or follows the room: chapter alive.
 A note is a stack with a skin and a text-frame inside.
 A finding line is: ✗ error or ⚠ warning, the layer, where, what is wrong, and often how to fix it. ✗ must be fixed; ⚠ is advice.
-Pinned nodes are the user's to move. Big changes, and removing what the user made, wait for the user.`;
+Pinned nodes are the user's to move. Big changes, and removing what the user made, wait for the user.
+
+A room of your own: room.change with a new id as room, base 0 and create, and the ops build it from an empty room: one page "main" whose root is "page", no code. The user is always asked first.
+{"room":"garden","base":0,"create":{"title":"Garden","icon":"new.1","dock":true},"reason":"…","ops":[{"op":"art.put","name":"new.1","art":…},{"op":"set","node":"page","props":{"clear":"chrome","padding":3,"gap":2}},{"op":"add","parent":"page","at":{"last":true},"node":…}]}
+title is its name, in the user's language. icon is an art of the same change, at most 16×16 blocks, drawn in the dock and the rooms list. dock true puts it in a free dock slot; otherwise it is in the rooms list (profile menu, Rooms).
+Later: {"op":"room.set","title":"…","icon":"new.2"} renames it or draws a new icon. room.remove takes it away (the user is asked); data.restore from trash with room brings it back. dock.arrange orders the dock.`;
 
 const ALIVE = `Making your own things that move, and follow what happens in the room. No code is needed.
 

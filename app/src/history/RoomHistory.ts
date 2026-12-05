@@ -1,17 +1,20 @@
 /** The device owns one append-only timeline per room. Every decision about a write runs under the store's write lock. */
 import type { Art } from '../blocks/types';
-import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
+import { applyOverlay, TITLE_CHARS, type StructuralPatch } from '../blocks/overlay';
 import { DataError } from '../data/schema';
 import type { DataStore, SqlConnection } from '../data/store';
 import { applyStructure, revertStructures } from '../data/structures';
 import { historyLimits } from '../protocol/persistence';
 import { compare, ids } from './compare';
+import { EMPTY_ROOM, ROOM_ID } from './emptyRoom';
 import { canonical, formatOne, hashObject, readDocument, readObject, saveDocument } from './objects';
 import type {
   Actor,
   Attribution,
+  Build,
   Change,
   Differences,
+  HerRoom,
   HistoryEntry,
   Init,
   Kind,
@@ -22,6 +25,8 @@ import type {
   RoomDocument,
   Step,
 } from './types';
+
+export { EMPTY_ROOM, ROOM_ID };
 
 type State = { head: number; undo: string; redo: string; pinnable: number };
 type RecordRow = {
@@ -43,8 +48,10 @@ type Command =
   | ({ kind: 'undo' | 'redo' } & Step)
   | ({ kind: 'restore' } & Restore);
 const empty = { pages: [], arts: {} };
+/** Her blueprint mark in `rooms`: a room she built has none. */
+const HERS = '';
 function state(db: SqlConnection, room: string) {
-  const row = db.getFirstSync<State>('SELECT head,undo,redo,pinnable FROM rooms WHERE room=?', room);
+  const row = db.getFirstSync<State>('SELECT head,undo,redo,pinnable FROM rooms WHERE room=? AND removed IS NULL', room);
   if (!row) throw new DataError('unknown-target', 'Unknown room ' + room);
   return row;
 }
@@ -120,15 +127,143 @@ function requestId(db: SqlConnection) {
   );
 }
 type Listener = (room: string, entry: HistoryEntry) => void;
+type RoomsListener = (room: string) => void;
 const storeListeners = new WeakMap<DataStore, Set<Listener>>();
+const storeRoomsListeners = new WeakMap<DataStore, Set<RoomsListener>>();
+/** At most this many rooms of hers exist at once, removed ones not counted (design_agent §4.5). */
+export const MAX_HER_ROOMS = 24;
 export class RoomHistory {
   private readonly listeners: Set<Listener>;
+  private readonly roomsListeners: Set<RoomsListener>;
   constructor(
     private store: DataStore,
     private adapters: ReadonlyMap<number, typeof formatOne> = new Map([[1, formatOne]]),
   ) {
     this.listeners = storeListeners.get(store) ?? new Set<Listener>();
     storeListeners.set(store, this.listeners);
+    this.roomsListeners = storeRoomsListeners.get(store) ?? new Set<RoomsListener>();
+    storeRoomsListeners.set(store, this.roomsListeners);
+  }
+  /** Rooms she built, removed, or brought back (patch_log §5.1). */
+  onRooms(listener: RoomsListener) {
+    this.roomsListeners.add(listener);
+    return () => {
+      this.roomsListeners.delete(listener);
+    };
+  }
+  private notifyRooms(room: string) {
+    for (const listener of [...this.roomsListeners]) {
+      try {
+        listener(room);
+      } catch (error) {
+        console.error('Room listener failed', error);
+      }
+    }
+  }
+  /** Builds her room: her patch on the empty room, stored as version 1 (patch_log §5.1). Always a major change. */
+  build(b: Build): Result {
+    let event: HistoryEntry | undefined;
+    let changedTypes = new Set<string>();
+    const result = this.store.write((db): Result => {
+      const { room, patch } = b;
+      const prior = db.getFirstSync<RecordRow>('SELECT room,n,kind,patch FROM versions WHERE request=?', patch.id);
+      if (prior) {
+        if (prior.room !== room || prior.kind !== 'create' || canonical(patch) !== prior.patch) return { ok: false, reason: 'duplicate' };
+        return { ok: true, version: prior.n };
+      }
+      if (!ROOM_ID.test(room) || db.getFirstSync('SELECT 1 FROM rooms WHERE room=?', room)) return { ok: false, reason: 'taken' };
+      const count = db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM rooms WHERE blueprint=? AND removed IS NULL', HERS)!.n;
+      if (count >= MAX_HER_ROOMS) return { ok: false, reason: 'too-many' };
+      if (
+        patch.ops.length > historyLimits.operations ||
+        new TextEncoder().encode(JSON.stringify(patch)).length > historyLimits.patchBytes
+      )
+        throw new DataError('history_limit', 'Patch exceeds history limits');
+      const title = b.title.trim();
+      if (!title || [...title].length > TITLE_CHARS) return { ok: false, reason: 'not-allowed' };
+      const named: StructuralPatch = { id: patch.id, ops: [{ op: 'room.set', title }, ...patch.ops] };
+      const { tree: after, results } = applyOverlay(EMPTY_ROOM, [named]);
+      const applied = results[0];
+      if (!applied.ok) return { ok: false, reason: 'apply', op: applied.op - 1, failure: applied.reason };
+      if (!b.consent) return { ok: false, reason: 'needs-consent' };
+      const { differences } = compare(EMPTY_ROOM, after);
+      const n = 1,
+        time = new Date().toISOString(),
+        kind = 'create';
+      changedTypes = applyStructure(db, patch.ops, { room, version: n, actor: 'her', time }, b.converted);
+      const manifest = saveDocument(db, after);
+      const id = hashObject({ room, n, parent: null, manifest, kind, time });
+      db.runSync(
+        `INSERT INTO versions(id,room,n,parent,manifest,time,actor,kind,request,patch,source,reason,size,importance,changes,affectsHers)
+        VALUES(?,?,1,NULL,?,?,'her','create',?,?,NULL,?,'major',?,?,1)`,
+        id,
+        room,
+        manifest,
+        time,
+        patch.id,
+        canonical(patch),
+        b.reason ?? null,
+        b.importance ?? null,
+        canonical(differences),
+      );
+      db.runSync("INSERT INTO rooms(room,head,blueprint,pinnable,undo,redo) VALUES(?,1,?,1,'[]','[]')", room, HERS);
+      event = entry(version(db, room, n)!);
+      return { ok: true, version: n };
+    });
+    this.store.structuresChanged?.(changedTypes);
+    if (event) {
+      this.notify(b.room, event);
+      this.notifyRooms(b.room);
+    }
+    return result;
+  }
+  /** Takes her room out; its versions, art and records stay (patch_log §5.1). */
+  removeRoom(room: string): Result {
+    return this.setRemoved(room, new Date().toISOString());
+  }
+  /** Brings a removed room of hers back. */
+  bringBack(room: string): Result {
+    return this.setRemoved(room, null);
+  }
+  private setRemoved(room: string, removed: string | null): Result {
+    const result = this.store.write((db): Result => {
+      const row = db.getFirstSync<{ head: number; removed: string | null }>(
+        'SELECT head,removed FROM rooms WHERE room=? AND blueprint=?',
+        room,
+        HERS,
+      );
+      if (!row) return { ok: false, reason: 'unknown-target' };
+      if ((row.removed === null) === (removed === null)) return { ok: false, reason: 'nothing' };
+      if (removed === null) {
+        const count = db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM rooms WHERE blueprint=? AND removed IS NULL', HERS)!.n;
+        if (count >= MAX_HER_ROOMS) return { ok: false, reason: 'too-many' };
+      }
+      db.runSync('UPDATE rooms SET removed=? WHERE room=?', removed, room);
+      return { ok: true, version: row.head };
+    });
+    if (result.ok) this.notifyRooms(room);
+    return result;
+  }
+  /** Her rooms with their title and icon; removed ones only when asked. */
+  herRooms({ removed = false } = {}): HerRoom[] {
+    return this.store.read((db) =>
+      db
+        .getAllSync<RecordRow & { removed: string | null }>(
+          `SELECT r.room,r.removed,v.n,v.manifest FROM rooms r JOIN versions v ON v.room=r.room AND v.n=r.head
+           WHERE r.blueprint=? AND (r.removed IS NULL OR ?) ORDER BY v.room`,
+          HERS,
+          +removed,
+        )
+        .map((row) => {
+          const doc = readObject<{ title?: string; icon?: string }>(db, row.manifest);
+          return {
+            room: row.room,
+            title: doc.title ?? row.room,
+            ...(doc.icon && { icon: doc.icon }),
+            ...(row.removed !== null && { removed: row.removed }),
+          };
+        }),
+    );
   }
   requestId() {
     return this.store.read(requestId);
@@ -168,7 +303,7 @@ export class RoomHistory {
         source,
         changes,
       );
-      db.runSync("INSERT INTO rooms VALUES(?,1,?,?,'[]','[]')", room, source, +pinnable);
+      db.runSync("INSERT INTO rooms(room,head,blueprint,pinnable,undo,redo) VALUES(?,1,?,?,'[]','[]')", room, source, +pinnable);
       return { version: n, event: entry(version(db, room, n)!) };
     });
     if (result.event) this.notify(room, result.event);
@@ -187,7 +322,7 @@ export class RoomHistory {
   existingHead(room: string) {
     return this.store.read((db) => {
       const row = db.getFirstSync<RecordRow>(
-        'SELECT v.n,v.manifest FROM versions v JOIN rooms r ON r.room=v.room AND r.head=v.n WHERE r.room=?',
+        'SELECT v.n,v.manifest FROM versions v JOIN rooms r ON r.room=v.room AND r.head=v.n WHERE r.room=? AND r.removed IS NULL',
         room,
       );
       return row && { version: row.n, document: this.document(db, row) };
@@ -297,7 +432,7 @@ export class RoomHistory {
       let after: RoomDocument,
         source: number | string | null = null;
       if (c.kind === 'change') {
-        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script' || op.op.startsWith('page.'))) return { ok: false, reason: 'not-allowed' };
+        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script' || op.op.startsWith('page.') || op.op === 'room.set')) return { ok: false, reason: 'not-allowed' };
         if (
           c.patch.ops.length > historyLimits.operations ||
           new TextEncoder().encode(JSON.stringify(c.patch)).length > historyLimits.patchBytes

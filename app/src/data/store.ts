@@ -23,7 +23,7 @@ export interface StoredRecord {
 const ACT_KEY_DAYS = 30;
 /** How long a value that was written over can be put back from the store itself. */
 const KEPT_DAYS = 90;
-export const DATABASE_VERSION = 8;
+export const DATABASE_VERSION = 9;
 export const RECORD_COLUMNS = 'id,type,owner,createdAt,updatedAt,deletedAt,fields';
 /** Who wrote: the user through a room, or her. */
 interface Writer { actor: 'user' | 'her'; room?: string; hash?: string }
@@ -275,6 +275,10 @@ export class DataStore {
       PRAGMA user_version=7;
       `);
       if (from < 8) migrateToIds(db);
+      if (from < 9) db.execSync(`
+      ALTER TABLE rooms ADD COLUMN removed TEXT;
+      PRAGMA user_version=9;
+      `);
       if (!hasOwners()) {
         // Derived from versions. Replaying the immutable events also upgrades early v3 development databases.
         const events = (changes: string) => `json_each(${changes}) part

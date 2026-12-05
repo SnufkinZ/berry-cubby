@@ -293,6 +293,9 @@ export class AgentMind implements Mind {
       const { deed } = item.line;
       // A room change reaches her as `room-changed`.
       if (deed.kind === 'record') this.passive.push(`They undid your ${deed.op} of the ${deed.type} "${deed.title}" (${clockTime(this.nowIso())}).`);
+      else if (deed.kind === 'room' && deed.act === 'build') this.passive.push(`They undid the room you built, ${deed.room}: it is removed (${clockTime(this.nowIso())}).`);
+      else if (deed.kind === 'room' && deed.act === 'remove') this.passive.push(`They brought back the room ${deed.room} you removed (${clockTime(this.nowIso())}).`);
+      else if (deed.kind === 'dock') this.passive.push(`They put the dock back as it was (${clockTime(this.nowIso())}).`);
     }
     this.refreshItems();
   }

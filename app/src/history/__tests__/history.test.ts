@@ -524,7 +524,7 @@ it('migrates a version 2 store with records and an existing checkpoint atomicall
     checkpoint: { state: { draft: 'text' } },
   });
   expect(f.connection.getFirstSync('SELECT fields FROM records')).toEqual({ fields: 'original' });
-  expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 8 });
+  expect(f.connection.getFirstSync('PRAGMA user_version')).toEqual({ user_version: 9 });
   expect(hashObject({ b: 1, a: 2 })).toBe(hashObject({ a: 2, b: 1 }));
   f.close();
 });
@@ -540,4 +540,73 @@ it('enforces patch bytes, operations, layout count and Unicode name length', () 
   expect(() => f.h.saveLayout({ room, name: 'one more' })).toThrow('limit');
   expect(f.h.history(room)).toHaveLength(1);
   f.close();
+});
+
+describe('rooms of her own', () => {
+  const icon = { grain: 'block' as const, base: [{ w: 2, h: 2, legend: {}, rows: ['..', '..'] }] };
+  const ops = (id: string): StructuralPatch['ops'] => [
+    { op: 'art.put', name: `u.${id}.1`, art: icon },
+    { op: 'room.set', icon: `u.${id}.1` },
+    { op: 'add', parent: 'page', at: { last: true }, node: { id: `u.${id}.2`, type: 'text', text: ['Hi'] } },
+  ];
+  it('builds version 1 from her patch on an empty room, behind consent', () => {
+    const f = fixture(), { h } = f;
+    const rooms: string[] = [];
+    h.onRooms((r) => rooms.push(r));
+    const patch = { id: 'p1', ops: ops('p1') };
+    expect(h.build({ room: 'garden', patch, title: ' Garden ' })).toEqual({ ok: false, reason: 'needs-consent' });
+    expect(h.existingHead('garden')).toBeFalsy();
+    expect(h.build({ room: 'garden', patch, title: 'Garden', consent: true, reason: 'a place' })).toEqual({ ok: true, version: 1 });
+    expect(h.build({ room: 'garden', patch, title: 'Garden', consent: true })).toEqual({ ok: true, version: 1 });
+    const head = h.head('garden');
+    expect(head.document.title).toBe('Garden');
+    expect(head.document.icon).toBe('u.p1.1');
+    expect(head.document.pages[0].tree.children?.[0].id).toBe('u.p1.2');
+    const [v1] = h.history('garden');
+    expect(v1).toMatchObject({ version: 1, actor: 'her', kind: 'create', reason: 'a place' });
+    expect(h.canUndo('garden')).toBeFalsy();
+    expect(h.herRooms()).toEqual([{ room: 'garden', title: 'Garden', icon: 'u.p1.1' }]);
+    expect(rooms).toEqual(['garden']);
+    f.close?.();
+  });
+  it('refuses a taken or bad id, a bad title and a failing op', () => {
+    const f = fixture(), { h, create } = f;
+    create();
+    const build = (room: string, id: string, title = 'T', o = ops(id)) => h.build({ room, patch: { id, ops: o }, title, consent: true });
+    expect(build(room, 'a')).toEqual({ ok: false, reason: 'taken' });
+    expect(build('Bad id', 'b')).toEqual({ ok: false, reason: 'taken' });
+    expect(build('ok', 'c', '   ')).toEqual({ ok: false, reason: 'not-allowed' });
+    expect(build('ok', 'd', 'x'.repeat(41))).toEqual({ ok: false, reason: 'not-allowed' });
+    expect(build('ok', 'e', 'T', [{ op: 'remove', node: 'nope' }])).toEqual({ ok: false, reason: 'apply', op: 0, failure: 'missing-target' });
+    const big = { grain: 'block' as const, base: [{ w: 17, h: 1, legend: {}, rows: ['.'.repeat(17)] }] };
+    expect(build('ok', 'f', 'T', [{ op: 'art.put', name: 'u.f.1', art: big }, { op: 'room.set', icon: 'u.f.1' }])).toMatchObject({ ok: false, op: 1, failure: 'not-allowed' });
+    expect(h.change({ room, base: 1, actor: 'her', size: 'small', patch: { id: 'g', ops: [{ op: 'room.set', title: 'x' }] } })).toMatchObject({ ok: false, failure: 'not-allowed' });
+    f.close?.();
+  });
+  it('removes and brings back without a version, and keeps the id', () => {
+    const f = fixture(), { h } = f;
+    h.build({ room: 'garden', patch: { id: 'p1', ops: ops('p1') }, title: 'Garden', consent: true });
+    h.change({ room: 'garden', base: 1, actor: 'her', size: 'small', patch: { id: 'p2', ops: [{ op: 'room.set', title: 'Yard' }] } });
+    expect(h.history('garden').at(-1)).toMatchObject({ version: 2 });
+    expect(h.removeRoom('garden')).toEqual({ ok: true, version: 2 });
+    expect(h.removeRoom('garden')).toEqual({ ok: false, reason: 'nothing' });
+    expect(h.existingHead('garden')).toBeFalsy();
+    expect(h.herRooms()).toEqual([]);
+    expect(h.herRooms({ removed: true })).toMatchObject([{ room: 'garden', title: 'Yard', removed: expect.any(String) }]);
+    expect(() => h.change({ room: 'garden', base: 2, actor: 'her', size: 'small', patch: { id: 'p3', ops: [] } })).toThrow('Unknown room');
+    expect(h.build({ room: 'garden', patch: { id: 'p4', ops: [] }, title: 'Again', consent: true })).toEqual({ ok: false, reason: 'taken' });
+    expect(h.bringBack('garden')).toEqual({ ok: true, version: 2 });
+    expect(h.head('garden').document.title).toBe('Yard');
+    expect(h.removeRoom(room)).toEqual({ ok: false, reason: 'unknown-target' });
+    f.close?.();
+  });
+  it('holds at most 24 of her rooms in use', () => {
+    const f = fixture(), { h } = f;
+    for (let i = 0; i < 24; i++) expect(h.build({ room: `r${i}`, patch: { id: `p${i}`, ops: [] }, title: 'R', consent: true }).ok).toBe(true);
+    expect(h.build({ room: 'r24', patch: { id: 'p24', ops: [] }, title: 'R', consent: true })).toEqual({ ok: false, reason: 'too-many' });
+    h.removeRoom('r0');
+    expect(h.build({ room: 'r24', patch: { id: 'p24', ops: [] }, title: 'R', consent: true }).ok).toBe(true);
+    expect(h.bringBack('r0')).toEqual({ ok: false, reason: 'too-many' });
+    f.close?.();
+  });
 });

@@ -116,7 +116,7 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
                 {t('shell.arrange_done')}
               </NativeText>
             </Pressable>
-          ) : <ProfileMenu onProfile={shell.openProfile} onArrange={onArrange}>{profile}</ProfileMenu>}
+          ) : <ProfileMenu onProfile={shell.openProfile} onRooms={shell.openRooms} onArrange={onArrange}>{profile}</ProfileMenu>}
         </View>
       </View>
     </View>

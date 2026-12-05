@@ -23,7 +23,8 @@ import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
-import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
+import { subscribeRegistry, useRegistry } from './registry';
+import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
 
@@ -57,6 +58,10 @@ interface ShellValue {
   dockTap(target: string): void;
   back(): void;
   openProfile(): void;
+  /** The rooms list (navigation §4.2). */
+  openRooms(): void;
+  /** Pushes a room's root page (the rooms list). */
+  openRoom(room: string): void;
   openSettings(): void;
   openChat(): void;
   dialogOpen: boolean;
@@ -282,6 +287,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     host.sync(stackRef.current, getInitialChrome);
     leaveGone();
   }), [host, getInitialChrome, leaveGone]);
+  // Her rooms come and go, and the dock changes (navigation §4.2).
+  const registry = useRegistry();
+  useEffect(() => subscribeRegistry(() => {
+    host.sync(stackRef.current, getInitialChrome);
+    leaveGone();
+  }), [host, getInitialChrome, leaveGone]);
 
   useEffect(() => {
     stackRef.current = stack;
@@ -373,7 +384,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       stack,
       top: stack[stack.length - 1],
       body, headerHeight, setHeaderHeight, barPreference, setBarPreference,
-      onBase: stack.length === 1 && isBase(WORLD, stack[0].entry),
+      // The dock may change under the same stack.
+      onBase: registry >= 0 && stack.length === 1 && isBase(WORLD, stack[0].entry),
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
       dockTap: (target) => apply(target, dockTap(entries, WORLD, target), 'dock'),
@@ -382,6 +394,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         else apply('', systemBack(entries, WORLD), 'back');
       },
       openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
+      openRooms: () => execute({ type: 'push', entry: { kind: 'screen', name: 'rooms' } }),
+      openRoom: (room) => apply(room, runningLink(entries, WORLD, roomRoot(room)), 'rooms'),
       openSettings: () => {
         setDialogFor(null);
         execute({ type: 'push', entry: { kind: 'screen', name: 'settings' } });
@@ -409,7 +423,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems]);
+  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry]);
 
   return <ShellContext.Provider value={value}>
     {children}

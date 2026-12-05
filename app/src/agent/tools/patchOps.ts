@@ -266,8 +266,14 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
       }
       case 'page.remove': return { op: 'page.remove', name: pageName(op.name, where) };
       case 'page.rename': return { op: 'page.rename', name: pageName(op.name, where), to: pageName(op.to, `${where}.to`) };
+      case 'room.set': {
+        if (op.title !== undefined && !isText(op.title)) fail(where, '"title" must be text');
+        if (op.icon !== undefined && op.icon !== null && !isText(op.icon)) fail(where, '"icon" must name an art, or be null');
+        if (op.title === undefined && op.icon === undefined) fail(where, 'room.set needs "title" or "icon"');
+        return { op: 'room.set', ...(isText(op.title) && { title: op.title }), ...(op.icon === null ? { icon: null } : isText(op.icon) ? { icon: name(op.icon) } : {}) };
+      }
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove, page.add, page.remove, page.rename${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove, page.add, page.remove, page.rename, room.set${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
         return {};
     }
   }

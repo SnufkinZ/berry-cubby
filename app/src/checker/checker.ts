@@ -6,6 +6,7 @@
 import { applyOverlay, type StructuralPatch } from '../blocks/overlay';
 import type { StylePack } from '../blocks/types';
 import { compare } from '../history/compare';
+import { EMPTY_ROOM } from '../history/emptyRoom';
 import { canonical } from '../history/objects';
 import type { Actor, Provenance, RoomDocument, Size } from '../history/types';
 import type { RoomTypes } from '../protocol/persistence';
@@ -30,6 +31,8 @@ export interface CheckRequest {
   herRoom: boolean;
   /** The params of the page instance being edited; other pages are checked without params. */
   instance?: { page: string; params: Params };
+  /** A room she builds (design_agent §4.5): checked on the empty room, base 0, always major. */
+  create?: { title: string };
 }
 
 export interface CheckResult {
@@ -88,7 +91,7 @@ export function createChecker(src: CheckerSources) {
         ok: false, errors: findings.filter(f => f.severity === 'error'), warnings: findings.filter(f => f.severity === 'warning'),
         size: 'small', sizeReasons: [], checked, ...(document && { document }),
       });
-      const head = src.head(r.room);
+      const head = r.create ? { version: 0, document: { ...EMPTY_ROOM, title: r.create.title } } : src.head(r.room);
       if (head.version !== r.base)
         return refuse([{ layer: 1, code: 'stale', severity: 'error', message: `the room is at version ${head.version}, not ${r.base}.`, fix: 'View it again.' }]);
       const { tree: document, results: [applied] } = applyOverlay(head.document, [r.patch]);
@@ -97,13 +100,14 @@ export function createChecker(src: CheckerSources) {
         return refuse([{ layer: 1, code: applied.reason, severity: 'error', ...('node' in op && typeof op.node === 'string' && { node: op.node }),
           message: `operation ${applied.op + 1} (${op.op}) failed: ${applied.reason}.` }]);
       }
-      if (r.actor === 'her') {
+      if (r.actor === 'her' && !r.create) {
         const { touches } = compare(head.document, document);
         const pinned = src.pins(r.room).filter(touches);
         if (pinned.length)
           return refuse(pinned.map((node): Finding => ({ layer: 1, code: 'pinned', severity: 'error', node, message: 'the user pinned it.', fix: 'Leave it as it is, or ask the user.' })));
       }
-      const { size, reasons } = r.actor === 'user' ? { size: 'small' as Size, reasons: [] }
+      const { size, reasons } = r.create ? { size: 'major' as Size, reasons: ['a new room'] }
+        : r.actor === 'user' ? { size: 'small' as Size, reasons: [] }
         : classify({ before: head.document, after: document, herRoom: r.herRoom, provenance: node => src.provenance(r.room, node) });
 
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +125,7 @@ export function createChecker(src: CheckerSources) {
         const pending = Object.fromEntries(r.patch.ops.flatMap(op => (op.op === 'type.put' && op.change ? [[op.name, op.type]] : [])));
         const structure = r.patch.ops.some(op => (op.op === 'type.put' && op.change) || (op.op === 'type.drop' && op.remove));
         const pages = r.patch.ops.some(op => op.op.startsWith('page.'));
-        const trial = head.document.script !== document.script || structure || pages
+        const trial = head.document.script !== document.script || structure || pages || r.create
           ? await src.tryCode?.({ room: r.room, before: head.document, document, params: page => (r.instance?.page === page ? r.instance.params : {}),
             ...(Object.keys(pending).length && { pending }) }) : undefined;
         const tried = trial?.findings ?? [];

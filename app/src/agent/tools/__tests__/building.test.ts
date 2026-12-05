@@ -58,9 +58,19 @@ function home(scripts = true) {
     render: ({ variant, page, params, document, room }) => trial.render({ room, document, instance: { page, params }, variant: variantFor(variant, m.context()) }),
   });
   const moved: unknown[] = [];
+  const docked = ['board'];
   const tools = [
     ...roomTools({
-      rooms: () => [{ id: 'board', hers: false }],
+      rooms: () => [{ id: 'board', hers: false }, ...history.herRooms().map((r) => ({ id: r.room, hers: false, built: true }))],
+      dock: {
+        rooms: () => [...docked],
+        add: (room) => (docked.length < 4 ? !!docked.push(room) : false),
+        arrange: (rooms) => {
+          const before = [...docked];
+          docked.splice(0, docked.length, ...rooms);
+          return { ok: true, before, now: [...docked] };
+        },
+      },
       open: async () => {},
       history,
       parser: async () => exprParser,
@@ -80,7 +90,7 @@ function home(scripts = true) {
     manualTool,
   ];
   const tool = (name: string) => tools.find((t) => t.spec.name === name)!;
-  return { store, history, tools, tool, moved, saved, checks: () => checks, db };
+  return { store, history, tools, tool, moved, saved, checks: () => checks, db, docked };
 }
 type Home = ReturnType<typeof home>;
 
@@ -740,5 +750,68 @@ describe('pages', () => {
     const user = h.history.change({ room: 'board', actor: 'user', size: 'small', base: 1,
       patch: { id: 'p1', ops: [{ op: 'page.add', name: 'x', node: { type: 'page', id: 'u.p1.1' } }] } });
     expect(user).toMatchObject({ ok: false, reason: 'not-allowed' });
+  });
+});
+
+describe('rooms of her own', () => {
+  const art = { grain: 'block', base: [{ w: 2, h: 2, legend: { a: 'wool:mint' }, rows: ['aa', 'aa'] }] };
+  const ops = [
+    { op: 'art.put', name: 'new.1', art },
+    { op: 'add', parent: 'page', at: { last: true }, node: { type: 'text-frame', id: 'new.2', text: 'A quiet garden' } },
+  ];
+  const create = (over: Record<string, unknown> = {}) => ({ room: 'garden', base: 0, ops, reason: 'somewhere calm', create: { title: 'Garden', icon: 'new.1', dock: true }, ...over });
+  const run = (h: Home, args: unknown, c = ctx()) => h.tool('room.change').run(args, signal, c);
+
+  it('builds a room behind consent, as version 1, into the dock', async () => {
+    const h = home();
+    const c = ctx();
+    const asked = await run(h, create(), c);
+    if (!asked.consent) throw new Error(asked.output);
+    expect(asked).toMatchObject({ ok: false, consent: { question: 'somewhere calm', about: { kind: 'room', room: 'garden', act: 'build', title: 'Garden' }, target: { kind: 'room', room: 'garden', base: 0 } } });
+    expect(h.history.existingHead('garden')).toBeFalsy();
+    const allowed = { ...c, consented: asked.consent!.target };
+    const done = await run(h, create(), allowed);
+    expect(done).toMatchObject({ ok: true, undo: { action: { kind: 'build', room: 'garden' } } });
+    expect(done.output).toMatch(/garden is built, at version 1[\s\S]*in the dock/);
+    const head = h.history.head('garden');
+    expect(head.document).toMatchObject({ title: 'Garden', icon: `u.${c.key}.1` });
+    expect(h.history.history('garden')).toMatchObject([{ version: 1, actor: 'her', kind: 'create' }]);
+    expect(h.docked).toEqual(['board', 'garden']);
+    // A call run again after a restart finds its room built.
+    expect((await run(h, create(), allowed)).ok).toBe(true);
+    const deeds = createDeeds(h.store, h.history);
+    expect(deeds.valid(asked.consent!.target)).toBe(false);
+    expect(deeds.undoState({ kind: 'build', room: 'garden' })).toEqual({ state: 'open' });
+    expect(deeds.undo('n1', { kind: 'build', room: 'garden' }, false)).toBe(true);
+    expect(deeds.undoState({ kind: 'build', room: 'garden' })).toEqual({ state: 'undone' });
+  });
+
+  it('refuses a taken id, a draft, a base other than 0, no title and a failing room', async () => {
+    const h = home();
+    expect((await run(h, create({ room: 'board' }))).output).toMatch(/already/);
+    expect((await run(h, create({ draft: 'new' }))).output).toMatch(/cannot be a draft/);
+    expect((await run(h, create({ base: 1 }))).output).toMatch(/base 0/);
+    expect((await run(h, create({ create: { title: ' ' } }))).output).toMatch(/needs "title"/);
+    expect((await run(h, create({ room: 'Bad' }))).output).toMatch(/lowercase/);
+    const big = { grain: 'block', base: [{ w: 17, h: 1, legend: { a: 'wool:mint' }, rows: ['a'.repeat(17)] }] };
+    expect((await run(h, create({ ops: [{ ...ops[0], art: big }, ops[1]] }), ctx({ turn: 't2' }))).output).toMatch(/Not built:[\s\S]*room.set/);
+  });
+
+  it('removes a room she built behind consent, and arranges the dock', async () => {
+    const h = home();
+    const c = ctx();
+    const asked = await run(h, create(), c);
+    await run(h, create(), { ...c, consented: asked.consent!.target });
+    const remove = h.tool('room.remove');
+    expect((await remove.run({ room: 'board', reason: 'x' }, signal, ctx())).output).toMatch(/not a room you built/);
+    const r = ctx();
+    const ask = await remove.run({ room: 'garden', reason: 'not used' }, signal, r);
+    expect(ask).toMatchObject({ consent: { about: { act: 'remove', title: 'Garden' }, target: { kind: 'room', room: 'garden', base: 1 } } });
+    const gone = await remove.run({ room: 'garden', reason: 'not used' }, signal, { ...r, consented: ask.consent!.target });
+    expect(gone).toMatchObject({ ok: true, undo: { action: { kind: 'remove', room: 'garden' } } });
+    expect(h.history.existingHead('garden')).toBeFalsy();
+    expect((await remove.run({ room: 'garden', reason: 'not used' }, signal, { ...r, consented: ask.consent!.target })).ok).toBe(true);
+    const arranged = await h.tool('dock.arrange').run({ rooms: ['board'] }, signal, ctx());
+    expect(arranged).toMatchObject({ ok: true, undo: { action: { kind: 'dock', now: ['board'] } } });
   });
 });

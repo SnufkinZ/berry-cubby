@@ -35,7 +35,13 @@ export type Perception =
 
 /** One thing she did or asks to do, as data; the shell words it in the UI language. */
 export type Deed =
-  | { kind: 'room'; room: string; version?: number; /** What works differently, in her words, when she changed the code. */ tells?: string }
+  | {
+      kind: 'room'; room: string; version?: number; /** What works differently, in her words, when she changed the code. */ tells?: string;
+      /** She built the room, or removed it; with its title, since the registry may not have it. */
+      act?: 'build' | 'remove'; title?: string;
+    }
+  /** She rearranged the dock. */
+  | { kind: 'dock'; rooms: string[] }
   | { kind: 'record'; op: 'create' | 'update' | 'delete'; type: TypeName; id: string; title: string; changes: { field: string; from?: Json; to?: Json }[] };
 
 export type ItemState = 'open' | 'allowed' | 'declined' | 'undone' | 'expired';

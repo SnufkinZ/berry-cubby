@@ -2,6 +2,7 @@
 import { checkChange } from '../../checker/app';
 import { backups, deviceStore } from '../../data/sqlite';
 import { ROOM_PACKAGES, ROOMS } from '../../shell/config';
+import { addToDock, arrangeDock, dockRooms, registryRooms, restoreDock } from '../../shell/registry';
 import { roomHistory, roomSource } from '../../shell/roomHistory';
 import { herView, look } from '../../view/app';
 import type { Tool } from '../runner/agentMind';
@@ -16,14 +17,13 @@ import { recordTools } from './recordTools';
 import { roomTools } from './roomTools';
 import { SCRIPTS_ON } from './scriptSwitch';
 
-const installed = Object.keys(ROOMS).filter((id) => Object.hasOwn(ROOM_PACKAGES, id));
-
-export const deeds = createDeeds(deviceStore, roomHistory);
+export const deeds = createDeeds(deviceStore, roomHistory, { rooms: dockRooms, restore: restoreDock });
 readDefinedTypes(() => deviceStore.storedTypes());
 
 export const buildingTools: Tool[] = [
   ...roomTools({
-    rooms: () => installed.map((id) => ({ id, hers: ROOMS[id].kind === 'her' })),
+    rooms: () =>
+      registryRooms().map((id) => ({ id, hers: ROOMS[id].kind === 'her', ...(!Object.hasOwn(ROOM_PACKAGES, id) && { built: true }) })),
     async open(room) {
       await deviceStore.prepare?.();
       if (!roomHistory.existingHead(room)) roomSource.resolve(ROOM_PACKAGES[room as keyof typeof ROOM_PACKAGES]);
@@ -40,6 +40,7 @@ export const buildingTools: Tool[] = [
     drafts: draftStore(serialized(appFiles())),
     catalog: () => deviceStore.catalog(),
     records: (type) => deviceStore.liveRecords(type),
+    dock: { rooms: dockRooms, add: addToDock, arrange: arrangeDock },
     settle: async (script) => (await import('../../shell/engine')).logic.settle(script),
   }),
   ...recordTools(deviceStore),
