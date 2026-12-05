@@ -695,10 +695,15 @@ $chrome.bottom   // the bar's band on base pages (safe area + space.m + 64), els
   scrolls and the title fades. It changes only when the safe area, text
   size, language, the title's text or the block size changes; nodes placed
   from it then move with the pieces' move transition (block world §5.10).
-- The checker (block world §7.1) uses the same values. It reports a
-  functional block whose box, with the page at rest at its top, meets the
-  top band, or meets the bottom band on a page that does not scroll. A
-  warning on her pages, an error on official rooms.
+- The checker (block world §7.1) uses the same rule with the tallest bands
+  a phone has, not the device's own: a top safe area of 62 pt and a bottom
+  one of 34 pt, with the 44 row for the title. A page she checks on the web
+  or a short phone is then clear on every phone; `clear="chrome"` and
+  `y-from="chrome"` follow the real device when the page is shown. It
+  reports a functional block whose box, with the page at rest at its top,
+  meets the top band, or meets the bottom band on a page that does not
+  scroll. A warning on her pages (her_view §4.4, `under-chrome`), an error
+  on official rooms.
 - The render side sends the values with each page instance in `pages`,
   `chrome: { top, bottom }` (§4.4); a change resends `pages`. A page's
   first `pages` carries the value with no title measured yet (the 44 row);

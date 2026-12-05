@@ -372,6 +372,7 @@ variants, for every page the patch touches.
 | `tap-size` | Every control's hit box is at least 44 pt | error |
 | `control-covered` | Later art doesn't cover a control's label or focus cells; no `tap-area` overlaps a control's hit box | error |
 | `me-covered` | No `tap-area` overlaps `me` | error |
+| `under-chrome` | No control or text frame, with the page at rest at its top, meets the top band, or the bottom band on a page that does not scroll. The bands are the tallest a phone has, not this device's (navigation §5.10). The fix names `clear: "chrome"` on the page, or `y-from: "chrome"` on a canvas child | warning |
 | `containment` | A child's art stays inside its container unless the container allows overflow | error |
 | `text-covered` | Later art covers a glyph of a text frame | warning |
 | `contrast` | Text against the worst composited colour beneath it (stage B, daylight): at least 4.5:1, or 3:1 for large text | warning |
