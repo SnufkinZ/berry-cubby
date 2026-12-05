@@ -193,7 +193,9 @@ together.
 The dock is saved on the device: her slots in order, each a room id, with
 `pinnedBy` kept. The bundled dock is only the first value. She changes it
 with `dock.arrange` or by creating a room into it; each change shows a
-notice with Undo. A slot the user pinned stays where it is.
+notice with Undo. A slot the user pinned stays where it is. The home room
+stays in the dock, since the app starts on its root page. When a base page's
+room leaves the dock, the home room's root page takes its place.
 
 **Rooms list.** The profile menu has a "Rooms" entry, a screen listing every
 room in the registry (icon and title), dock rooms first. Tapping one pushes
