@@ -11,6 +11,7 @@ import { openBlueprint, packageFromDocument } from '../../history/packages';
 import type { Actor, Provenance, RoomDocument } from '../../history/types';
 import { rooms } from '../../rooms/generated';
 import { arrangeRoom } from '../../shell/arrangeRoom';
+import { TALLEST_SAFE, coveredBlocks } from '../../shell/chromeGeometry';
 import { buildBlueprint, compileRoom } from '../../template/compile';
 import { fakeMeasurer } from '../../view/__tests__/fakeMeasurer';
 import { createTrialRender, variantFor, type Render } from '../../view/trialRender';
@@ -162,6 +163,24 @@ describe('layer 3', () => {
     }
   });
 
+  it('warns about text and controls under the bars, at most three a page', async () => {
+    const r = await world(FLOW, { script: GO }).render('current');
+    const lines = (chrome: Render['chrome'], screenRows?: number) =>
+      checkLayout({ ...r, ...(chrome && { chrome }), ...(screenRows && { screenRows }) }, 'current', 'main').filter(f => f.code === 'under-chrome');
+    expect(lines(undefined)).toEqual([]);
+    expect(lines({ top: 0, bottom: 0 }, 400)).toEqual([]);
+    const top = lines({ top: 400, bottom: 0 });
+    expect(top.map(f => [f.node, f.severity])).toEqual([['t', 'warning'], ['b', 'warning']]);
+    expect(top[0].fix).toMatch(/"clear":"chrome"/);
+    const foot = lines({ top: 0, bottom: r.boxes[0].h }, r.boxes[0].h);
+    expect(foot.map(f => f.node)).toEqual(['t', 'b']);
+    expect(foot[0].message).toMatch(/bottom bar/);
+    // A page longer than the window scrolls past the bottom bar.
+    expect(lines({ top: 0, bottom: 5 }, 1)).toEqual([]);
+    const many = await world(`<stack id="root">${[1, 2, 3, 4, 5].map(i => `<text-frame id="t${i}">Line</text-frame>`).join('')}</stack>`).render('current');
+    expect(checkLayout({ ...many, chrome: { top: 400, bottom: 0 } }, 'current', 'main').filter(f => f.code === 'under-chrome')).toHaveLength(3);
+  });
+
   it('reports a page that cannot be rendered, measured or finished in time', async () => {
     const broken = world('<stack id="root"><text-frame id="t">{{ boom() }}</text-frame></stack>', { script: 'function boom(){ throw new Error("nope") }' });
     expect(codes(await broken.check(touch))).toEqual(['render-failed']);
@@ -181,7 +200,7 @@ it('finds nothing wrong with the bundled rooms', async () => {
     const { document } = history.head(id);
     for (const p of document.pages)
       for (const v of ['current', 'narrow'] as const)
-        expect(checkLayout(await trial.render({ room: id, document, instance: { page: p.name, params: {}, chrome: { top: 18, bottom: 30 } }, variant: variantFor(v, m.context()) }), v, p.name).map(findingLine)).toEqual([]);
+        expect(checkLayout(await trial.render({ room: id, document, instance: { page: p.name, params: {}, chrome: coveredBlocks(TALLEST_SAFE.top, TALLEST_SAFE.bottom, true, 0, 3) }, variant: variantFor(v, m.context()) }), v, p.name).map(findingLine)).toEqual([]);
     expect(packageFromDocument(id, document).blocks).toBe(true);
   }
 });

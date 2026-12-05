@@ -5,6 +5,9 @@ export const DOCK_HEIGHT = 64;
 export const DOCK_GAP = space.m;
 export const CHROME_BUTTON = 44;
 
+/** The tallest safe areas a phone has, in points: the checker measures the bands with these (navigation §5.10). */
+export const TALLEST_SAFE = { top: 62, bottom: 34 };
+
 export function coveredBlocks(top: number, bottom: number, onBase: boolean, titleHeight: number, block: number): ChromeInsets {
   return {
     top: Math.ceil((top + Math.max(titleHeight, CHROME_BUTTON) + space.s) / block),

@@ -11,6 +11,8 @@ import type { Render, VariantName } from '../view/trialRender';
 import { DEPTH_CAP } from './layer2';
 import type { Finding } from './findings';
 
+/** One fix clears them all, so a page names only its first few nodes under a bar. */
+const UNDER_CHROME_SHOWN = 3;
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const visible = (box: PageBox): Box => (box.clip ? intersect(box, box.clip) : box);
 
@@ -57,6 +59,7 @@ export function checkLayout(r: Render, variant: VariantName, page: string): Find
   const B = blockPt(r.variant.density);
 
   for (const p of r.problems) add('render-problem', undefined, p + '.');
+  let underChrome = 0;
 
   for (const box of r.boxes) {
     const n = r.nodes.get(box.id)!;
@@ -121,6 +124,21 @@ export function checkLayout(r: Render, variant: VariantName, page: string): Find
         if (r.nodes.get(other.id)!.type === 'tap-area' && !inside(other.id, box.id) && overlaps(visible(other), visible(box)))
           add('control-covered', box.id, `tap area ${other.id} overlaps its tap box.`, `Move ${other.id} away or behind ${box.id}.`);
     }
+    if (r.chrome && (isBlockControl(n.type) || n.type === 'text-frame')) {
+      const seen = visible(box);
+      // A page longer than the window scrolls, and what is at its foot comes up above the bar.
+      const scrolls = r.screenRows !== undefined && r.boxes[0].h > r.screenRows;
+      const foot = r.screenRows !== undefined && !scrolls ? r.screenRows - r.chrome.bottom : undefined;
+      const inCanvas = holderType === 'canvas';
+      const fix = inCanvas ? 'Place it with "from":"chrome" in its cell, so its y counts from below the top bar.'
+        : 'Give the page "clear":"chrome" in its props, so what is on it starts below the top bar.';
+      if (seen.h > 0 && seen.y < r.chrome.top && underChrome++ < UNDER_CHROME_SHOWN)
+        add('under-chrome', box.id, `it is under the top bar on a phone with a tall top (the bar covers ${r.chrome.top} rows; it starts at row ${seen.y}).`, fix, 'warning');
+      else if (foot !== undefined && seen.h > 0 && seen.y + seen.h > foot && underChrome++ < UNDER_CHROME_SHOWN)
+        add('under-chrome', box.id, `it is under the bottom bar (the bar covers the last ${r.chrome.bottom} rows, and this page does not scroll).`,
+          'Move it up, or leave room at the foot of the page.', 'warning');
+    }
+
     if (n.type === 'me')
       for (const other of r.boxes)
         if (r.nodes.get(other.id)!.type === 'tap-area' && overlaps(visible(other), visible(box)))

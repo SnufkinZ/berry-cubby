@@ -65,6 +65,10 @@ export interface Render {
   scene: (rows: number) => ReturnType<typeof sceneFor>;
   /** The state revision the nodes were expanded at. */
   revision: string;
+  /** The blocks the shell's bands cover, as the request gave them (navigation §5.10). */
+  chrome?: { top: number; bottom: number };
+  /** The window's height in blocks, when the measure host knows it. */
+  screenRows?: number;
 }
 
 export interface TrialRequest {
@@ -118,7 +122,7 @@ export function createTrialRender(deps: { expand: Expand; measurer: () => Promis
       const out: Render[] = [];
       for (const page of [expanded, ...expanded.after] as TrialPage[]) {
         const root = page.root.startsWith(TRIAL_PREFIX) ? page.root.slice(TRIAL_PREFIX.length) : page.root;
-        out.push(await layOut(r.variant, m, root, unprefix(page.nodes), getArt, revision, r.instance.chrome?.top ?? 0));
+        out.push(await layOut(r.variant, m, root, unprefix(page.nodes), getArt, revision, r.instance.chrome));
       }
       return out;
   }
@@ -126,7 +130,8 @@ export function createTrialRender(deps: { expand: Expand; measurer: () => Promis
 }
 
 async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<NodeId, RenderNode>,
-  getArt: (hash: string) => Art | undefined, revision: string, chromeTop: number): Promise<Render> {
+  getArt: (hash: string) => Art | undefined, revision: string, chrome?: { top: number; bottom: number }): Promise<Render> {
+  const chromeTop = chrome?.top ?? 0;
   const ctx = m.context();
   const { pack } = ctx;
   const problems: string[] = [];
@@ -199,7 +204,9 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
   const drawn = applyScroll(boxes, new Map());
   const sceneAt = (rows: number) => sceneFor(drawn, nodes, pack, getArt, n => labels.get(n.id), undefined, undefined,
     Math.max(1, rows, boxes[0].h), boxes[0].w, true);
-  return { variant, root, nodes, boxes, scene: sceneAt, pieces, texts, labels, sizes, placed, pack, art: getArt, depth: deepest(scene.pieces), top, problems, revision };
+  const screenRows = ctx.height ? Math.floor(ctx.height / B) : undefined;
+  return { variant, root, nodes, boxes, scene: sceneAt, pieces, texts, labels, sizes, placed, pack, art: getArt, depth: deepest(scene.pieces), top, problems, revision,
+    ...(chrome && { chrome }), ...(screenRows && { screenRows }) };
 }
 
 /** Counts sheets per cell; a page with few sheets in all cannot be deep. */

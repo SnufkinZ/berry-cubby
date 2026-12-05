@@ -21,7 +21,7 @@ const checker = createChecker({
   }),
   async render({ variant, ...r }) {
     const ctx = (await measurer(MEASURE_WAIT_MS)).context();
-    return trialRender.render(trialRequest(ctx, { ...r, variant: variantFor(variant, ctx) }));
+    return trialRender.render(trialRequest(ctx, { ...r, variant: variantFor(variant, ctx), tallest: true }));
   },
 });
 

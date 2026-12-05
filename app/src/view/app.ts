@@ -6,7 +6,7 @@ import { blockPt } from '../blocks/grid';
 import { WARM_CABIN_SHADER } from '../blocks/packs/warmCabinShader';
 import { skyAt } from '../blocks/shaderBuffers';
 import { skyClock } from '../blocks/skyClock';
-import { coveredBlocks } from '../shell/chromeGeometry';
+import { TALLEST_SAFE, coveredBlocks } from '../shell/chromeGeometry';
 import { WORLD } from '../shell/config';
 import { pageUsesSky } from '../template/skyBindings';
 import { deviceStore } from '../data/sqlite';
@@ -37,10 +37,11 @@ export const trialRender = createTrialRender({
 export const renderCache = new RenderCache();
 
 /** The trial request the screen's own page would make: its chrome and its sky. */
-export function trialRequest(ctx: LabelContext, r: { room: string; page: string; params: Params; document: RoomDocument; variant: Variant; hour?: number }): TrialRequest {
+export function trialRequest(ctx: LabelContext, r: { room: string; page: string; params: Params; document: RoomDocument; variant: Variant; hour?: number; tallest?: true }): TrialRequest {
   const { room, page, params, document, variant } = r;
   const onBase = WORLD.dock.includes(room) && document.pages[0]?.name === page;
-  const chrome = document.blocks ? coveredBlocks(ctx.safe.top, ctx.safe.bottom, onBase, 0, blockPt(variant.density)) : undefined;
+  const safe = r.tallest ? { top: Math.max(ctx.safe.top, TALLEST_SAFE.top), bottom: Math.max(ctx.safe.bottom, TALLEST_SAFE.bottom) } : ctx.safe;
+  const chrome = document.blocks ? coveredBlocks(safe.top, safe.bottom, onBase, 0, blockPt(variant.density)) : undefined;
   const tree = document.pages.find(p => p.name === page)?.tree;
   const hour = r.hour ?? skyClock.read();
   const sky = document.blocks && tree && pageUsesSky(tree) ? { hour, daylight: skyAt(WARM_CABIN_SHADER, hour).daylight } : undefined;
