@@ -490,8 +490,11 @@ shows her exactly what she placed.
   its ops (pages, code, types, art) go onto an empty room and are checked as
   any change is; the outcome is the room's version 1 (patch_log §5.1).
   - The id is lowercase letters, digits and dashes, and no room has had it.
-    `title` is her words, at most 40 characters. `icon` names an art of the
-    same change, at most 16×16 blocks, drawn in the dock and the rooms list.
+    `title` is her words, at most 40 characters: the room's name in the
+    rooms list, the dock, notices and consent cards, and to screen readers.
+    The top band does not show it; a title on the room is art she draws.
+    `icon` names an art of the same change, at most 16×16 blocks, drawn in
+    the dock and the rooms list at 1.5 pt a block (navigation §4.2).
     `dock: true` puts the room in the first free dock slot; with none free it
     is in the rooms list only, and the result says so.
   - A new room is a major change (building system §14): it always asks the

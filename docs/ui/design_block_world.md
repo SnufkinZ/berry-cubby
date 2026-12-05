@@ -489,7 +489,9 @@ switches stay local, as with literal art.
 **Half-grain art** is official only: navigation and system icons. It may
 use only `paint` types, is at most 32×32 half blocks (48pt), and is drawn
 only in the platform bands. Her art is always `grain: 'block'`, and so are
-stickers and every other decoration in her world.
+stickers and every other decoration in her world. The one place her art is
+drawn smaller is her room's icon in the dock and the rooms list, at 1.5 pt
+a block (navigation §4.2): still her blocks, at the platform bands' size.
 
 ### 4.5 Placement and stacking
 

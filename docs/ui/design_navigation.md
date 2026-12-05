@@ -189,6 +189,13 @@ from a bundle: every room with a head that is not bundled and not removed
 drawn in the dock and the rooms list where an official entry draws its
 `IconName`. A removed room leaves the registry, the dock and the rooms list
 together.
+- The title names the room in the rooms list, the dock's long-press tip,
+  her notices and consent cards, and to screen readers. The top band never
+  draws it (§5.10): a title on her room is one she draws herself.
+- The icon is drawn at the half-block size, 1.5 pt a block, so a 16×16 icon
+  is 24 pt, the size of an official icon. It keeps its own blocks and
+  colours; the dock's selected tab shows which room is open. A room without
+  one shows the `home` icon.
 
 The dock is saved on the device: her slots in order, each a room id, with
 `pinnedBy` kept. The bundled dock is only the first value. She changes it
@@ -755,7 +762,9 @@ with no scenery uses `<page clear="chrome" padding="3">`.
 
 **The top band.**
 - **Title**, at the top start, below the status bar: the room's `title` on
-  root pages, the page's title on sub-pages, after the back button. It is
+  root pages, the page's title on sub-pages, after the back button. On every
+  page of a room she built there is none; a title there is art she draws on
+  the page. Screen readers still read the room's and the page's title. It is
   platform text in the pack's short-text font at the `title` role, at most
   two lines, then truncated with an ellipsis; it grows with text size.
   It carries its own contrast, so it reads over any art at any hour:
