@@ -13,10 +13,11 @@ export interface Instrument {
   block: BlockRef;
 }
 
+/** Ranges are what the samples reach, each shifted at most 3 semitones (§5.1). */
 export const INSTRUMENTS: Record<InstrumentName, Instrument> = {
-  piano: { name: 'piano', range: [21, 108], block: 'wool:lilac' },
+  piano: { name: 'piano', range: [30, 102], block: 'wool:lilac' },
   guitar: { name: 'guitar', range: [40, 84], block: 'wool:honey' },
-  violin: { name: 'violin', range: [55, 100], block: 'wool:berry' },
+  violin: { name: 'violin', range: [55, 99], block: 'wool:berry' },
   tongue: { name: 'tongue', fixed: [48, 50, 52, 53, 55, 57, 58, 60, 62, 64, 65], block: 'glass:sky' },
   drums: { name: 'drums', fixed: [36, 38, 42, 45, 46, 47, 49, 50, 51], block: 'metal:brass' },
 };

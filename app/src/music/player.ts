@@ -16,7 +16,7 @@ const TICK_MS = 250;
 /** How long a note takes to fade after its end. */
 const RELEASE_S: Record<InstrumentName, number> = { piano: 0.25, guitar: 0.3, violin: 0.2, tongue: 0.6, drums: 0 };
 /** The furthest a sample is shifted, in semitones. */
-const MAX_SHIFT = 3;
+export const MAX_SHIFT = 3;
 const FADE_S = 0.15;
 
 interface Sample {
@@ -103,47 +103,59 @@ export function playScore(ctx: AudioContext, buffers: Map<string, AudioBuffer>, 
   };
   automate(t0, offset);
 
+  /** Sounds one note; `into` seconds of it have passed, after a seek or a resume. */
+  const sound = (e: ScoreEvent, into = 0) => {
+    const instrument = score.voices[e.voice]?.instrument as InstrumentName;
+    const db = noteDb(score, e);
+    const s = sampleFor(instrument, e, db);
+    const buffer = s && buffers.get(s.key);
+    if (!s || !buffer) return;
+    const start = t0 + num(e.at) * spw;
+    const end = start + num(e.dur) * spw;
+    const when = start + into;
+    const loopSpan = instrument === 'violin' ? SAMPLE_MANIFEST.violin.loop : undefined;
+    const loops = !!loopSpan && (end - start) * s.rate > loopSpan[1];
+    // A hit, or a sample already sounded out, has nothing left to carry on.
+    if (into > 0 && (instrument === 'drums' || (!loops && into * s.rate >= buffer.duration))) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = s.rate;
+    const gain = ctx.createGain();
+    const level = dbToGain(s.gain + db);
+    gain.gain.setValueAtTime(level, when);
+    src.connect(gain);
+    gain.connect(master);
+    if (loops && loopSpan) {
+      src.loop = true;
+      src.loopStart = loopSpan[0];
+      src.loopEnd = loopSpan[1];
+    }
+    // A source starts before its stop is set: the web wrapper refuses the other order.
+    src.start(when, into * s.rate);
+    if (instrument !== 'drums') {
+      const release = RELEASE_S[instrument];
+      gain.gain.setValueAtTime(level, end);
+      gain.gain.linearRampToValueAtTime(0, end + release);
+      src.stop(end + release + 0.02);
+    }
+    live.add(src);
+    src.onended = () => {
+      live.delete(src);
+      src.disconnect();
+      gain.disconnect();
+    };
+  };
+  // Notes that began before the start point and still sound carry on from inside.
+  if (offset > 0)
+    for (const e of events) {
+      const at = num(e.at) * spw;
+      if (at < offset && at + num(e.dur) * spw > offset) sound(e, offset - at);
+    }
+
   const schedule = () => {
     if (stopped) return;
     const horizon = ctx.currentTime + AHEAD_S;
-    while (next < events.length && t0 + num(events[next].at) * spw < horizon) {
-      const e = events[next++];
-      const instrument = score.voices[e.voice]?.instrument as InstrumentName;
-      const db = noteDb(score, e);
-      const s = sampleFor(instrument, e, db);
-      const buffer = s && buffers.get(s.key);
-      if (!s || !buffer) continue;
-      const start = t0 + num(e.at) * spw;
-      const end = start + num(e.dur) * spw;
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.playbackRate.value = s.rate;
-      const gain = ctx.createGain();
-      const level = dbToGain(s.gain + db);
-      gain.gain.setValueAtTime(level, start);
-      src.connect(gain);
-      gain.connect(master);
-      const loopSpan = instrument === 'violin' ? SAMPLE_MANIFEST.violin.loop : undefined;
-      if (loopSpan && (end - start) * s.rate > loopSpan[1]) {
-        src.loop = true;
-        src.loopStart = loopSpan[0];
-        src.loopEnd = loopSpan[1];
-      }
-      // A source starts before its stop is set: the web wrapper refuses the other order.
-      src.start(start);
-      if (instrument !== 'drums') {
-        const release = RELEASE_S[instrument];
-        gain.gain.setValueAtTime(level, end);
-        gain.gain.linearRampToValueAtTime(0, end + release);
-        src.stop(end + release + 0.02);
-      }
-      live.add(src);
-      src.onended = () => {
-        live.delete(src);
-        src.disconnect();
-        gain.disconnect();
-      };
-    }
+    while (next < events.length && t0 + num(events[next].at) * spw < horizon) sound(events[next++]);
     if (next >= events.length && ctx.currentTime > t0 + length) {
       if (loop) {
         t0 += length;

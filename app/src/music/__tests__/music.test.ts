@@ -42,6 +42,13 @@ describe('reading a score', () => {
     expect(codes(`L:1/4\n${'C4 | '.repeat(300)}`)).toContain('score-limit');
   });
 
+  it('refuses a zero meter, beat or length instead of looping or throwing', () => {
+    for (const text of ['M:0/4\nC |', 'M:4/0\nC |', 'Q:0/4=72\nC |', 'L:1/4\nC/0 |', 'L:1/4\nC0 |']) {
+      const issues = scoreIssues(parseScore(text));
+      expect(issues.find((i) => i.level === 'error')).toMatchObject({ code: 'score-syntax' });
+    }
+  });
+
   it('names what it cannot read, with its line', () => {
     const [issue] = scoreIssues(parseScore('T:x\nC D & |'));
     expect(issue).toMatchObject({ level: 'error', code: 'score-syntax', line: 2 });

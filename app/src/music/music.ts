@@ -57,7 +57,9 @@ export const musicPosition = () => (state.status === 'paused' ? state.at ?? 0 : 
 /** The audio context, made when music first plays: the library loads only then. */
 async function audioContext(): Promise<AudioContext> {
   if (!ctx) {
-    const api = await import('react-native-audio-api');
+    // Loaded here, not at the top: the native module loads only when music first plays.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const api = require('react-native-audio-api') as typeof import('react-native-audio-api');
     if (Platform.OS === 'ios')
       api.AudioManager.setSystemOptions({ ios: { category: 'ambient', options: ['mixWithOthers'] } });
     ctx ??= new api.AudioContext();
@@ -96,19 +98,27 @@ export async function playMusic(room: string, name: string, text: string, loop =
   set({ ...base, status: 'loading' });
   const missing = await load(samplesNeeded(score));
   if (mine !== request) return;
-  const audio = await audioContext();
-  try {
-    await audio.resume();
-  } catch {
-    // The browser may refuse until the user touches the page.
-  }
+  await audioContext();
   if (mine !== request) return;
-  if (audio.state !== 'running') {
-    set({ ...base, missing, status: 'waiting' });
-    waitForTouch(mine, score, base, missing);
-    return;
-  }
-  start(mine, score, base, missing);
+  whenRunning(mine, score, base, missing);
+}
+
+/**
+ * Starts once audio runs. A browser that holds audio may leave `resume()`
+ * pending until a touch, so the touch is listened for before it is awaited.
+ */
+function whenRunning(mine: number, score: Score, base: Omit<MusicState, 'status'>, missing: string[], from = 0) {
+  const audio = context();
+  if (audio.state === 'running') return start(mine, score, base, missing, from);
+  let begun = false;
+  const go = () => {
+    if (begun || mine !== request || audio.state !== 'running') return;
+    begun = true;
+    start(mine, score, base, missing, from);
+  };
+  set({ ...base, missing, status: 'waiting' });
+  waitForTouch(mine, go);
+  audio.resume().then(go, () => undefined);
 }
 
 function start(mine: number, score: Score, base: Omit<MusicState, 'status'>, missing: string[], from = 0) {
@@ -123,16 +133,14 @@ function start(mine: number, score: Score, base: Omit<MusicState, 'status'>, mis
   set({ ...base, ...(missing.length && { missing }), status: 'playing' });
 }
 
-/** On the web, the first touch anywhere starts a waiting score from its beginning (§5.2). */
-function waitForTouch(mine: number, score: Score, base: Omit<MusicState, 'status'>, missing: string[]) {
+/** On the web, the first touch anywhere starts a waiting score (§5.2). */
+function waitForTouch(mine: number, go: () => void) {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-  const go = async () => {
-    document.removeEventListener('pointerdown', go, true);
-    if (mine !== request) return;
-    await context().resume().catch(() => undefined);
-    if (mine === request && context().state === 'running') start(mine, score, base, missing);
+  const touched = () => {
+    document.removeEventListener('pointerdown', touched, true);
+    if (mine === request) context().resume().then(go, () => undefined);
   };
-  document.addEventListener('pointerdown', go, true);
+  document.addEventListener('pointerdown', touched, true);
 }
 
 /** Pauses what plays; the user's control on the score sheet (§4.5). */
@@ -151,14 +159,9 @@ export async function resumeMusic(at?: number) {
   const mine = ++request;
   stopNow();
   const { score, base, missing } = held;
-  await (await audioContext()).resume().catch(() => undefined);
+  await audioContext();
   if (mine !== request) return;
-  if (context().state !== 'running') {
-    set({ ...base, missing, status: 'waiting' });
-    waitForTouch(mine, score, base, missing);
-    return;
-  }
-  start(mine, score, base, missing, from);
+  whenRunning(mine, score, base, missing, from);
 }
 
 /** Moves the score to `at` seconds: playing, it plays on from there; paused, it waits there. */
@@ -197,6 +200,9 @@ export async function setMusicEnabled(on: boolean) {
 export async function loadMusicSwitch() {
   const v = await AsyncStorage.getItem(SWITCH_KEY).catch(() => null);
   enabled = v !== '0';
+  // A play made before the switch was read must not sound when it is off.
+  if (!enabled) stopMusic();
+  listeners.forEach((l) => l());
 }
 
 AppState.addEventListener?.('change', (s) => {

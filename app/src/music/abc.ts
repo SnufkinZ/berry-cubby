@@ -113,7 +113,8 @@ function fractionField(text: string): Fraction | null {
   if (t === 'C') return frac(4, 4);
   if (t === 'C|') return frac(2, 2);
   const m = /^(\d+)\/(\d+)$/.exec(t);
-  return m && Number(m[2]) ? frac(Number(m[1]), Number(m[2])) : null;
+  // A zero meter, unit or beat would make every later step zero.
+  return m && Number(m[1]) > 0 && Number(m[2]) > 0 ? frac(Number(m[1]), Number(m[2])) : null;
 }
 
 interface Line {
@@ -255,7 +256,12 @@ function readBars(parts: Line[], L: Fraction, key: Key | null, who: string, issu
         while (/\d/.test(s[i] ?? '')) d += s[i++];
         den *= d ? Number(d) : 2;
       }
-      const len = frac(numText ? Number(numText) : 1, den);
+      const top = numText ? Number(numText) : 1;
+      if (!top || !den) {
+        issues.push({ level: 'error', code: 'score-syntax', line: part.n, text: `${who}: a length of zero is not a length.` });
+        return null;
+      }
+      const len = frac(top, den);
       if (!isPowerOfTwo(len.d) || len.d > LIMITS.lengthDenominator) {
         issues.push({ level: 'error', code: 'score-limit', line: part.n, text: `${who}: a length's denominator must be a power of two, at most ${LIMITS.lengthDenominator}.` });
         return null;
