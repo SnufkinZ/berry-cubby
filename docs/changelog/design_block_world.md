@@ -2,6 +2,18 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.6.0
+
+- §5.10.1 Her build: after her change is committed, its net visible
+  changes are built on the page step by step, in her patch's order, with
+  art laid block by block (music walls in play order), a move before a
+  redraw, and her body gliding beside each step. Builds queue; folded
+  reloads play as one. One tap finishes the build and the page's queue.
+  Pending builds are kept by page and play when the page is next shown;
+  the dock marks the room. Reduced motion keeps the cross-fade.
+- §5.10 and §6: a build holds at most one tap on its page. §7.3: the
+  build's pace is provisional.
+
 ## 0.5.5
 
 - The shell's bands are built (navigation §5.10). §4.3: the pack's

@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.6.1
+
+- §5.4: a dock entry marks a room with a pending build of hers. §5.6: her body glides beside her build, which is not a move (block world §5.10.1).
+
 ## 0.6.0
 
 - §4.7: `Conversation` is driven by her mind (design_agent §4.1). It gains `typing`, `status`, `answer` (consent chips), `undo`, `retry` and `delete`; `loadEarlier` reports whether anything was found. `Message` gains system items: notices, consent chips, undo notices and the helpline card. Her replies are paced into bubbles by the shell, using the persona's typing speed. A message sent while she is typing withdraws her undelivered bubbles, and she answers again. The interim placeholder store remains for builds without the agent.

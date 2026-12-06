@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.6.0
+> **Version:** 0.6.1
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -509,6 +509,8 @@ the platform's problem log for her (building system §12).
   (`motion.base`) when anything is pushed, and the room's bottom inset
   changes with it.
 - A slot whose room does not exist is omitted and reported.
+- An entry whose room has a page with a pending build of hers shows a small
+  mark until each such page has been shown ([design_block_world.md](design_block_world.md) §5.10.1).
 
 ### 5.5 Page chrome
 
@@ -549,6 +551,9 @@ the platform's problem log for her (building system §12).
 Her figure is her body (§0). It is not part of any room's layout: its place
 is not in a component tree, changing it is not a patch, and neither the
 checker, arrange mode nor the room history is involved.
+
+**While she builds** a room on screen, her body glides beside each piece and
+then returns; this is not a move (block world §5.10.1).
 
 **Where it shows.** On every page of every room except her room (where `me`
 stands in the scene) and Chat. Hidden while a sheet, the dialog or the

@@ -9,9 +9,10 @@
 > - elevation and the effects derived from it (shadow, transparency, light);
 > - functional blocks and text frames;
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
+> - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.5.5
+> **Version:** 0.6.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -1406,7 +1407,7 @@ the user's from arrange mode, an undo, redo or restore) is animated:
   effect types). Each style pack can have its own feel; the rule of what
   is animated stays the platform's.
 - **Transitions never block input.** A tap during a transition goes to the
-  new tree. A transition lasts at most 400 ms; a change that arrives during
+  new tree. Her build (§5.10.1) holds at most one tap. A transition lasts at most 400 ms; a change that arrives during
   one finishes it at once.
 
 **Moving together.** Whatever moves a node on screen moves what belongs to
@@ -1448,6 +1449,90 @@ arrange mode.
 - **Reduced motion:** no particles; transitions become a short cross-fade.
 - **Provisional limit:** 300 live particles per page, measured with the
   canvas (§7.3). Plays beyond it are dropped, oldest first.
+
+#### 5.10.1 Her build
+
+When she changes a room, the user sees her build it: after the change is
+committed, the platform shows on the page what her patch changed, step by
+step, in her patch's order. Nothing on screen is made up; every step is a
+visible difference her change made. The
+change itself is checked and committed exactly as before (§4.10): the build
+is how the screen shows it, not when it happens.
+
+**What is built.** A change committed by her (`actor: 'her'`), including a
+room she builds (design_agent §4.5) and her `wall.place`/`wall.lift`
+(design_music §5.2). Undo, redo, restore and the user's arrange changes keep
+the plain transitions of §5.10.
+
+**Steps are the net visible changes.** The renderer compares the page as
+last shown with the page now, as every transition does. Only that
+difference is built, never the patch's intermediate states: a pot she adds,
+moves twice and redraws in one patch is laid once, at its final place, in
+its final drawing. The changes are ordered by her patch:
+- A change takes the place of the first op that touches its node: `add`,
+  `move`, `set`, `bind`, `on`, `text`, `hide` or `remove` by node id, and
+  `art.put` for every node drawn with that art. A change no op names (a
+  label reflowing, say) goes with the step that caused it.
+- An added subtree builds from the outside in: the container first, then
+  its children in tree order, each its own step.
+- Ops that change nothing visible (`script`, `bind` with the same result,
+  `on`) make no step.
+- Each step plays the transition of §5.10 for its kind: pop, squash and
+  smoke, hop, sparkle. Until its step, an added node is not drawn, a
+  removed one is still there, and a moved one stays where it was.
+- A node that both moves and is redrawn hops to its new place first, in
+  its old drawing; then its changed blocks are laid there.
+
+**Art is laid block by block.** A node whose art is new, or redrawn by
+`art.put`, does not pop in whole: its blocks are laid in a quick sweep, each
+landing with a small pop.
+- New art lays all its blocks; redrawn art lays only the blocks that
+  differ, after the old ones that go have puffed away.
+- The sweep runs bottom up, row by row, like building. A music wall runs
+  left to right, column by column, in the order the music plays; a
+  `wall.place` lays its note's blocks, a `wall.lift` puffs them away.
+- Sheets of variants and states lay only what shows now.
+
+**Timing.**
+- The values below are provisional (§7.3).
+- A step starts 350 ms after the one before, and an art's sweep takes
+  20 ms a row (a column, on a music wall), at most 1.2 s.
+- A whole build lasts at most 8 s. A longer one is played faster: gaps and
+  sweeps shrink together, down to 80 ms a step; past that, the remaining
+  steps play together at the end.
+- Her builds queue: a second change committed while one plays starts when
+  it ends. Where the engine folds several commits into one reload
+  (design_patch_log §5.6), one build plays from the page as last shown to
+  the newest version that loaded, its steps in the order of those patches.
+
+**Her body follows her work.** Where her body shows (navigation §5.6), it
+glides to beside each step's piece, on the side with more room, as the step
+starts, and goes back to its placement when the build ends. This is not a
+move: her placement, `movedBy` and pins do not change, and a pinned body
+stays where it is.
+
+**One tap ends it all.** A tap anywhere on the page finishes the build
+playing and drops the builds queued for that page: the page shows the
+newest committed version. That tap does nothing else, since what it would
+land on may not be built yet; the next tap works as always. A drag of her
+body, or any other change to the room, finishes them the same way. Back,
+the dock and leaving the app are never held: they work at once, and the
+page left shows its newest version when it is next seen. This is the one
+exception to "transitions never block input" (§6): a build holds at most
+one tap on the page.
+
+**When the page is not on screen.** Her change lands as usual. Builds are
+kept by page: each page her change made look different keeps one pending
+build, from the page as the user last saw it to the head, in her patches'
+order. A page plays its pending build when it is next shown, whether by
+the dock, a push or a jump, and only then. The room's dock entry, if it
+has one, shows a small mark (navigation §5.4) while any of its pages has a
+pending build. A room she builds plays its whole build on its first page's
+first open; a page she adds, on its first open. Pending builds last for the
+app session; an undo or restore of that room drops them.
+
+**Reduced motion:** no build. Her changes cross-fade as other transitions
+do (§5.10), and her body does not move.
 
 ## 6. Invariants
 
@@ -1496,7 +1581,8 @@ arrange mode.
     read it.
 16. Every block, in motion or at rest, is one 3pt block of one colour.
     Positions move smoothly; at rest, every block sits on the grid.
-    Effects and transitions never take taps and never draw over the
+    Effects and transitions never take taps, except that her build holds
+    at most one tap on its page (§5.10.1), and never draw over the
     platform bands.
 
 ## 7. Failure Modes and Validation
@@ -1582,6 +1668,7 @@ measured.
 | Recompositing after a move | Only tiles the moved piece can reach | Desktop: median 0.6 ms for the 106×96 demo; not yet measured on a device |
 | Shader layer | All passes on, every frame | Production canvas, 106×96 dusk room, 2026-11-25: desktop Chrome 60 fps in both modes; standard emulator 40.8 continuous, 35.5 block (the spike measured 37.9 in the same session); low-spec emulator 53.0 continuous, 60.0 block. Drag to changed pixel, median of five: 7 / 26 / 46 ms; the light follows the finger on the UI thread while JS is busy. Not yet measured on a physical phone |
 | Lights computed per page | 4 | The spike's limit; more lights not yet measured |
+| Her build's pace (§5.10.1) | 350 ms a step, 20 ms a row of art, at most 1.2 s an art and 8 s a build | Not yet measured; to be set by watching the blocks land and her body follow on a physical phone |
 | Shader buffer rebuild | Only tiles a change can reach | Production: a lamp move rebuilds 2–3 tiles in 2–4.5 ms, a plant move 4 tiles in 0.5–8 ms (Chrome to emulators); the spike's whole-page rebuild took 17–25 ms |
 
 ### 7.4 Failure handling
