@@ -96,11 +96,15 @@ export interface NavigateRequest {
   type: 'navigate';
   /** The instance whose handler asked, or '' when the request came from outside a handler. */
   from: PageInstanceId;
-  action: 'push' | 'sheet' | 'back' | 'go';
+  /** `music`: a call on the music socket, carried out after the turn commits (design_music §4.6). */
+  action: 'push' | 'sheet' | 'back' | 'go' | 'music';
   page?: string;
   room?: string;
   params?: Params;
+  music?: MusicCall;
 }
+
+export type MusicCall = { do: 'play'; name: string; loop?: boolean } | { do: 'stop' } | { do: 'show'; name: string };
 
 export type TapValue = { x: number; y: number; sheet?: number; block?: string };
 export type ScalarEventValue = string | number | boolean;

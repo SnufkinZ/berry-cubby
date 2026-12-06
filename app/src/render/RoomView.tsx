@@ -43,6 +43,7 @@ export interface PageViewProps {
     overlay: (title: Segment[] | string | undefined) => ReactNode;
   };
   meTap?: RoomContextValue['meTap'];
+  wallTap?: RoomContextValue['wallTap'];
   onScrollActivity?: (active: boolean) => void;
   /** Each change scrolls the page back to the top. */
   scrollTopToken?: number;
@@ -61,6 +62,7 @@ export function PageView({
   header,
   blockChrome,
   meTap,
+  wallTap,
   onScrollActivity,
   scrollTopToken,
   initialScrollY,
@@ -70,8 +72,8 @@ export function PageView({
   const suspended = useSyncExternalStore(session.subscribeStatus, session.isSuspended);
   const t = useT();
   const ctx = useMemo<RoomContextValue>(
-    () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.channel, meTap }),
-    [store, kind, session, meTap],
+    () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.channel, meTap, wallTap }),
+    [store, kind, session, meTap, wallTap],
   );
   const root = useSyncExternalStore(store.subscribeRoot, () => store.getRoot(instance));
   const rootNode = useSyncExternalStore(

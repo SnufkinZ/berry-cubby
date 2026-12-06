@@ -216,6 +216,8 @@ export const BLOCK_VOCABULARY: Record<string, ComponentSpec> = {
   'tap-area': blockSpec({ ...blockLeaf, events: ['tap'], container: true }, {}),
   image: blockSpec(blockLeaf, { src: plain, label: plain }),
   me: blockSpec(blockLeaf, { mood: plain }),
+  /** A music wall, drawn from its score (design_music §4.4). */
+  music: blockSpec(blockLeaf, { score: plain, skin: plain }),
   effect: blockSpec(blockLeaf, { type: plain, play: plain, blocks: plain, direction: { type: { kind: 'number' } }, count: measure }),
 };
 

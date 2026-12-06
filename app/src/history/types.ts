@@ -74,6 +74,8 @@ export interface Differences {
   ambiguousMoves?: string[];
   nodes: Delta;
   arts: Delta;
+  /** Scores by name (design_music §4.2); absent in changes recorded before scores existed. */
+  scores?: Delta;
   /** The script changed. */
   script?: true;
   /** Her room's title or icon changed. */

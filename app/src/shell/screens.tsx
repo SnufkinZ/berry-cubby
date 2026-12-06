@@ -4,7 +4,7 @@
  */
 import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,6 +18,8 @@ import { useT } from '../i18n';
 import type { Params, Segment } from '../protocol/index.ts';
 import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
 import { useRoomBlocks } from '../render/session';
+import { showScore } from '../music/music';
+import { wallAt } from '../music/wallArt';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
@@ -38,6 +40,7 @@ import { entryFromRoute } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
 import { NotificationSettingsCard } from './notificationSettings';
+import { MusicSettingsCard } from './ScoreSheet';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
 
@@ -120,6 +123,10 @@ export function RoomScreen() {
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
   // No room's page shows a title over it; screen readers still get it (navigation §5.10).
   const spokenTitle = (title: Segment[] | string | undefined) => roomTitle ?? (title === undefined ? undefined : seg(title as never));
+  const wallTap = useCallback((node: string) => {
+    const wall = wallAt(room, node);
+    return wall && { label: t('shell.music_wall', { title: wall.title }), onPress: () => showScore(room, wall.score) };
+  }, [room, t]);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
@@ -164,6 +171,7 @@ export function RoomScreen() {
             </>,
           } : undefined}
           meTap={meTap}
+          wallTap={wallTap}
           onScrollActivity={(active) => shell.setScrolling(route.key, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}
@@ -304,6 +312,7 @@ export function SettingsScreen() {
     <ScreenFrame title={t('shell.settings_title')}>
       <CharacterSettingsCard />
       <NotificationSettingsCard />
+      <MusicSettingsCard />
       <ModelSettingsCard />
       <DataSettingsCard />
       {__DEV__ ? (

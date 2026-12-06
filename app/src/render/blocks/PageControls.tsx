@@ -86,14 +86,14 @@ export function PageControls({
   focused: boolean;
   activate: (id: string, at: TapValue) => void;
 }) {
-  const { meTap } = useRoom();
+  const { meTap, wallTap } = useRoom();
   const format = useSegments();
   const kind = node.type;
   if (!isBlockControl(kind) && !['tap-area', 'me'].includes(kind)) return null;
   const content = kind === 'input' ? box.content : box;
   const visible = box.clip ? intersect(content, box.clip) : content;
   if (!visible.w || !visible.h) return null;
-  const name = kind === 'me' ? meTap?.label : formatProp(node.props.label, format) || label?.text;
+  const name = kind === 'me' ? meTap?.label : kind === 'tap-area' && wallTap?.(node.id) ? wallTap(node.id)!.label : formatProp(node.props.label, format) || label?.text;
   const toggle = kind === 'switch' || kind === 'checkbox';
   return (
     <View

@@ -2,10 +2,12 @@
 import { HELPERS, SCRIPT_APIS } from './ast.ts';
 
 export const DATA_APIS = ['db', 'useQuery', 'useRecord'];
+/** Sockets named in the first line only when the script uses them, so other rooms' scripts stay as they were. */
+const SOCKETS = [...DATA_APIS, 'music'];
 
 /** The script as rooms store it. */
 export function storedScript({ bindings, body }: { bindings: string[]; body: string }): string {
-  const sockets = DATA_APIS.filter((name) => new RegExp('\\b' + name + '\\b').test(body) && !bindings.includes(name));
+  const sockets = SOCKETS.filter((name) => new RegExp('\\b' + name + '\\b').test(body) && !bindings.includes(name));
   return [`const { ${[...SCRIPT_APIS, ...sockets, ...HELPERS].join(', ')} } = __api;`, body, `return { ${bindings.join(', ')} };`].join('\n');
 }
 

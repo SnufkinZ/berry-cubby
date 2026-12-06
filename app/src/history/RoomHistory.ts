@@ -1,4 +1,5 @@
 /** The device owns one append-only timeline per room. Every decision about a write runs under the store's write lock. */
+import { wallArtByHash } from '../music/wallArt';
 import type { Art } from '../blocks/types';
 import { applyOverlay, TITLE_CHARS, type StructuralPatch } from '../blocks/overlay';
 import { DataError } from '../data/schema';
@@ -59,7 +60,8 @@ function version(db: SqlConnection, room: string, n: number) {
   return db.getFirstSync<RecordRow>('SELECT * FROM versions WHERE room=? AND n=?', room, n);
 }
 function entry(row: RecordRow): HistoryEntry {
-  const { nodes, arts, script }: Differences = JSON.parse(row.changes);
+  const { nodes, arts, scores, script }: Differences = JSON.parse(row.changes);
+  const s = scores ?? { added: [], removed: [], changed: [] };
   return {
     version: row.n,
     time: row.time,
@@ -70,9 +72,9 @@ function entry(row: RecordRow): HistoryEntry {
     ...(row.source !== null && { source: row.source }),
     ...(row.reason !== null && { reason: row.reason }),
     changes: {
-      added: [...nodes.added, ...arts.added],
-      removed: [...nodes.removed, ...arts.removed],
-      changed: [...nodes.changed, ...arts.changed],
+      added: [...nodes.added, ...arts.added, ...s.added],
+      removed: [...nodes.removed, ...arts.removed, ...s.removed],
+      changed: [...nodes.changed, ...arts.changed, ...s.changed],
     },
   };
 }
@@ -313,6 +315,8 @@ export class RoomHistory {
     return readDocument(db, row.manifest, this.adapters);
   }
   readArt(hash: string): Art {
+    const wall = wallArtByHash(hash);
+    if (wall) return wall;
     return this.store.read(db => {
       const art = readObject<Art>(db, hash);
       if (hashObject(art) !== hash) throw new DataError('history_format', 'Invalid art object ' + hash);
@@ -432,7 +436,7 @@ export class RoomHistory {
       let after: RoomDocument,
         source: number | string | null = null;
       if (c.kind === 'change') {
-        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script' || op.op.startsWith('page.') || op.op === 'room.set')) return { ok: false, reason: 'not-allowed' };
+        if (c.actor === 'user' && c.patch.ops.some((op) => op.op === 'script' || op.op.startsWith('page.') || op.op === 'room.set' || op.op.startsWith('score.') || op.op.startsWith('wall.'))) return { ok: false, reason: 'not-allowed' };
         if (
           c.patch.ops.length > historyLimits.operations ||
           new TextEncoder().encode(JSON.stringify(c.patch)).length > historyLimits.patchBytes

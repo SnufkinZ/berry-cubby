@@ -359,6 +359,25 @@
     "data_unavailable": "The data can't be read now.",
     "data_recovered_title": "A backup was opened",
     "data_recovered": "The data file was damaged, so the app opened the backup from {{time}}. Later changes are missing. The damaged file was kept.",
-    "data_ok": "OK"
+    "data_ok": "OK",
+    "music_wall": "{{title}}, music",
+    "music_sheet": "Score: {{title}}",
+    "music_play": "Play",
+    "music_pause": "Pause",
+    "music_progress": "Position in the music",
+    "music_loading": "Getting the instruments ready…",
+    "music_waiting": "The browser holds sound until you touch the page. Tap Play.",
+    "music_gone": "This score is no longer in the room.",
+    "music_broken": "This score has a mistake, so it can't play.",
+    "music_missing": "Couldn't load: {{list}}",
+    "music_title": "Music",
+    "music_switch": "Play music in rooms",
+    "music_note": "Off, nothing plays and the music walls stay dark. Your device volume sets how loud it is.",
+    "instrument_piano": "Piano",
+    "instrument_guitar": "Guitar",
+    "instrument_violin": "Violin",
+    "instrument_tongue": "Tongue drum",
+    "instrument_drums": "Drums",
+    "music_off": "Music is off in Settings."
   }
 }

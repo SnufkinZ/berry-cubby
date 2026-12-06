@@ -156,11 +156,16 @@ export function compare(before: RoomUi, after: RoomUi) {
       new Map(Object.entries(after.arts)),
       (x, y) => canonical(x) === canonical(y),
     ),
+    ...(() => {
+      const scores = diff(new Map(Object.entries(before.scores ?? {})), new Map(Object.entries(after.scores ?? {})), (x, y) => x === y);
+      return ids(scores).length ? { scores } : {};
+    })(),
     ...(before.script !== undefined && before.script !== after.script && { script: true as const }),
     ...((before.title !== after.title || before.icon !== after.icon) && { room: true as const }),
   };
   const nodes = new Set(ids(differences.nodes)),
-    arts = new Set(ids(differences.arts));
+    arts = new Set(ids(differences.arts)),
+    scores = new Set(differences.scores ? ids(differences.scores) : []);
   function boundArt(e?: Expr): boolean {
     if (!e || !arts.size) return false;
     if (e.t === 'lit') return typeof e.v === 'string' && arts.has(e.v);
@@ -175,6 +180,8 @@ export function compare(before: RoomUi, after: RoomUi) {
       nodes.has(n.id) ||
       touched.has(n.id) ||
       refs.some((ref) => typeof ref === 'string' && arts.has(ref)) ||
+      // A score is a dependency of the music nodes that name it (design_music §4.2).
+      (n.type === 'music' && ((typeof n.props?.score === 'string' && scores.has(n.props.score)) || (scores.size > 0 && !!n.bind?.score))) ||
       boundArt(n.bind?.skin) ||
       boundArt(n.bind?.art) ||
       (n.type === 'art' && boundArt(n.bind?.name)) ||

@@ -353,6 +353,25 @@
     "data_unavailable": "现在读不到数据。",
     "data_recovered_title": "已改用备份",
     "data_recovered": "数据文件损坏了，应用打开了 {{time}} 的备份，之后的改动不在里面。损坏的文件已保留。",
-    "data_ok": "知道了"
+    "data_ok": "知道了",
+    "music_wall": "{{title}}，音乐",
+    "music_sheet": "乐谱：{{title}}",
+    "music_play": "播放",
+    "music_pause": "暂停",
+    "music_progress": "播放位置",
+    "music_loading": "正在准备乐器…",
+    "music_waiting": "浏览器要等你点一下页面才出声。点“播放”。",
+    "music_gone": "这首谱子已经不在房间里了。",
+    "music_broken": "这首谱子有错，放不了。",
+    "music_missing": "没能加载：{{list}}",
+    "music_title": "音乐",
+    "music_switch": "在房间里播放音乐",
+    "music_note": "关掉后什么都不会播放，音乐墙也不亮。音量跟随设备。",
+    "instrument_piano": "钢琴",
+    "instrument_guitar": "吉他",
+    "instrument_violin": "小提琴",
+    "instrument_tongue": "空灵鼓",
+    "instrument_drums": "架子鼓",
+    "music_off": "音乐已在设置里关闭。"
   }
 }

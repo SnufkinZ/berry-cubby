@@ -34,6 +34,7 @@ import { AfreshNotice } from './WayBack';
 import { takeCalledOver } from './oneHome';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
+import { loadMusicSwitch, musicState, playMusic, scoreChanged, showScore, stopMusic } from '../music/music';
 
 export type StackItem = HostedEntry;
 export type BarPreference = 'pack' | 'pixel' | 'smooth';
@@ -200,6 +201,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       deviceStore.recordListeners.delete(changed);
     };
   }, [character, body]);
+  // Music stops when its room's last page closes, or its score changes (design_music §4.6).
+  useEffect(() => {
+    const playing = musicState().room;
+    if (playing !== undefined && !stack.some((x) => x.entry.kind === 'room' && x.entry.room === playing)) stopMusic(playing);
+  }, [stack]);
+  useEffect(() => {
+    loadMusicSwitch().catch(() => undefined);
+    return roomHistory.onChange((room) => scoreChanged(room, roomHistory.existingHead(room)?.document.scores));
+  }, []);
   const topEntry = stack[stack.length - 1]?.entry;
   useEffect(() => {
     const page = topEntry?.kind === 'room' ? pageOf(WORLD, topEntry) : undefined;
@@ -306,6 +316,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     host.setRequestHandler((room: string, r: NavigateRequest) => {
+      if (r.action === 'music') {
+        musicCall(room, r);
+        return;
+      }
       const st = stackRef.current;
       const top = st[st.length - 1];
       const fromIsTop = !!top && top.entry.kind === 'room' && top.entry.room === room && host.instance(top.key) === r.from;
@@ -429,4 +443,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     {children}
     {afresh ? <AfreshNotice onRead={() => setAfresh(false)} /> : null}
   </ShellContext.Provider>;
+}
+
+/** A call on her room's music socket, after its turn committed (design_music §4.6). */
+function musicCall(room: string, r: NavigateRequest) {
+  const call = r.music;
+  if (!call) return;
+  if (call.do === 'stop') {
+    stopMusic(room);
+    return;
+  }
+  const text = roomHistory.existingHead(room)?.document.scores?.[call.name];
+  if (text === undefined) return;
+  if (call.do === 'play') playMusic(room, call.name, text, !!call.loop).catch(() => undefined);
+  else showScore(room, call.name);
 }

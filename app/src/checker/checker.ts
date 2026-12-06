@@ -15,7 +15,7 @@ import type { Expr, TreeNode } from '../template/ast';
 import { TrialFailed, type Render, type VariantName } from '../view/trialRender';
 import { classify } from './classify';
 import { mergeVariants, type Finding } from './findings';
-import { checkIcon, checkVocabulary } from './layer2';
+import { checkIcon, checkScores, checkVocabulary } from './layer2';
 import { checkLayout } from './layer3';
 
 export const CHECK_TIMEOUT_MS = 5000;
@@ -59,12 +59,15 @@ export interface CheckerSources {
 /** The pages whose tree changed, or that may show an art that did. */
 export function touchedPages(before: RoomDocument, after: RoomDocument): string[] {
   if (before.script !== after.script) return after.pages.map(p => p.name);
-  const { arts } = compare(before, after).differences;
+  const { arts, scores } = compare(before, after).differences;
   const changed = new Set([...arts.added, ...arts.removed, ...arts.changed]);
+  const scored = new Set(scores ? [...scores.added, ...scores.removed, ...scores.changed] : []);
   const old = new Map(before.pages.map(p => [p.name, canonical(p.tree)]));
   const bound = (e?: Expr) => e !== undefined;
   const shows = (n: TreeNode): boolean => [n.props?.art, n.props?.skin].some(v => typeof v === 'string' && changed.has(v)) ||
-    (changed.size > 0 && (bound(n.bind?.art) || bound(n.bind?.skin))) || !!n.children?.some(shows);
+    (changed.size > 0 && (bound(n.bind?.art) || bound(n.bind?.skin))) ||
+    (n.type === 'music' && ((typeof n.props?.score === 'string' && scored.has(n.props.score)) || (scored.size > 0 && bound(n.bind?.score)))) ||
+    !!n.children?.some(shows);
   return after.pages.filter(p => old.get(p.name) !== canonical(p.tree) || shows(p.tree)).map(p => p.name);
 }
 
@@ -119,7 +122,7 @@ export function createChecker(src: CheckerSources) {
         } catch {
           return refuse([{ layer: 3, code: 'unverified', severity: 'error', message: 'the page cannot be measured now.', fix: 'Nothing was changed; try again.' }], [], document);
         }
-        const vocabulary = [...checkVocabulary(document, pack), ...checkIcon(head.document, document)];
+        const vocabulary = [...checkVocabulary(document, pack), ...checkIcon(head.document, document), ...checkScores(head.document, document)];
         if (vocabulary.some(f => f.severity === 'error')) return { ...refuse(vocabulary, [], document), size, sizeReasons: reasons };
         // A structure change is tried with the room's code too, over the structure it would make (data layer §4.1.1).
         const pending = Object.fromEntries(r.patch.ops.flatMap(op => (op.op === 'type.put' && op.change ? [[op.name, op.type]] : [])));

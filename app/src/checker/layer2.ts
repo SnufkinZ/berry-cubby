@@ -9,6 +9,8 @@ import { EVENT_VALUE, HELPERS, PAGE_PARAMS, type Expr, type Handler, type TreeNo
 import { namesIn } from '../template/names';
 import { CHROME, SKY } from '../template/skyBindings';
 import type { Finding } from './findings';
+import { parseScore } from '../music/abc';
+import { scoreIssues } from '../music/checks';
 
 export const DEPTH_CAP = 16;
 const MAX_STEPS = 12;
@@ -194,6 +196,17 @@ export function checkIcon(before: RoomDocument, after: RoomDocument): Finding[] 
     fix: 'Draw it with one block to match them, or keep it so.' }];
 }
 
+/** Every score the change puts, read and checked (design_music §7). */
+export function checkScores(before: RoomDocument, after: RoomDocument): Finding[] {
+  const out: Finding[] = [];
+  for (const [name, text] of Object.entries(after.scores ?? {})) {
+    if (before.scores?.[name] === text) continue;
+    for (const i of scoreIssues(parseScore(text, name)))
+      out.push({ layer: 2, code: i.code, severity: i.level, score: name, ...(i.line && { line: i.line }), message: i.text, ...(i.fix && { fix: i.fix }) });
+  }
+  return out;
+}
+
 export function checkVocabulary(document: RoomDocument, pack: StylePack): Finding[] {
   const out: Finding[] = [];
   for (const [name, art] of Object.entries(document.arts)) checkArt(name, art, pack, out);
@@ -207,6 +220,8 @@ export function checkVocabulary(document: RoomDocument, pack: StylePack): Findin
         out.push({ layer: 2, code, severity, page, node: n.id, message, ...(fix && { fix }) });
       const spec = vocabulary[n.type];
       if (n.type === 'me') mes.push(n.id);
+      if (n.type === 'music' && typeof n.props?.score === 'string' && !Object.hasOwn(document.scores ?? {}, n.props.score))
+        add('unknown-score', `music names score "${n.props.score}", which this room does not have.`, `Scores: ${Object.keys(document.scores ?? {}).join(', ') || 'none'}.`);
       if (!spec) add('unknown-type', `"${n.type}" is not a component.`, `Available: ${Object.keys(vocabulary).join(', ')}.`);
       else {
         const specOf = (key: string) => spec.props[key === 'artValue' ? 'art-value' : key];

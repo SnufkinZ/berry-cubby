@@ -14,6 +14,7 @@
     "@shopify/react-native-skia": "2.14.0",
     "@vue/reactivity": "^3.5.46",
     "expo": "~58.0.26",
+    "expo-asset": "~58.0.21",
     "expo-battery": "~58.0.4",
     "expo-blur": "~58.0.6",
     "expo-constants": "~58.0.16",
@@ -32,6 +33,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-audio-api": "^1.0.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0",
@@ -63,7 +65,8 @@
     "tokens:showcase": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-showcase-tokens.mjs",
     "lint": "expo lint",
     "blocks:contrast": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-shader-contrast.mjs",
-    "rooms": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compile-rooms.mjs"
+    "rooms": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/compile-rooms.mjs",
+    "instruments": "node scripts/prepare-instruments.mjs"
   },
   "private": true,
   "jest": {

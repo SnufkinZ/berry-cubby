@@ -14,6 +14,8 @@ interface Manifest {
   format: 1;
   pages: { name: string; tree: string }[];
   arts: Record<string, string>;
+  /** Score text by name, as object hashes; absent in manifests written before scores existed. */
+  scores?: Record<string, string>;
   script: string;
   data?: RoomDocument['data'];
   types?: RoomDocument['types'];
@@ -32,6 +34,7 @@ export function saveDocument(db: SqlConnection, doc: RoomDocument): string {
     ...(doc.blocks && { blocks: doc.blocks }),
     pages: doc.pages.map((p) => ({ name: p.name, tree: put(p.tree) })),
     arts: Object.fromEntries(Object.entries(doc.arts).map(([name, art]) => [name, put(art)])),
+    ...(doc.scores && Object.keys(doc.scores).length && { scores: Object.fromEntries(Object.entries(doc.scores).map(([name, abc]) => [name, put(abc)])) }),
     script: put(doc.script),
     data: doc.data,
     ...(doc.types && { types: doc.types }),
@@ -46,6 +49,7 @@ export const formatOne: Adapter = (m, read) => ({
   ...(m.blocks && { blocks: m.blocks }),
   pages: m.pages.map((p) => ({ name: p.name, tree: read(p.tree) })),
   arts: Object.fromEntries(Object.entries(m.arts).map(([name, hash]) => [name, read<Art>(hash)])),
+  ...(m.scores && { scores: Object.fromEntries(Object.entries(m.scores).map(([name, hash]) => [name, read<string>(hash)])) }),
   script: read(m.script),
   ...(m.data && { data: m.data }),
   ...(m.types && { types: m.types }),

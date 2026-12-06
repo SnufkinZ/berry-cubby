@@ -171,6 +171,32 @@ it('protects art referenced by a literal binding inside a pinned subtree', () =>
   expect(f.h.head(room)).toEqual(before);
   f.close();
 });
+it('keeps scores, and protects a pinned music wall from a change of its score', () => {
+  const f = fixture();
+  f.create();
+  const tune = 'L:1/4\nV:1 name=piano\nC D E F |';
+  expect(f.change('song', [
+    { op: 'score.put', name: 'u.song.1', abc: tune },
+    { op: 'add', parent: 'root', at: { last: true }, node: { type: 'music', id: 'u.song.2', props: { score: 'u.song.1' } } },
+  ], 'her').ok).toBe(true);
+  expect(f.h.head(room).document.scores).toEqual({ 'u.song.1': tune });
+  expect(f.h.history(room, 1)[0].changes.added).toEqual(['u.song.2', 'u.song.1']);
+  // The user does not edit scores; a score a wall names stays.
+  expect(f.change('mine', [{ op: 'score.put', name: 'u.song.1', abc: tune }])).toMatchObject({ ok: false, reason: 'not-allowed' });
+  expect(f.change('gone', [{ op: 'score.remove', name: 'u.song.1' }], 'her')).toMatchObject({ ok: false });
+  // Her hand writes into the score.
+  expect(f.change('hand', [{ op: 'wall.place', score: 'u.song.1', voice: '1', at: '1', pitch: 'G', len: '1' }], 'her').ok).toBe(true);
+  expect(f.h.head(room).document.scores!['u.song.1']).toBe('L:1/4\nV:1 name=piano\nC [DG] E F |');
+  f.h.pin({ room, node: 'u.song.2', pinned: true });
+  expect(f.change('again', [{ op: 'wall.lift', score: 'u.song.1', voice: '1', at: '1', pitch: 'G' }], 'her'))
+    .toEqual({ ok: false, reason: 'pinned', nodes: ['u.song.2'] });
+  expect(f.change('swap', [{ op: 'score.put', name: 'u.song.1', abc: 'C4 |' }], 'her')).toEqual({ ok: false, reason: 'pinned', nodes: ['u.song.2'] });
+  f.close();
+});
+it('reads a manifest written before scores as a room without scores', () => {
+  const doc = formatOne({ format: 1, pages: [], arts: {}, script: 'h' } as never, (() => '') as never);
+  expect(doc).not.toHaveProperty('scores');
+});
 it('allows sibling insertion and deletion above pins, and attributes a move to the bottom to one node', () => {
   const f = fixture();
   f.create();

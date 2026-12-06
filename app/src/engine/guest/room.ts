@@ -35,6 +35,8 @@ export interface RoomNavigation {
 type DataApi = GuestData['api'];
 export interface ScriptApi extends DataApi {
   room: RoomNavigation;
+  /** Her room's music (design_music §4.6): carried out after the turn commits. */
+  music: { play(name: string, options?: { loop?: boolean }): void; stop(): void; show(name: string): void };
   useState<T>(name: string, initial: T): Ref<T>;
   computed<T>(getter: () => T): Readonly<Ref<T>>;
   watch<T>(source: Ref<T> | (() => T), cb: (value: T, old: T) => void, options?: { deep?: boolean }): () => void;
@@ -49,6 +51,11 @@ export interface CompiledRoom {
   /** In template order; the first is the root page. */
   pages: CompiledPage[];
   setup(api: ScriptApi, props: Record<string, Json>): Record<string, unknown>;
+}
+
+function scoreName(name: unknown): string {
+  if (typeof name !== 'string' || !name || name.length > 100) throw new Error('music: a score name is a short string');
+  return name;
 }
 
 /** Most rounds of watchers one message may trigger before it is stopped. */
@@ -183,6 +190,11 @@ export class GuestRoom {
           const { page, ...params } = target;
           this.navigate({ action: 'go', room, ...(page !== undefined ? { page } : {}), params: params as Params });
         },
+      },
+      music: {
+        play: (name, options) => this.navigate({ action: 'music', music: { do: 'play', name: scoreName(name), ...(options?.loop && { loop: true }) } }),
+        stop: () => this.navigate({ action: 'music', music: { do: 'stop' } }),
+        show: (name) => this.navigate({ action: 'music', music: { do: 'show', name: scoreName(name) } }),
       },
       t: HELPER_IMPLS.t,
       fmt: HELPER_IMPLS.fmt,

@@ -42,7 +42,7 @@ interface Probe {
 }
 
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
-  const { store, channel, meTap, report } = useRoom();
+  const { store, channel, meTap, wallTap, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
   const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
@@ -238,6 +238,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         break;
       case 'tap-area':
         if (node.events?.includes('tap')) channel.event(id, 'tap', at);
+        else wallTap?.(id)?.onPress();
         break;
       case 'switch':
       case 'checkbox':

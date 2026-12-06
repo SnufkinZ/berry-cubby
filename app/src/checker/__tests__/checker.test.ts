@@ -21,7 +21,7 @@ import { herScript } from '../../template/script';
 import { classify } from '../classify';
 import { findingLine, findingLines, type Finding } from '../findings';
 import { checkLayout } from '../layer3';
-import { checkIcon, nearestBlocks } from '../layer2';
+import { checkIcon, checkScores, nearestBlocks } from '../layer2';
 
 const wasm = wasmCore();
 afterAll(() => wasm.close());
@@ -118,6 +118,17 @@ describe('layer 2', () => {
   it('suggests the same nearest blocks every time', () => {
     expect(nearestBlocks(WARM_CABIN, 'wol:berry')[0]).toBe('wool:berry');
     expect(nearestBlocks(WARM_CABIN, 'wool:teal')).toEqual(nearestBlocks(WARM_CABIN, 'wool:teal'));
+  });
+
+  it('reads every score the change puts, and names its line', () => {
+    const room = (scores: Record<string, string>): RoomDocument => ({ blocks: true, pages: [], arts: {}, script: '', scores });
+    expect(checkScores(room({}), room({ rain: 'C D E F |' }))).toEqual([]);
+    const found = checkScores(room({ rain: 'C D |' }), room({ rain: 'C D |', storm: 'T:x\nV:1 name=kazoo\nC & |' }));
+    expect(found.map((f) => [f.code, f.severity, f.score, f.line])).toEqual([
+      ['unknown-instrument', 'error', 'storm', 2],
+      ['score-syntax', 'error', 'storm', 3],
+    ]);
+    expect(findingLine(found[1])).toBe('✗ [2] score "storm" line 3: voice 1: unknown symbol "&".');
   });
 
   it('warns about an icon of many blocks only when the change sets it or redraws it', () => {

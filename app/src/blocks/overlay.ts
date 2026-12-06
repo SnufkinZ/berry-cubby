@@ -5,6 +5,7 @@
  * deterministic: it reads no pack, density, language, data or time.
  */
 import type { Cell, Json } from '../protocol/index.ts';
+import { applyHand, type HandOp } from '../music/hand.ts';
 import type { Expr, Handler, TreeNode } from '../template/ast.ts';
 import type { DataManifest, RoomTypes } from '../protocol/persistence.ts';
 import type { Art } from './types.ts';
@@ -19,6 +20,8 @@ export interface RoomUi {
   pages: RoomPage[];
   /** Art by name. */
   arts: Record<string, Art>;
+  /** Score text by name (design_music §4.2); absent is none. */
+  scores?: Record<string, string>;
   script?: string;
   data?: DataManifest;
   /** The record types the room's code defines (data layer §4.1.1). */
@@ -51,6 +54,11 @@ export type PatchOp =
   | { op: 'hide'; node: string; hidden: boolean }
   | { op: 'art.put'; name: string; art: Art }
   | { op: 'art.remove'; name: string }
+  /** A score, by name like art (design_music §4.2). */
+  | { op: 'score.put'; name: string; abc: string }
+  | { op: 'score.remove'; name: string }
+  /** Her hand on a music wall, written back into the score (design_music §4.4.1). */
+  | HandOp
   | { op: 'script'; script: string; data?: DataManifest }
   /** Binds the room to a type by this name; with `change`, the store also puts the definition (data layer §4.1.1). */
   | { op: 'type.put'; name: string; type: RoomTypes[string]; change?: true; base?: string; failed?: 'keep'; convert?: string }
@@ -260,6 +268,35 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       if (!(op.name in room.arts)) throw new Fail('missing-target');
       if (room.icon === op.name) throw new Fail('not-allowed');
       delete room.arts[op.name];
+      return;
+    }
+    case 'score.put': {
+      const scores = room.scores ?? {};
+      if (!(op.name in scores)) {
+        if (createdBy(patch.id, op.name)) {
+          if (idx.node.has(op.name) || op.name in room.arts) throw new Fail('duplicate-id');
+        } else if (op.name.startsWith('u.')) throw new Fail('missing-target');
+        else throw new Fail('not-allowed');
+      }
+      if (typeof op.abc !== 'string') throw new Fail('not-allowed');
+      room.scores = { ...scores, [op.name]: op.abc };
+      return;
+    }
+    case 'score.remove': {
+      if (!room.scores || !(op.name in room.scores)) throw new Fail('missing-target');
+      if ([...idx.node.values()].some(n => n.type === 'music' && n.props?.score === op.name)) throw new Fail('not-allowed');
+      const { [op.name]: _, ...rest } = room.scores;
+      if (Object.keys(rest).length) room.scores = rest;
+      else delete room.scores;
+      return;
+    }
+    case 'wall.place':
+    case 'wall.lift': {
+      const text = room.scores?.[op.score];
+      if (text === undefined) throw new Fail('missing-target');
+      const done = applyHand(text, op);
+      if (!done.ok) throw new Fail(done.reason === 'not-found' ? 'missing-target' : 'not-allowed');
+      room.scores = { ...room.scores, [op.score]: done.text };
       return;
     }
     case 'page.add': {

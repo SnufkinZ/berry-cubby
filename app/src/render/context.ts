@@ -14,6 +14,8 @@ export interface RoomContextValue {
   dev: boolean;
   /** Tapping a `me` node opens the floating dialog (design_navigation §4.5); absent outside the shell. */
   meTap?: { onPress: () => void; label: string };
+  /** A music wall's tap opens its score sheet (design_music §4.4); absent outside the shell. */
+  wallTap?: (node: string) => { onPress: () => void; label: string } | undefined;
 }
 
 export const RoomContext = createContext<RoomContextValue | null>(null);

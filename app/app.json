@@ -30,7 +30,9 @@
       "expo-router",
       "expo-sqlite",
       "expo-secure-store",
-      ["expo-notifications", { "enableRemoteNotifications": false }]
+      ["expo-notifications", { "enableRemoteNotifications": false }],
+      "react-native-audio-api",
+      "expo-asset"
     ]
   }
 }
