@@ -278,8 +278,8 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
       if (!(op.name in scores)) {
         if (createdBy(patch.id, op.name)) {
           if (idx.node.has(op.name) || op.name in room.arts) throw new Fail('duplicate-id');
-        } else if (op.name.startsWith('u.')) throw new Fail('missing-target');
-        else throw new Fail('not-allowed');
+        } else if (op.name.startsWith('u.')) throw new Fail('missing-target', `the room has no score "${op.name}"`);
+        else throw new Fail('not-allowed', 'a new score is named new.1, new.2 …, like a new node');
       }
       if (typeof op.abc !== 'string') throw new Fail('not-allowed');
       room.scores = { ...scores, [op.name]: op.abc };

@@ -372,6 +372,10 @@
     "instrument_violin": "小提琴",
     "instrument_tongue": "空灵鼓",
     "instrument_drums": "架子鼓",
-    "music_off": "音乐已在设置里关闭。"
+    "music_off": "音乐已在设置里关闭。",
+    "music_stop": "停止",
+    "music_record_playing": "{{title}}，正在播放",
+    "music_record_paused": "{{title}}，已暂停",
+    "music_open": "打开{{title}}"
   }
 }

@@ -17,7 +17,12 @@ import { Subscriptions } from './subscriptions';
 
 type Snapshot = Extract<LogicMessage, { type: 'snapshot' }>;
 type Schedule = (job: () => Promise<void>) => void;
-type Work = { msg: RenderMessage | { type: 'data' } | { type: 'sky' }; scheduled: boolean };
+type Work = { msg: RenderMessage | { type: 'data' } | { type: 'sky' } | { type: 'music' }; scheduled: boolean };
+/** What plays, for `music.playing` in a room's code (design_music §4.6). */
+export interface MusicFeed {
+  read(room: string): string | null;
+  subscribe(listener: () => void): () => void;
+}
 type State = 'opening' | 'recovering' | 'active' | 'suspended' | 'closed';
 export interface RoomPackageSource {
   readArt?(hash: string): Art;
@@ -62,12 +67,16 @@ class Connection implements LogicConnection {
   private unsubscribeSky?: () => void;
   private skyQueued = false;
   private skyHour?: number;
+  private usesMusic = false;
+  private unsubscribeMusic?: () => void;
+  private musicQueued = false;
+  private playingSent?: string | null;
   private readonly blueprint?: RoomPackage;
   private readonly unsubscribeHead?: () => void;
 
   constructor(private pkg: RoomPackage | undefined, private props: Record<string, Json>,
     private core: EngineCore, private schedule: Schedule, private forget: () => void, private store: DataStore | undefined,
-    private source: RoomPackageSource | undefined, private clock: SkyClock) {
+    private source: RoomPackageSource | undefined, private clock: SkyClock, private music?: MusicFeed) {
     this.blueprint = pkg;
     if (source && pkg) this.unsubscribeHead = source.subscribe(pkg.id, () => this.headChanged());
     if (store && pkg) store.listeners.add(this.refresh);
@@ -149,7 +158,11 @@ class Connection implements LogicConnection {
     this.unsubscribeSky = undefined;
     this.skyHour = undefined;
     this.skyQueued = false;
-    for (const w of this.pending) if (w.msg.type === 'data' || w.msg.type === 'sky') this.pending.delete(w);
+    this.unsubscribeMusic?.();
+    this.unsubscribeMusic = undefined;
+    this.musicQueued = false;
+    this.playingSent = undefined;
+    for (const w of this.pending) if (w.msg.type === 'data' || w.msg.type === 'sky' || w.msg.type === 'music') this.pending.delete(w);
   }
   private suspend(detail: string) {
     this.invalidate();
@@ -230,7 +243,7 @@ class Connection implements LogicConnection {
         if (user) this.resetQueryTurns();
         if (msg.type === 'pages' && msg.open === this.described) return;
         const now = new Date().toISOString();
-        const idBase = msg.type === 'sky' ? undefined : this.store?.idBase();
+        const idBase = msg.type === 'sky' || msg.type === 'music' ? undefined : this.store?.idBase();
         let input: Turn;
         if (msg.type === 'data') {
           this.refreshQueued = false;
@@ -244,6 +257,10 @@ class Connection implements LogicConnection {
           const sky = this.readSky(this.described);
           if (!sky || sky.hour === this.skyHour) return;
           input = { kind: 'sky', sky, now, budgetMs: limits.messageMs };
+        } else if (msg.type === 'music') {
+          this.musicQueued = false;
+          if (this.readPlaying() === this.playingSent) return;
+          input = { kind: 'music', now, budgetMs: limits.messageMs };
         } else {
           const sky = msg.type === 'pages' ? this.readSky(msg.open) : undefined;
           input = { kind: 'message', msg, now, idBase, budgetMs: limits.messageMs, ...(sky && { sky }) };
@@ -318,6 +335,18 @@ class Connection implements LogicConnection {
     this.scheduleWork(work);
   };
 
+  private readPlaying() {
+    return this.music?.read(this.pkg!.id) ?? null;
+  }
+
+  private queueMusic = () => {
+    if (this.state !== 'active' || this.musicQueued || this.readPlaying() === this.playingSent) return;
+    this.musicQueued = true;
+    const work: Work = { msg: { type: 'music' }, scheduled: false };
+    this.pending.add(work);
+    this.scheduleWork(work);
+  };
+
   private listenToSky() {
     if (!this.wantsSky(this.described)) {
       this.unsubscribeSky?.();
@@ -354,8 +383,10 @@ class Connection implements LogicConnection {
     this.scheduleWork(work);
   }
 
-  private async turn(rt: number, msg: Turn) {
+  private async turn(rt: number, turn: Turn) {
+    const msg: Turn = this.usesMusic ? { ...turn, playing: this.readPlaying() } : turn;
     const result: Result = JSON.parse(await this.core.run(rt, JSON.stringify(msg)));
+    if (this.usesMusic) this.playingSent = msg.playing;
     if (!result.ok) {
       if (result.reason === 'data_limit') throw new DataError('data_limit', result.detail);
       throw new Fault(result.reason, result.detail);
@@ -434,6 +465,7 @@ class Connection implements LogicConnection {
           this.subscriptions = new Subscriptions(this.store, this.pkg!);
         }
         this.skyPages = new Set(this.pkg!.blocks ? this.pkg!.pages.filter(p => pageUsesSky(p.tree)).map(p => p.name) : []);
+        this.usesMusic = !!this.music && /\bmusic\b/.test(this.pkg!.script);
         this.packageRefs = new Set(Object.values(this.pkg!.arts ?? {}));
         const id = await this.core.create(limits);
         if (generation !== this.generation) {
@@ -510,6 +542,7 @@ class Connection implements LogicConnection {
     this.openingScheduled = false;
     this.state = 'active';
     this.listenToSky();
+    if (this.usesMusic) this.unsubscribeMusic ??= this.music!.subscribe(this.queueMusic);
     this.reloading = false;
     this.restarting = false;
     if (retry) this.failures = [];
@@ -636,7 +669,7 @@ const TRIAL_INSTANCE = 'trial';
 
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
   external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource,
-  clock: SkyClock = skyClock): LogicLayer & TrialExpansion {
+  clock: SkyClock = skyClock, music?: MusicFeed): LogicLayer & TrialExpansion {
   const open = new Set<Connection>();
   let tail = Promise.resolve();
   const schedule: Schedule = job => { tail = tail.then(job, job); };
@@ -654,7 +687,7 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
       const c = new Connection(pkg, props, core, schedule, () => {
         open.delete(c);
         if (!open.size) { unsubscribe?.(); unsubscribe = undefined; }
-      }, store, source, clock);
+      }, store, source, clock, music);
       open.add(c);
       return c;
     },

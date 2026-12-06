@@ -378,6 +378,10 @@
     "instrument_violin": "Violin",
     "instrument_tongue": "Tongue drum",
     "instrument_drums": "Drums",
-    "music_off": "Music is off in Settings."
+    "music_off": "Music is off in Settings.",
+    "music_stop": "Stop",
+    "music_record_playing": "{{title}}, playing",
+    "music_record_paused": "{{title}}, paused",
+    "music_open": "Open {{title}}"
   }
 }

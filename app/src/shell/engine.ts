@@ -5,8 +5,9 @@ import { deviceStore } from '../data/sqlite';
 import { ROOM_PACKAGES } from './config';
 import { SCRIPTS_ON } from '../agent/tools/scriptSwitch';
 import { herBlueprint, isHerScript, roomSource } from './roomHistory';
+import { musicFeed } from '../music/music';
 
-const engine = createEngine(platform, ROOM_PACKAGES, { enabled: () => true, resolve: herBlueprint }, deviceStore, roomSource);
+const engine = createEngine(platform, ROOM_PACKAGES, { enabled: () => true, resolve: herBlueprint }, deviceStore, roomSource, undefined, musicFeed);
 
 export const logic: typeof engine = {
   open: (room, props) => engine.open(room, props),

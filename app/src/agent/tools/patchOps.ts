@@ -82,7 +82,7 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
   const handlers = (v: Obj, where: string, nulls: boolean): Obj =>
     Object.fromEntries(Object.entries(v).map(([k, h]) => [k, nulls && h === null ? null : parsed(parser.parseHandler, h, `${where}.on.${k}`)]));
   const props = (v: Obj): Obj =>
-    Object.fromEntries(Object.entries(v).map(([k, x]) => [propName(k), (k === 'art' || k === 'skin') && typeof x === 'string' ? name(x) : x]));
+    Object.fromEntries(Object.entries(v).map(([k, x]) => [propName(k), (k === 'art' || k === 'skin' || k === 'score') && typeof x === 'string' ? name(x) : x]));
   const cell = (v: unknown, where: string) => {
     if (!isObj(v) || !['x', 'y', 'w', 'h'].every((k) => Number.isSafeInteger(v[k]))) fail(where, 'cell must be {x, y, w, h} in whole blocks');
     return v;
@@ -268,6 +268,8 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
       case 'page.rename': return { op: 'page.rename', name: pageName(op.name, where), to: pageName(op.to, `${where}.to`) };
       case 'score.put':
         if (typeof op.abc !== 'string' || !op.abc.trim()) fail(where, 'score.put needs "abc": the score text');
+        if (isText(op.name) && !NEW.test(op.name) && !op.name.startsWith('u.'))
+          fail(where, `a new score is named like a new node, new.1, new.2 …; "${op.name}" is not. Its title goes in the T: line`);
         return { op: 'score.put', name: target('name'), abc: String(op.abc ?? '') };
       case 'score.remove': return { op: 'score.remove', name: target('name') };
       case 'wall.place':

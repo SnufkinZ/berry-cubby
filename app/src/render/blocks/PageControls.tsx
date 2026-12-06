@@ -1,5 +1,5 @@
-import { Platform, Pressable, TextInput, View } from 'react-native';
-import type { RefObject } from 'react';
+import { Animated, Platform, Pressable, TextInput, View } from 'react-native';
+import { useEffect, useState, type RefObject } from 'react';
 import type { RenderNode, TapValue } from '../../protocol';
 import { useInputView, useNode, useRoom } from '../context';
 import { useSegments } from '../segments';
@@ -93,7 +93,8 @@ export function PageControls({
   const content = kind === 'input' ? box.content : box;
   const visible = box.clip ? intersect(content, box.clip) : content;
   if (!visible.w || !visible.h) return null;
-  const name = kind === 'me' ? meTap?.label : kind === 'tap-area' && wallTap?.(node.id) ? wallTap(node.id)!.label : formatProp(node.props.label, format) || label?.text;
+  const wall = kind === 'tap-area' ? wallTap?.(node.id) : undefined;
+  const name = kind === 'me' ? meTap?.label : wall ? wall.label : formatProp(node.props.label, format) || label?.text;
   const toggle = kind === 'switch' || kind === 'checkbox';
   return (
     <View
@@ -126,7 +127,52 @@ export function PageControls({
             onPress={() => activate(node.id, { x: 0, y: 0 })}
           />
         )}
+        {kind === 'tap-area' && wall ? <WallLight light={wall.light} B={B} /> : null}
       </View>
     </View>
+  );
+}
+
+/** How often a wall whose music is not sounding looks again. */
+const IDLE_MS = 400;
+
+/**
+ * The column of light that sweeps a music wall in time (design_music §4.4):
+ * one block wide, glowing, over the blocks it passes. It follows the
+ * player's clock each frame while the music sounds, and is gone otherwise.
+ */
+function WallLight({ light, B }: { light: () => number | null; B: number }) {
+  const [x] = useState(() => new Animated.Value(0));
+  const [shown] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      const at = light();
+      shown.setValue(at === null ? 0 : 1);
+      if (at === null) {
+        timer = setTimeout(tick, IDLE_MS);
+        return;
+      }
+      x.setValue(at * B);
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [light, B, x, shown]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute', top: B, bottom: B, left: 0, width: B, opacity: shown,
+        transform: [{ translateX: x }],
+        backgroundColor: 'rgba(255, 238, 196, 0.42)',
+        boxShadow: `0 0 ${B * 2}px ${B}px rgba(255, 230, 170, 0.32)`,
+        mixBlendMode: 'screen',
+      }}
+    />
   );
 }

@@ -86,10 +86,12 @@ export function dispatch(phase: string, turn: Turn, write: (section: number, chu
         rebuilding = turn.checkpoint;
         random = rebuilding?.random ?? turn.seed;
         room = new GuestRoom({ id: turn.pkg.id, setup, pages: turn.pkg.pages, blocks: turn.pkg.blocks, arts: turn.pkg.arts }, restoredState(rebuilding), rebuilding?.acks ?? {}, data);
+        room.setPlaying(turn.playing);
         room.start(turn.props);
       } else {
         if (turn.kind !== 'message' || !turn.reconstructing) rebuilding = undefined;
         room.setSky(turn.sky);
+        room.setPlaying(turn.playing);
         room.begin(turn.kind === 'message' ? turn.msg : { type: turn.kind });
       }
       return;

@@ -26,6 +26,12 @@ it('reads her score and wall ops, naming new scores like new nodes', () => {
   ] });
   expect(readOps([{ op: 'wall.place', score: 'x', voice: '1', at: '1', pitch: 'G' }], 'p', parser)).toMatchObject({ ok: false, error: expect.stringContaining('"len"') });
   expect(readOps([{ op: 'score.put', name: 'new.1' }], 'p', parser)).toMatchObject({ ok: false, error: expect.stringContaining('"abc"') });
+  expect(readOps([{ op: 'score.put', name: 'rain', abc: 'C |' }], 'p', parser)).toMatchObject({ ok: false, error: expect.stringContaining('new.1') });
+  // A wall may name a score made in the same change.
+  expect(readOps([
+    { op: 'score.put', name: 'new.1', abc: 'C |' },
+    { op: 'add', parent: 'page', at: { last: true }, node: { type: 'music', id: 'new.2', props: { score: 'new.1' } } },
+  ], 'p', parser)).toMatchObject({ ok: true, ops: [{}, { node: { props: { score: 'u.p.1' } } }] });
 });
 
 it('says why her hand was refused', () => {

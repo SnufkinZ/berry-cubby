@@ -46,6 +46,11 @@ function set(next: MusicState) {
   listeners.forEach((l) => l());
 }
 export const musicState = () => state;
+/** The score `room` started that plays, waits or is paused: `music.playing` in its code (§4.6). */
+export const musicFeed = {
+  read: (room: string): string | null => (state.status !== 'idle' && state.room === room ? state.name ?? null : null),
+  subscribe: (listener: () => void) => subscribeMusic(listener),
+};
 export function subscribeMusic(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);

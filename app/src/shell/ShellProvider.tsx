@@ -16,7 +16,7 @@ import type { TypeName } from '../protocol/persistence';
 import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
-import { DEFAULT_BODY, ROOMS, WORLD, type Text } from './config';
+import { DEFAULT_BODY, ROOM_PACKAGES, ROOMS, WORLD, type Text } from './config';
 import { currentCharacter, followNotificationSettings, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
 import { allowNotifications, notifications, onNotificationOffer } from '../agent/wakes/wakeNotifications';
 import { pacingFor } from '../agent/prompts';
@@ -201,14 +201,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       deviceStore.recordListeners.delete(changed);
     };
   }, [character, body]);
-  // Music stops when its room's last page closes, or its score changes (design_music §4.6).
-  useEffect(() => {
-    const playing = musicState().room;
-    if (playing !== undefined && !stack.some((x) => x.entry.kind === 'room' && x.entry.room === playing)) stopMusic(playing);
-  }, [stack]);
+  // Music plays on across rooms; it stops when its score changes or its room is removed (design_music §4.6).
   useEffect(() => {
     loadMusicSwitch().catch(() => undefined);
-    return roomHistory.onChange((room) => scoreChanged(room, roomHistory.existingHead(room)?.document.scores));
+    const offChange = roomHistory.onChange((room) => scoreChanged(room, roomHistory.existingHead(room)?.document.scores));
+    const offRooms = roomHistory.onRooms(() => {
+      const room = musicState().room;
+      if (room !== undefined && !Object.hasOwn(ROOM_PACKAGES, room) && !roomHistory.herRooms().some((r) => r.room === room)) stopMusic(room);
+    });
+    return () => {
+      offChange();
+      offRooms();
+    };
   }, []);
   const topEntry = stack[stack.length - 1]?.entry;
   useEffect(() => {

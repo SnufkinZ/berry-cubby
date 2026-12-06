@@ -20,6 +20,7 @@ import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
 import { useRoomBlocks } from '../render/session';
 import { showScore } from '../music/music';
 import { wallAt } from '../music/wallArt';
+import { useWallPages, wallLight } from '../music/wallPlayback';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
@@ -125,8 +126,9 @@ export function RoomScreen() {
   const spokenTitle = (title: Segment[] | string | undefined) => roomTitle ?? (title === undefined ? undefined : seg(title as never));
   const wallTap = useCallback((node: string) => {
     const wall = wallAt(room, node);
-    return wall && { label: t('shell.music_wall', { title: wall.title }), onPress: () => showScore(room, wall.score) };
+    return wall && { label: t('shell.music_wall', { title: wall.title }), onPress: () => showScore(room, wall.score), light: () => wallLight(wall) };
   }, [room, t]);
+  const wallPage = useWallPages(room);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
@@ -172,6 +174,7 @@ export function RoomScreen() {
           } : undefined}
           meTap={meTap}
           wallTap={wallTap}
+          wallPage={wallPage}
           onScrollActivity={(active) => shell.setScrolling(route.key, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}

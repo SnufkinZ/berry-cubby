@@ -56,8 +56,3 @@ export function wallGrid(score: Score): WallGrid {
   }).filter((r) => r.row >= 0);
   return { step, columns, rows: rowNotes.length, rowNotes, runs };
 }
-
-/** How many columns and rows share one cell when the wall must fit `w`×`h` cells. */
-export function squeeze(grid: WallGrid, w: number, h: number): { x: number; y: number } {
-  return { x: Math.max(1, Math.ceil(grid.columns / Math.max(1, w))), y: Math.max(1, Math.ceil(grid.rows / Math.max(1, h))) };
-}

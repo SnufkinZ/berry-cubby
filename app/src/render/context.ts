@@ -1,5 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 
+import type { Art } from '../blocks/types';
 import type { NodeId, Problem, RenderNode, RoomKind } from '../protocol/index.ts';
 import type { RoomChannel } from './adapter';
 import type { InputView, NodeStore } from './store';
@@ -14,8 +15,10 @@ export interface RoomContextValue {
   dev: boolean;
   /** Tapping a `me` node opens the floating dialog (design_navigation §4.5); absent outside the shell. */
   meTap?: { onPress: () => void; label: string };
-  /** A music wall's tap opens its score sheet (design_music §4.4); absent outside the shell. */
-  wallTap?: (node: string) => { onPress: () => void; label: string } | undefined;
+  /** A music wall's tap opens its music page; `light` is where its light stands now, in blocks, or null (design_music §4.4). */
+  wallTap?: (node: string) => { onPress: () => void; label: string; light: () => number | null } | undefined;
+  /** The page a playing music wall shows, in place of its first (design_music §4.4); absent outside the shell. */
+  wallPage?: (hash: string) => Art | undefined;
 }
 
 export const RoomContext = createContext<RoomContextValue | null>(null);

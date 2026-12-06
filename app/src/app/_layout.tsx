@@ -14,6 +14,7 @@ import { MeasureHost } from '../view/MeasureHost';
 import '../view/app';
 import { Dock } from '../shell/chrome';
 import { CompanionBody, FloatingDialog } from '../shell/her';
+import { MusicRecord } from '../shell/MusicRecord';
 import { ScoreSheet } from '../shell/ScoreSheet';
 import { ROUTE } from '../shell/routes';
 import { OneHome } from '../shell/OneHomeGate';
@@ -53,6 +54,7 @@ export default function RootLayout() {
                 </Stack>
                 <CompanionBody />
                 <Dock />
+                <MusicRecord />
                 <ScoreSheet />
                 <FloatingDialog />
                 <MeasureHost />

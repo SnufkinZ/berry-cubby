@@ -15,11 +15,13 @@ export type RoomBlueprint = RoomPackage & { artObjects?: Record<string, Art> };
 export interface Checkpoint extends StoredCheckpoint {
   acks: Record<string, number>;
 }
-export type Turn = { idBase?: string; data?: Results; sky?: SkyReading } & (
+/** The score this room started that plays, waits or is paused, or null (design_music §4.6). */
+export type Turn = { idBase?: string; data?: Results; sky?: SkyReading; playing?: string | null } & (
   | { kind: 'load'; guest: string; pkg: RoomPackage; props: Record<string, Json>; checkpoint?: Checkpoint; now: string; seed: number; budgetMs: number }
   | { kind: 'message'; msg: RenderMessage; now: string; budgetMs: number; reconstructing?: boolean }
   | { kind: 'data'; now: string; budgetMs: number; data: Results }
-  | { kind: 'sky'; now: string; budgetMs: number });
+  | { kind: 'sky'; now: string; budgetMs: number }
+  | { kind: 'music'; now: string; budgetMs: number });
 export type Failure = 'timeout' | 'memory' | 'stack' | 'error' | 'output' | 'data_limit';
 export type Result =
   | { ok: true; out: LogicMessage[]; navigate: NavigateRequest[]; checkpoint: Checkpoint; subscriptions?: Subscription[]; writes?: Write[] }

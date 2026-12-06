@@ -36,7 +36,7 @@ type DataApi = GuestData['api'];
 export interface ScriptApi extends DataApi {
   room: RoomNavigation;
   /** Her room's music (design_music §4.6): carried out after the turn commits. */
-  music: { play(name: string, options?: { loop?: boolean }): void; stop(): void; show(name: string): void };
+  music: { play(name: string, options?: { loop?: boolean }): void; stop(): void; show(name: string): void; readonly playing: Readonly<Ref<string | null>> };
   useState<T>(name: string, initial: T): Ref<T>;
   computed<T>(getter: () => T): Readonly<Ref<T>>;
   watch<T>(source: Ref<T> | (() => T), cb: (value: T, old: T) => void, options?: { deep?: boolean }): () => void;
@@ -64,7 +64,7 @@ const WATCH_DEPTH_LIMIT = limits.watcherRounds;
 type Runner<T> = () => T;
 const EMPTY_CHROME: Readonly<ChromeInsets> = Object.freeze({ top: 0, bottom: 0 });
 type OpenPage = { instance: PageInstance; chrome: Ref<Readonly<ChromeInsets>> };
-type GuestMessage = RenderMessage | { type: 'data' | 'sky' };
+type GuestMessage = RenderMessage | { type: 'data' | 'sky' | 'music' };
 
 /** A tracked function that marks itself dirty instead of re-running. */
 function lazyEffect<T>(fn: () => T, onDirty: () => void): Runner<T> {
@@ -138,6 +138,8 @@ export class GuestRoom {
   private bindings: Record<string, unknown> = {};
   private last: RoomExpansion | null = null;
   private readonly sky = shallowRef<SkyReading>({ hour: 0, daylight: 0 });
+  /** The score this room started that plays, waits or is paused (design_music §4.6). */
+  private readonly playingNow = shallowRef<string | null>(null);
   private readonly skyTrees: Set<CompiledPage['tree']>;
   private readonly chromeTrees: Set<CompiledPage['tree']>;
   private readonly pageViews = new WeakMap<OpenPage, ComputedRef<Expansion>>();
@@ -195,6 +197,7 @@ export class GuestRoom {
         play: (name, options) => this.navigate({ action: 'music', music: { do: 'play', name: scoreName(name), ...(options?.loop && { loop: true }) } }),
         stop: () => this.navigate({ action: 'music', music: { do: 'stop' } }),
         show: (name) => this.navigate({ action: 'music', music: { do: 'show', name: scoreName(name) } }),
+        playing: vueComputed(() => this.playingNow.value),
       },
       t: HELPER_IMPLS.t,
       fmt: HELPER_IMPLS.fmt,
@@ -239,6 +242,10 @@ export class GuestRoom {
 
   private acks: Record<string, number> = {};
   private watcherRounds = 0;
+  setPlaying(name?: string | null) {
+    if (name !== undefined && name !== this.playingNow.value) this.playingNow.value = name;
+  }
+
   setSky(sky?: SkyReading) {
     if (!sky || (sky.hour === this.sky.value.hour && sky.daylight === this.sky.value.daylight)) return;
     this.sky.value = Object.freeze(sky);

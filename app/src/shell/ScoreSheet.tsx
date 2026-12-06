@@ -1,8 +1,8 @@
 /**
- * The score sheet (docs/design_music.md §4.5): over the current page, the
+ * The music page (docs/design_music.md §4.5): over the current page, the
  * title, each voice's instrument as a coloured key, the notes flowing
- * toward a "now" line in the pack's colours, play and pause, and a scrub
- * along the progress bar. Closing it does not stop the music.
+ * toward a "now" line in the pack's colours, play, pause and stop, and a
+ * scrub along the progress bar. Closing it does not stop the music.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
@@ -20,7 +20,7 @@ import { parseScore } from '../music/abc';
 import { num } from '../music/fraction';
 import { INSTRUMENTS, isInstrument } from '../music/instruments';
 import {
-  closeScore, musicEnabled, musicPosition, pauseMusic, playMusic, resumeMusic, seekMusic, setMusicEnabled, subscribeMusic, useMusic, useScoreSheet, type OpenSheet,
+  closeScore, musicEnabled, musicPosition, pauseMusic, playMusic, resumeMusic, seekMusic, setMusicEnabled, stopMusic, subscribeMusic, useMusic, useScoreSheet, type OpenSheet,
 } from '../music/music';
 import { wallGrid } from '../music/wall';
 import { columnWidth } from '../render/layout/RoomFrame';
@@ -30,10 +30,10 @@ import { roomHistory } from './roomHistory';
 const WINDOW_S = 6;
 const NOW_AT = 0.25;
 const FLOW_HEIGHT = 160;
-const BACKING: BlockRef = 'stone:onyx';
+const BACKING: BlockRef = 'leather:cocoa';
 
 const hex = (n: number | null, fallback: string) => (n === null ? fallback : `#${n.toString(16).padStart(6, '0')}`);
-const blockColour = (ref: string, fallback: string) => hex(particleColour(WARM_CABIN, ref as BlockRef), fallback);
+export const blockColour = (ref: string, fallback: string) => hex(particleColour(WARM_CABIN, ref as BlockRef), fallback);
 
 export function ScoreSheet() {
   const sheet = useScoreSheet();
@@ -157,6 +157,7 @@ function SheetBody({ sheet }: { sheet: OpenSheet }) {
           {score && !broken && on && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
               <Button tone="primary" size="small" onPress={play}>{t(playing ? 'shell.music_pause' : 'shell.music_play')}</Button>
+              {mine && <Button tone="ghost" size="small" onPress={() => stopMusic()}>{t('shell.music_stop')}</Button>}
               <Scrub value={now} max={length} onScrub={scrub} enabled={mine} />
               <Text role="caption" color="muted">{`${clock(now)} / ${clock(length)}`}</Text>
             </View>

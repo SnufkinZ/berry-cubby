@@ -42,7 +42,7 @@ interface Probe {
 }
 
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
-  const { store, channel, meTap, wallTap, report } = useRoom();
+  const { store, channel, meTap, wallTap, wallPage, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
   const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
@@ -151,7 +151,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         visibleBoxes,
         page.nodes,
         page.pack,
-        (hash) => store.getArt(hash),
+        // A playing music wall shows the page that holds the now (design_music §4.4).
+        (hash) => wallPage?.(hash) ?? store.getArt(hash),
         (n) => page.labels.get(n.id),
         pressed,
         focused,
@@ -160,7 +161,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         !!arrange,
         links?.links,
       ),
-    [page, store, pressed, focused, canvasRows, arrange, links],
+    [page, store, wallPage, pressed, focused, canvasRows, arrange, links],
   );
   const scene = useMemo(() => drawScene(drawn), [drawScene, drawn]);
   const drawnWidth = page?.boxes[0].w ?? 0;
