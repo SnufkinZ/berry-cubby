@@ -33,14 +33,20 @@ config.serializer.experimentalSerializerHook = (graph, delta) => {
   return serializerHook(graph, delta);
 };
 if (!config.resolver.assetExts.includes('wasm')) config.resolver.assetExts.push('wasm');
-const enhance = config.server.enhanceMiddleware;
-config.server.enhanceMiddleware = (middleware, server) => {
-  const next = enhance ? enhance(middleware, server) : middleware;
-  return (req, res, done) => {
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-    return next(req, res, done);
+// The engine needs SharedArrayBuffer, so every page must be cross-origin isolated. Expo serves
+// some pages (the root `/`) from middleware ahead of Metro's, so the headers go on when any
+// response writes its head rather than in a middleware of our own.
+const http = require('node:http');
+const writeHead = http.ServerResponse.prototype.writeHead;
+if (!writeHead.isolated) {
+  http.ServerResponse.prototype.writeHead = function (...args) {
+    if (!this.headersSent) {
+      if (!this.hasHeader('Cross-Origin-Opener-Policy')) this.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      if (!this.hasHeader('Cross-Origin-Embedder-Policy')) this.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    }
+    return writeHead.apply(this, args);
   };
-};
+  http.ServerResponse.prototype.writeHead.isolated = true;
+}
 module.exports = config;
 
