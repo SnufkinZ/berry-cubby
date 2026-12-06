@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
-import { Animated, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { blockPt } from '../blocks/grid';
 
 import type { SharedValue } from 'react-native-reanimated';
@@ -40,7 +40,7 @@ export interface PageViewProps {
     insets: ChromeInsets;
     statusRows: number;
     onStatusStyle: (style: 'light' | 'dark') => void;
-    overlay: (title: Segment[] | string | undefined, scroll: Animated.Value) => ReactNode;
+    overlay: (title: Segment[] | string | undefined) => ReactNode;
   };
   meTap?: RoomContextValue['meTap'];
   onScrollActivity?: (active: boolean) => void;
@@ -81,7 +81,6 @@ export function PageView({
   const blocks = useSyncExternalStore(store.subscribeTree, () => store.blocks);
   const { scale } = useWindowDimensions();
   const block = blockPt(scale);
-  const [chromeScroll] = useState(() => new Animated.Value(0));
   const [scrollY, setScrollY] = useState(0);
   const lastScrollY = useRef(blockChrome ? 0 : initialScrollY ?? 0);
   const scrollTarget = useRef<SharedValue<number> | null>(null);
@@ -113,7 +112,6 @@ export function PageView({
           lastScrollY.current = y;
           scrollTarget.current?.set(y);
           if (fullBleed) {
-            chromeScroll.setValue(Math.max(0, y));
             const next = Math.max(0, y);
             setScrollY(previous => Math.floor(previous / block) === Math.floor(next / block) ? previous : next);
           }
@@ -142,7 +140,7 @@ export function PageView({
           />
         ) : root ? <NodeView id={root} parentType="room" /> : null}
       </RoomFrame>
-      {blockChrome?.overlay(title, chromeScroll)}
+      {blockChrome?.overlay(title)}
     </RoomContext.Provider>
   );
 }

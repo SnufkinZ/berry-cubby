@@ -21,7 +21,7 @@ import { herScript } from '../../template/script';
 import { classify } from '../classify';
 import { findingLine, findingLines, type Finding } from '../findings';
 import { checkLayout } from '../layer3';
-import { nearestBlocks } from '../layer2';
+import { checkIcon, nearestBlocks } from '../layer2';
 
 const wasm = wasmCore();
 afterAll(() => wasm.close());
@@ -118,6 +118,20 @@ describe('layer 2', () => {
   it('suggests the same nearest blocks every time', () => {
     expect(nearestBlocks(WARM_CABIN, 'wol:berry')[0]).toBe('wool:berry');
     expect(nearestBlocks(WARM_CABIN, 'wool:teal')).toEqual(nearestBlocks(WARM_CABIN, 'wool:teal'));
+  });
+
+  it('warns about an icon of many blocks only when the change sets it or redraws it', () => {
+    const room = (icon: Art | undefined, title = 'Garden'): RoomDocument =>
+      ({ blocks: true, pages: [], arts: icon ? { 'u.p.1': icon } : {}, script: '', title, ...(icon && { icon: 'u.p.1' }) });
+    const one = art({ legend: { a: 'wool:cocoa' }, rows: ['aa'] });
+    const two = art({ legend: { a: 'wool:cocoa', b: 'wool:mint' }, rows: ['ab'] });
+    expect(checkIcon(room(undefined), room(one))).toEqual([]);
+    const [found, ...rest] = checkIcon(room(undefined), room(two));
+    expect(rest).toEqual([]);
+    expect(found).toMatchObject({ layer: 2, code: 'icon-colours', severity: 'warning', art: 'u.p.1' });
+    expect(found.message).toContain('wool:cocoa, wool:mint');
+    expect(checkIcon(room(two), room(two, 'Garden 2'))).toEqual([]);
+    expect(checkIcon(room(one), room(two))).toHaveLength(1);
   });
 });
 

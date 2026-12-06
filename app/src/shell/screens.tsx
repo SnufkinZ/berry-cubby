@@ -30,7 +30,7 @@ import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
 import { DOCK, ROOMS, WORLD } from './config';
 import { ChromeArt } from './ChromeArt';
 import { useBlockChromeLook } from './blockChromeLook';
-import { dockRooms, isHerBuilt, registryRooms, roomIcon, useRegistry } from './registry';
+import { dockRooms, registryRooms, roomIcon, useRegistry } from './registry';
 import { Icon } from '../design/icons';
 import { useMessages } from './conversation';
 import { Composer, MessageBubble, TypingBubble } from './her';
@@ -84,7 +84,6 @@ export function RoomScreen() {
   const isBase = shell.onBase && shell.top?.key === route.key;
   const isTop = shell.top?.key === route.key;
   const [headerHeight, measureHeader] = useState(0);
-  const [titleHeight, measureTitle] = useState(0);
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
   const instance = shell.instanceFor(route.key);
@@ -93,12 +92,12 @@ export function RoomScreen() {
   const blockChrome = blocks && !nativeSheet;
   const { width, scale } = useWindowDimensions();
   const block = blockPt(scale);
-  const chrome = coveredBlocks(safe.top, safe.bottom, isBase, titleHeight, block);
+  const chrome = coveredBlocks(safe.top, safe.bottom, isBase, 0, block);
   const [statusStyle, setStatusStyle] = useState<'dark' | 'light'>();
   const { setHeaderHeight } = shell;
   useLayoutEffect(() => {
-    if (isTop) setHeaderHeight(blockChrome ? Math.max(CHROME_BUTTON, titleHeight) : headerHeight);
-  }, [blockChrome, headerHeight, titleHeight, isTop, setHeaderHeight]);
+    if (isTop) setHeaderHeight(blockChrome ? CHROME_BUTTON : headerHeight);
+  }, [blockChrome, headerHeight, isTop, setHeaderHeight]);
   useLayoutEffect(() => {
     if (session && instance) session.setChrome(instance, blockChrome ? { top: chrome.top, bottom: chrome.bottom } : undefined);
   }, [session, instance, blockChrome, chrome.top, chrome.bottom]);
@@ -119,9 +118,8 @@ export function RoomScreen() {
   const background = useRoomBackground(config?.kind ?? 'service');
   const rootPage = entry?.kind === 'room' && entry.page === null;
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
-  // A room she built draws its own title, if any; the band only speaks it (navigation §5.10).
-  const drawsTitle = !isHerBuilt(room);
-  const bandTitle = (title: Segment[] | string | undefined) => roomTitle ?? (title === undefined ? undefined : seg(title as never));
+  // No room's page shows a title over it; screen readers still get it (navigation §5.10).
+  const spokenTitle = (title: Segment[] | string | undefined) => roomTitle ?? (title === undefined ? undefined : seg(title as never));
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
@@ -136,7 +134,7 @@ export function RoomScreen() {
 
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
   const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
-        <HeaderRow title={drawsTitle ? bandTitle(title) : undefined} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
+        <HeaderRow spoken={spokenTitle(title)} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
           arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
       );
 
@@ -156,10 +154,10 @@ export function RoomScreen() {
             insets: chrome,
             statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
             onStatusStyle: setStatusStyle,
-            overlay: (title, scroll) => <>
-              <BlockTopBand title={drawsTitle ? bandTitle(title) : undefined} spoken={bandTitle(title)}
-                width={width} top={chrome.top * block} safeTop={safe.top} block={block} scroll={scroll}
-                back={!isBase} arranging={arranging} onHeight={measureTitle}
+            overlay: (title) => <>
+              <BlockTopBand spoken={spokenTitle(title)}
+                width={width} top={chrome.top * block} safeTop={safe.top} block={block}
+                back={!isBase} arranging={arranging}
                 onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
               <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
                 style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />

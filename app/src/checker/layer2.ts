@@ -176,6 +176,24 @@ export function namesHold(document: RoomDocument): boolean {
   return hold;
 }
 
+/**
+ * The room's icon uses one block, as the official dock icons are one ink
+ * (navigation §4.2): a warning, only when the change sets the icon or its art.
+ */
+export function checkIcon(before: RoomDocument, after: RoomDocument): Finding[] {
+  const name = after.icon;
+  const art = name ? after.arts[name] : undefined;
+  if (!name || !art) return [];
+  if (before.icon === name && JSON.stringify(before.arts[name]) === JSON.stringify(art)) return [];
+  const used = new Set<string>();
+  for (const { sheet } of sheetsOf(art))
+    if (wellFormed(sheet)) for (const row of sheet.rows) for (const ch of row) if (ch !== '.' && sheet.legend[ch]) used.add(sheet.legend[ch]);
+  if (used.size < 2) return [];
+  return [{ layer: 2, code: 'icon-colours', severity: 'warning', art: name,
+    message: `the room's icon uses ${used.size} blocks: ${[...used].join(', ')}. The official dock icons are one ink.`,
+    fix: 'Draw it with one block to match them, or keep it so.' }];
+}
+
 export function checkVocabulary(document: RoomDocument, pack: StylePack): Finding[] {
   const out: Finding[] = [];
   for (const [name, art] of Object.entries(document.arts)) checkArt(name, art, pack, out);

@@ -278,23 +278,17 @@ describe('navigation shell (design_navigation §5)', () => {
   });
 });
 
-it('covers a two-line title at 2× without moving the band during scroll', async () => {
+it('draws no title over an official room and keeps the band still while the page scrolls', async () => {
   await launch();
-  const title = screen.getByTestId('block-title');
-  expect(title.props.numberOfLines).toBe(2);
-  expect(title.props.maxFontSizeMultiplier).toBe(2);
-  const height = 2 * 2 * 30;
-  await act(() => title.props.onLayout({ nativeEvent: { layout: { height } } }));
+  expect(screen.queryByTestId('block-title')).toBeNull();
+  expect(screen.getByTestId('block-title-spoken', { includeHiddenElements: true })).toHaveTextContent('Today');
   const bandHeight = () => StyleSheet.flatten(screen.getByTestId('block-top-band').props.style).height;
-  expect(bandHeight()).toBeGreaterThanOrEqual(height + 8);
   const before = bandHeight();
-  const scroll = screen.getByTestId('block-page-scroll');
-  await fireEvent.scroll(scroll, { nativeEvent: {
-    contentOffset: { x: 0, y: height + 12 }, contentSize: { width: 390, height: 1000 },
+  await fireEvent.scroll(screen.getByTestId('block-page-scroll'), { nativeEvent: {
+    contentOffset: { x: 0, y: 200 }, contentSize: { width: 390, height: 1000 },
     layoutMeasurement: { width: 390, height: 800 },
   } });
   expect(bandHeight()).toBe(before);
-  expect(StyleSheet.flatten(screen.getByTestId('block-title-motion').props.style).opacity).toBe(0);
 });
 
 it('uses the same tab targets and page layout after a session bar override', async () => {
@@ -313,21 +307,6 @@ it('uses the same tab targets and page layout after a session bar override', asy
   expect(frame('dock-smooth')).toMatchObject({ height: bar.height, width: bar.width, bottom: bar.bottom });
   expect(frame('block-bottom-band')).toEqual(band);
   expect(targets()).toEqual(tabs);
-});
-
-it('starts the title at the actual position when the remembered offset cannot be restored', async () => {
-  await launch();
-  await fireEvent.scroll(screen.getByTestId('block-page-scroll'), { nativeEvent: {
-    contentOffset: { x: 0, y: 200 }, contentSize: { width: 390, height: 1500 },
-    layoutMeasurement: { width: 390, height: 800 },
-  } });
-  const opacity = () => StyleSheet.flatten(screen.getByTestId('block-title-motion').props.style).opacity;
-  expect(opacity()).toBe(0);
-  await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
-  await see('Watered 0 times');
-  await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
-  await see('Morning walk');
-  expect(opacity()).toBe(1);
 });
 
 it.each([false, true])('keeps back and retry available after suspension (has snapshot: %s)', async hasSnapshot => {

@@ -15,7 +15,7 @@ import type { Expr, TreeNode } from '../template/ast';
 import { TrialFailed, type Render, type VariantName } from '../view/trialRender';
 import { classify } from './classify';
 import { mergeVariants, type Finding } from './findings';
-import { checkVocabulary } from './layer2';
+import { checkIcon, checkVocabulary } from './layer2';
 import { checkLayout } from './layer3';
 
 export const CHECK_TIMEOUT_MS = 5000;
@@ -119,7 +119,7 @@ export function createChecker(src: CheckerSources) {
         } catch {
           return refuse([{ layer: 3, code: 'unverified', severity: 'error', message: 'the page cannot be measured now.', fix: 'Nothing was changed; try again.' }], [], document);
         }
-        const vocabulary = checkVocabulary(document, pack);
+        const vocabulary = [...checkVocabulary(document, pack), ...checkIcon(head.document, document)];
         if (vocabulary.some(f => f.severity === 'error')) return { ...refuse(vocabulary, [], document), size, sizeReasons: reasons };
         // A structure change is tried with the room's code too, over the structure it would make (data layer §4.1.1).
         const pending = Object.fromEntries(r.patch.ops.flatMap(op => (op.op === 'type.put' && op.change ? [[op.name, op.type]] : [])));

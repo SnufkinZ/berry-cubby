@@ -4,7 +4,7 @@
  */
 import { BlurView } from 'expo-blur';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, Text as NativeText, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt, columnBlocks, halfPt } from '../blocks/grid';
@@ -203,8 +203,11 @@ export function Dock() {
 }
 
 /** The header row (§5.5): part of the page's scrolling content. */
-export function HeaderRow({ title, profile, reserveBack, onHeight, arranging, onArrange }: {
+export function HeaderRow({ title, spoken, profile, reserveBack, onHeight, arranging, onArrange }: {
+  /** A shell screen's title; a room's pages show none (§5.5). */
   title?: string;
+  /** A room's or page's title, for screen readers only. */
+  spoken?: string;
   profile: boolean;
   reserveBack: boolean;
   onHeight?: (height: number) => void;
@@ -216,7 +219,11 @@ export function HeaderRow({ title, profile, reserveBack, onHeight, arranging, on
   return (
     <View onLayout={onHeight && ((e) => onHeight(e.nativeEvent.layout.height))} style={{ minHeight: HEADER_ROW, flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m }}>
       {reserveBack ? <View style={{ width: 44 }} /> : null}
-      <View style={{ flex: 1 }}>{title ? <Text role="title">{title}</Text> : null}</View>
+      <View style={{ flex: 1 }}>
+        {title ? <Text role="title">{title}</Text> : spoken ? (
+          <NativeText accessibilityRole="header" style={{ width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{spoken}</NativeText>
+        ) : null}
+      </View>
       {arranging ? (
         <Pressable key="done" accessibilityRole="button" accessibilityLabel={t('shell.arrange_done')} style={{ minHeight: 44, justifyContent: 'center' }} onPress={onArrange}>
           <Text>{t('shell.arrange_done')}</Text>
