@@ -101,7 +101,7 @@ export function createChecker(src: CheckerSources) {
       if (!applied.ok) {
         const op = r.patch.ops[applied.op];
         return refuse([{ layer: 1, code: applied.reason, severity: 'error', ...('node' in op && typeof op.node === 'string' && { node: op.node }),
-          message: `operation ${applied.op + 1} (${op.op}) failed: ${applied.reason}.` }]);
+          message: `operation ${applied.op + 1} (${op.op}) failed: ${applied.reason}${applied.detail ? `: ${applied.detail}` : ''}.` }]);
       }
       if (r.actor === 'her' && !r.create) {
         const { touches } = compare(head.document, document);

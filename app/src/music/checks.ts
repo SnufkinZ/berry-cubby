@@ -1,5 +1,5 @@
 /** What is wrong with a score, beyond reading it (docs/design_music.md §7). */
-import { playOrder, type Issue, type Score } from './abc.ts';
+import { letterOctave, playOrder, type Issue, type Score } from './abc.ts';
 import { add, eq, frac, lt, mul, ZERO, type Fraction } from './fraction.ts';
 import { DRUMS, INSTRUMENTS, isInstrument, plays } from './instruments.ts';
 
@@ -33,9 +33,9 @@ export function scoreIssues(score: Score): Issue[] {
       out.push({ level: 'error', code: 'unknown-drum', line: v.line, text: `voice ${v.id}: ${off.length} notes are not drums of the kit.`,
         fix: `Drums: ${DRUMS.map((d) => `${d.abc} ${d.name}`).join(', ')}.` });
     else if (instrument.fixed) warn('fixed-notes', `voice ${v.id}: ${off.length} notes the ${v.instrument} does not have.`, v.line,
-      `It has: ${instrument.fixed.map(midiName).join(' ')}.`);
+      `It has: ${instrument.fixed.map(abcName).join(' ')}.`);
     else warn('out-of-range', `voice ${v.id}: ${off.length} notes outside what the ${v.instrument} can play.`, v.line,
-      `It plays ${midiName(instrument.range![0])} to ${midiName(instrument.range![1])}.`);
+      `It plays ${noteNames(instrument.range![0])} to ${noteNames(instrument.range![1])}.`);
   });
 
   out.push(...clashes(score));
@@ -61,6 +61,13 @@ function clashes(score: Score): Issue[] {
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const midiName = (midi: number) => `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
+/** A MIDI note as a score writes it outside any key: 61 is ^C. */
+export const abcName = (midi: number) => {
+  const name = NAMES[midi % 12];
+  return (name.length > 1 ? '^' : '') + letterOctave(name[0], Math.floor(midi / 12) - 1);
+};
+/** Both ways at once, for her: F#1 (^F,,,). */
+export const noteNames = (midi: number) => `${midiName(midi)} (${abcName(midi)})`;
 const units = (f: Fraction, L: Fraction) => {
   const u = f.n * L.d / (f.d * L.n);
   return Number.isInteger(u) ? String(u) : u.toFixed(2);

@@ -58,6 +58,13 @@ export function samplesNeeded(score: Score): string[] {
   return [...keys];
 }
 
+/** A note's peak as the player sounds it, for the limiter and the loudness table. */
+export const notePeak = (score: Score) => (e: ScoreEvent) => {
+  const instrument = score.voices[e.voice]?.instrument as InstrumentName;
+  const s = instrument && sampleFor(instrument, e, noteDb(score, e));
+  return s ? s.peak : 0;
+};
+
 export interface Playing {
   /** Seconds since the start of this pass. */
   position(): number;
@@ -74,12 +81,7 @@ export function playScore(ctx: AudioContext, buffers: Map<string, AudioBuffer>, 
   const spw = score.secondsPerWhole;
   const length = num(score.length) * spw;
   const events = [...score.events].sort((a, b) => num(a.at) - num(b.at));
-  const peaks = (e: ScoreEvent) => {
-    const instrument = score.voices[e.voice]?.instrument as InstrumentName;
-    const s = sampleFor(instrument, e, noteDb(score, e));
-    return s ? s.peak : 0;
-  };
-  const plan = planLimiter(score, peaks);
+  const plan = planLimiter(score, notePeak(score));
   const live = new Set<AudioBufferSourceNode>();
   // A pass starts at t0 on the audio clock; a seek starts it in the past.
   const offset = Math.max(0, Math.min(from, length));

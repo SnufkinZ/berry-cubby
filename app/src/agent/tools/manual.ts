@@ -9,6 +9,9 @@ import { MAX_CONTROLS } from '../../checker/codeTrial';
 import { BUILT_IN, type TypeSpec } from '../../data/schema';
 import { fieldsText } from './recordTools';
 import { SCRIPTS_ON } from './scriptSwitch';
+import { DYNAMICS, HAIRPIN_DB, LIMITS as SCORE_LIMITS } from '../../music/abc';
+import { abcName, noteNames } from '../../music/checks';
+import { DRUMS, INSTRUMENTS } from '../../music/instruments';
 
 /** The types defined in rooms, read when the chapter is (data layer §4.1.1). */
 let definedTypes: () => Record<string, TypeSpec> = () => ({});
@@ -95,6 +98,7 @@ computed(() => value) → ref. watch(ref or () => value, (now, before) => {…},
 useQuery({type, where, orderBy: [['id','desc']], limit} or () => query) → ref of {items, total}, undefined until it has come. useRecord(type, id or () => id) → ref of the record.
 db.insert(type, fields) → the record with its id. db.update(type, id, fields): only the fields you name. db.remove(type, id).
 room.push(page, params), room.sheet(page, params), room.back(), room.go(room, {page}).
+music.play(name, {loop}), music.stop(), music.show(name): chapter music.
 t('key') and fmt, for the official texts.
 In the script write count.value; in the pages write count.
 
@@ -110,6 +114,36 @@ A whole example. Add a counter to a room:
  {"op":"add","parent":"n3","at":{"last":true},"node":{"type":"button","id":"new.1","text":"Tapped {{ taps }} times","on":{"click":"tap"}}}]
 tells: "There is a button that counts your taps."`;
 
+function music() {
+  const instruments = Object.values(INSTRUMENTS).filter((i) => i.name !== 'drums').map((i) =>
+    `${i.name}: ${i.range ? `${noteNames(i.range[0])} to ${noteNames(i.range[1])}` : `only ${i.fixed!.map(abcName).join(' ')}`}, drawn in ${i.block}`);
+  return `Music: you write scores, the official instruments play them, and a music wall shows them in the room. Every sound comes from a score of yours.
+
+A score is ABC text, this much of it:
+Header lines first: T:title  M:4/4 meter  L:1/8 unit length  Q:1/4=72 tempo  K:D key (major D, Bb; minor Dm). Defaults M:4/4 L:1/8 Q:1/4=100 K:C.
+V:1 name=piano vol=100 starts or goes on with a voice; vol 0–100 trims it (50 is −6 dB). No V: line is one piano voice.
+Notes C D E F G A B from middle C (C is MIDI 60), c–b the octave above; ' raises and , lowers an octave (C, is 48). ^ sharp, _ flat, = natural last to the end of the bar; the key applies otherwise.
+Lengths in units of L: A2 A/2 A/ A3/2; a length's denominator is 1, 2, 4 … 64. Rests z2. Chords [CEG]2. A tie C2-C joins a note to the same pitch next. Bars |, repeats |: … :| (no endings). % starts a comment.
+Dynamics ${Object.entries(DYNAMICS).map(([k, db]) => `!${k}! ${db >= 0 ? '+' : ''}${db}`).join(', ')} dB against mf, until the next one. Hairpins !<(! … !<)! and !>(! … !>)! move ${HAIRPIN_DB} dB across their span unless a mark follows.
+Limits: ${SCORE_LIMITS.voices} voices, ${SCORE_LIMITS.bytes / 1024} KB, ${SCORE_LIMITS.seconds / 60} minutes and ${SCORE_LIMITS.bars} bars, ${SCORE_LIMITS.notes} notes (repeats unfolded), tempo ${SCORE_LIMITS.minTempo}–${SCORE_LIMITS.maxTempo}.
+
+Instruments (name= in V:):
+${instruments.join('\n')}
+drums, drawn in ${INSTRUMENTS.drums.block}: each pitch is one drum, the same in every key and bar: ${DRUMS.map((d) => `${d.abc} ${d.name}`).join(', ')}. A drum's length only says when the voice's next note may start; the hit rings as recorded.
+
+In a room:
+{"op":"score.put","name":"new.1","abc":"T:Rain\\nM:4/4\\nL:1/8\\nQ:1/4=72\\nK:Dm\\nV:1 name=piano\\nz2 A,D F2 ED | F4 D2 B,2 |"}   a new score, or the whole new text of one
+{"op":"score.remove","name":name}   not while a wall plays it
+{"op":"add","parent":canvas,"at":{"cell":{"x":2,"y":4,"w":40,"h":16}},"node":{"type":"music","id":"new.2","props":{"score":"new.1"}}}   the wall
+The wall is the score drawn in blocks: time runs left to right, pitch bottom to top, drums in rows at the bottom, each note a run of its instrument's block, in a frame. Its cell sizes it, so it goes on a canvas; in a flow it has no size and is not seen. The notes are squeezed or grown by whole steps to fit inside the frame, and set in the middle. skin gives it your own frame. Tapping it opens the score sheet, where the user plays, pauses and moves through it.
+By hand, block by block, on the wall: {"op":"wall.place","score":name,"voice":"1","at":"2","pitch":"G","len":"1"} puts a note in, and {"op":"wall.lift","score":name,"voice":"1","at":"2","pitch":"G"} takes one out. at is where in the voice it starts and len how long, both in units of L counted from the voice's start, repeats as written (fractions like "1/2" are fine); pitch is written as in the score. The score text changes to match, and a note past the end adds bars. A note that meets a bar inside a repeat is refused: change that bar with score.put.
+
+What you read: room.view music lists each score with its voices, bars, length and a loudness table per four bars, in dB against one mf note held through the four bars; - is silence. The limiter row is how much the player turns all of it down to keep it from clipping; 0 is none. room.view music with node set to a wall gives its score's text.
+The checker reads every score you put: ✗ for what cannot be read or is over a limit, an unknown instrument or drum, or a wall naming no score; ⚠ for bars that do not fill the meter (a short first bar is a pickup), voices with different numbers of bars, notes an instrument cannot play, and two notes a semitone apart on a strong beat.${SCRIPTS_ON ? `
+
+From the room's code (chapter code): music.play(name, {loop: true}) plays a score, music.stop() stops what this room plays, music.show(name) opens the score sheet. They happen after your change or the user's tap has gone through, one score at a time in the whole app; a new play replaces the old one. The user's Music switch in Settings, the device volume and the browser decide what is heard: a browser may wait for a first touch. A score that changes while it plays stops.` : ''}`;
+}
+
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
   alive: { about: 'making your own things that move, follow values and answer touch, and redoing a whole page', text: () => ALIVE },
@@ -124,6 +158,7 @@ notify on a time wake shows your text as a notification at that time if the app 
 Limits: the user sets how many self-started turns you have a day (the daily greeting counts) and how far apart they are; wake.list shows both. Also ${LIMITS.pending} pending wakes, ${LIMITS.repeating} repeating. A wake that comes too soon after the last turn of yours waits, except one the user asked for (asked: true). Wakes are dropped after ${LIMITS.daysKept} days unless you say otherwise.`,
   },
   blocks: { about: 'every block and its colours', text: blocks },
+  music: { about: 'writing scores, the instruments and drums, the music wall, and playing music', text: music },
 };
 
 export const MANUAL_INDEX = `Your manual. Read a chapter with manual.read when you need it:\n${Object.entries(CHAPTERS).map(([id, c]) => `${id} — ${c.about}`).join('\n')}`;

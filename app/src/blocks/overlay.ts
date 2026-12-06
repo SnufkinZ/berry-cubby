@@ -85,7 +85,7 @@ export const PAGE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export type PatchFailure = 'missing-target' | 'duplicate-id' | 'bad-place' | 'not-allowed';
 
-export type PatchResult = { id: string; ok: true } | { id: string; ok: false; op: number; reason: PatchFailure };
+export type PatchResult = { id: string; ok: true } | { id: string; ok: false; op: number; reason: PatchFailure; detail?: string };
 
 /** What the room's vocabulary allows; by default everything. */
 export interface OverlayRules {
@@ -98,9 +98,12 @@ export const CANVAS_TYPES: ReadonlySet<string> = new Set(['canvas']);
 
 class Fail extends Error {
   reason: PatchFailure;
-  constructor(reason: PatchFailure) {
+  /** What went wrong, in words, where the reason alone does not say. */
+  detail?: string;
+  constructor(reason: PatchFailure, detail?: string) {
     super(reason);
     this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -284,7 +287,7 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
     }
     case 'score.remove': {
       if (!room.scores || !(op.name in room.scores)) throw new Fail('missing-target');
-      if ([...idx.node.values()].some(n => n.type === 'music' && n.props?.score === op.name)) throw new Fail('not-allowed');
+      if ([...idx.node.values()].some(n => n.type === 'music' && n.props?.score === op.name)) throw new Fail('not-allowed', 'a music wall still plays it; remove the wall first');
       const { [op.name]: _, ...rest } = room.scores;
       if (Object.keys(rest).length) room.scores = rest;
       else delete room.scores;
@@ -293,9 +296,9 @@ function apply(room: RoomUi, patch: StructuralPatch, op: PatchOp, rules: Overlay
     case 'wall.place':
     case 'wall.lift': {
       const text = room.scores?.[op.score];
-      if (text === undefined) throw new Fail('missing-target');
+      if (text === undefined) throw new Fail('missing-target', `the room has no score "${op.score}"`);
       const done = applyHand(text, op);
-      if (!done.ok) throw new Fail(done.reason === 'not-found' ? 'missing-target' : 'not-allowed');
+      if (!done.ok) throw new Fail(done.reason === 'not-found' ? 'missing-target' : 'not-allowed', done.message);
       room.scores = { ...room.scores, [op.score]: done.text };
       return;
     }
@@ -392,7 +395,7 @@ export function applyOverlay<D extends RoomUi>(
         apply(work, patch, patch.ops[i], rules);
       } catch (e) {
         if (!(e instanceof Fail)) throw e;
-        failed = { id: patch.id, ok: false, op: i, reason: e.reason };
+        failed = { id: patch.id, ok: false, op: i, reason: e.reason, ...(e.detail && { detail: e.detail }) };
         break;
       }
     }

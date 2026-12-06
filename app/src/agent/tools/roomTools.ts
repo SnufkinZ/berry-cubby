@@ -284,14 +284,14 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     {
       spec: {
         name: 'room.view',
-        description: 'Look at a page of a room. Parts: units (the component tree with ids), map (what is where), relations (alignment, free space, overlaps), data (records it reads), blocks (block cells of a region, or the art of a node), history, script (what the names in the room mean and do). Returns the room version, which room.change needs as base.',
+        description: 'Look at a page of a room. Parts: units (the component tree with ids), map (what is where), relations (alignment, free space, overlaps), data (records it reads), blocks (block cells of a region, or the art of a node), history, script (what the names in the room mean and do), music (its scores and their loudness; with node a music wall, the text of its score). Returns the room version, which room.change needs as base.',
         parameters: {
           type: 'object',
           properties: {
             room: { type: 'string' },
             page: { type: 'string', description: 'default: the page the user is on, else the first page' },
             parts: { type: 'array', items: { type: 'string', enum: [...VIEW_PARTS] }, minItems: 1 },
-            node: { type: 'string', description: 'with blocks or history: one node' },
+            node: { type: 'string', description: 'with blocks or history: one node; with music: a music wall, for its score text' },
             region: closed({ x: number, y: number, w: number, h: number }),
             draft: { type: 'boolean', description: 'true: the room as your draft would make it' },
           },

@@ -11,10 +11,13 @@ import { specsOf, typesWith } from '../data/schema';
 import type { TreeNode } from '../template/ast';
 import { exprText, handlerText } from '../template/exprText';
 import { writtenScript } from '../template/storedScript';
+import { parseScore } from '../music/abc';
+import { loudness, loudnessText, planLimiter } from '../music/loudness';
+import { notePeak } from '../music/player';
 import type { Render } from './trialRender';
 
-export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script';
-export const VIEW_PARTS: readonly ViewPart[] = ['units', 'map', 'relations', 'data', 'blocks', 'history', 'script'];
+export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script' | 'music';
+export const VIEW_PARTS: readonly ViewPart[] = ['units', 'map', 'relations', 'data', 'blocks', 'history', 'script', 'music'];
 export const VIEW_CAP = 4096;
 /** One map character covers this many blocks per side (building system §15). */
 export const MAP_CELL = 9;
@@ -70,7 +73,7 @@ export function createHerView(src: ViewSources) {
       if (r.node !== undefined && !stored.has(r.node)) throw new ViewError('unknown-node', `No node "${r.node}" on page ${page}`);
       if (r.region && (r.region.w < 1 || r.region.h < 1 || r.region.w > REGION_MAX || r.region.h > REGION_MAX))
         throw new ViewError('bad-region', `A region is 1 to ${REGION_MAX} blocks per side`);
-      const needsRender = r.parts.some(p => p !== 'data' && p !== 'history' && p !== 'script');
+      const needsRender = r.parts.some(p => p !== 'data' && p !== 'history' && p !== 'script' && p !== 'music');
       const render = needsRender ? await src.render({ room: r.room, page, version, document, ...(r.draft && { draft: true as const }) }) : undefined;
       const ctx: Ctx = { src, room: r.room, document, tree, stored, parents, render };
       const others = document.pages.length > 1 ? ` pages:${document.pages.map(p => p.name).join(',')}` : '';
@@ -91,7 +94,7 @@ interface Ctx {
   render?: Render;
 }
 
-const PART: Record<ViewPart, (c: Ctx, r: ViewRequest) => string> = { units, map, relations, data, blocks, history, script };
+const PART: Record<ViewPart, (c: Ctx, r: ViewRequest) => string> = { units, map, relations, data, blocks, history, script, music };
 
 /** Joins the header and parts under the cap; later parts are cut whole, and the view says which. */
 export function fit(header: string, parts: { part: ViewPart; text: string }[]): string {
@@ -337,6 +340,37 @@ function blocks(c: Ctx, r: ViewRequest): string {
 /** The script as it was written, without the compiler's first and last line. */
 function script(c: Ctx): string {
   return writtenScript(c.document.script) || '(no script)';
+}
+
+// ── music ────────────────────────────────────────────────────────────────
+
+/**
+ * The room's scores (design_music §4.7): each with its title, voices, bars,
+ * length and loudness table; with node naming a music wall, its score's text.
+ */
+function music(c: Ctx, r: ViewRequest): string {
+  const scores = c.document.scores ?? {};
+  const names = Object.keys(scores);
+  if (!names.length) return '(no scores)';
+  const walls = new Map<string, string[]>();
+  for (const n of c.stored.values())
+    if (n.type === 'music' && typeof n.props?.score === 'string') walls.set(n.props.score, [...(walls.get(n.props.score) ?? []), n.id]);
+  const asked = r.node !== undefined ? c.stored.get(r.node) : undefined;
+  const shown = asked?.type === 'music' ? String(asked.props?.score ?? '') : undefined;
+  const out = names.map((name) => {
+    const score = parseScore(scores[name], name);
+    const seconds = Math.round((score.length.n / score.length.d) * score.secondsPerWhole);
+    const voices = score.voices.map((v) => `${v.id} ${v.instrument}`).join(', ');
+    const on = walls.get(name);
+    const lines = [
+      `score ${name} "${score.title}": voices ${voices}; ${score.bars} bars, ${seconds}s${on ? `; walls on this page: ${on.join(', ')}` : ''}`,
+      loudnessText(score, loudness(score, planLimiter(score, notePeak(score)))),
+    ];
+    if (name === shown) lines.push('text:', scores[name]);
+    return lines.join('\n');
+  });
+  if (shown === undefined) out.push('The text of a score: view music with node set to its wall.');
+  return out.join('\n\n');
 }
 
 // ── history ──────────────────────────────────────────────────────────────

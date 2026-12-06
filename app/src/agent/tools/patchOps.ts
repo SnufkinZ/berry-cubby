@@ -266,6 +266,21 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
       }
       case 'page.remove': return { op: 'page.remove', name: pageName(op.name, where) };
       case 'page.rename': return { op: 'page.rename', name: pageName(op.name, where), to: pageName(op.to, `${where}.to`) };
+      case 'score.put':
+        if (typeof op.abc !== 'string' || !op.abc.trim()) fail(where, 'score.put needs "abc": the score text');
+        return { op: 'score.put', name: target('name'), abc: String(op.abc ?? '') };
+      case 'score.remove': return { op: 'score.remove', name: target('name') };
+      case 'wall.place':
+      case 'wall.lift': {
+        const field = (key: string) => {
+          if (!isText(op[key])) fail(where, `${op.op} needs "${key}" as text`);
+          return String(op[key] ?? '');
+        };
+        return {
+          op: op.op, score: target('score'), voice: field('voice'), at: field('at'), pitch: field('pitch'),
+          ...(op.op === 'wall.place' && { len: field('len') }),
+        };
+      }
       case 'room.set': {
         if (op.title !== undefined && !isText(op.title)) fail(where, '"title" must be text');
         if (op.icon !== undefined && op.icon !== null && !isText(op.icon)) fail(where, '"icon" must name an art, or be null');
@@ -273,7 +288,7 @@ export function readOps(input: unknown, patch: string, parser: ExprParser, code?
         return { op: 'room.set', ...(isText(op.title) && { title: op.title }), ...(op.icon === null ? { icon: null } : isText(op.icon) ? { icon: name(op.icon) } : {}) };
       }
       default:
-        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove, page.add, page.remove, page.rename, room.set${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
+        fail(where, `unknown op ${JSON.stringify(op.op)}. Ops: add, remove, move, set, bind, on, text, hide, art.put, art.remove, page.add, page.remove, page.rename, room.set, score.put, score.remove, wall.place, wall.lift${code ? ', script, script.edit, type.put, type.rename, type.remove' : ''}`);
         return {};
     }
   }
