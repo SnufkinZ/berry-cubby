@@ -335,6 +335,7 @@ If layer 1 fails, layers 2 and 3 do not run.
 | `data-steps` | Neighbouring steps differ by at least 12 blocks | warning |
 | `pairing` | The text colour is recommended on the block beneath it (`allowedText`) | warning |
 | `one-me` | At most one `me` per page | error |
+| `icon-colours` | The room's icon, when the change sets it or changes its art, uses one block type and colour, as the official dock icons are one ink (navigation §4.2). The finding names the blocks it uses | warning |
 
 **Code trial.** It runs after layer 2, only when the script changed or a page
 was added, removed or renamed, and only where the app gives the checker a

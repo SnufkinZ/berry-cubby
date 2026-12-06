@@ -492,7 +492,8 @@ shows her exactly what she placed.
   - The id is lowercase letters, digits and dashes, and no room has had it.
     `title` is her words, at most 40 characters: the room's name in the
     rooms list, the dock, notices and consent cards, and to screen readers.
-    The top band does not show it; a title on the room is art she draws.
+    The top band shows no room's title; a title on the room is drawn on its
+    page.
     `icon` names an art of the same change, at most 16×16 blocks, drawn in
     the dock and the rooms list at 1.5 pt a block (navigation §4.2).
     `dock: true` puts the room in the first free dock slot; with none free it

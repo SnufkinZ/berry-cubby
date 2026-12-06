@@ -161,7 +161,7 @@ type Text = { key: string } | { text: string }   // translation key (official ro
 interface RoomEntry {
   id: string                    // 'today', 'me' (her room), later her rooms' ids
   kind: 'her' | 'service' | 'app'
-  title?: Text                  // shown in the root page's header row
+  title?: Text                  // the rooms list, the dock's tip, screen readers; never drawn over the page
   body?: BodyPlacement          // where her body starts in this room (§4.8); default { edge: 'end', at: 0.6 }
 }
 
@@ -191,11 +191,13 @@ drawn in the dock and the rooms list where an official entry draws its
 together.
 - The title names the room in the rooms list, the dock's long-press tip,
   her notices and consent cards, and to screen readers. The top band never
-  draws it (§5.10): a title on her room is one she draws herself.
+  draws it, on any room (§5.10): a title on a room is drawn on its page.
 - The icon is drawn at the half-block size, 1.5 pt a block, so a 16×16 icon
   is 24 pt, the size of an official icon. It keeps its own blocks and
-  colours; the dock's selected tab shows which room is open. A room without
-  one shows the `home` icon.
+  colours; the dock's selected tab shows which room is open. The official
+  icons are one ink, so the checker warns when hers uses more than one
+  block (her_view §4.4); the choice stays hers. A room without one shows
+  the `home` icon.
 
 The dock is saved on the device: her slots in order, each a room id, with
 `pinnedBy` kept. The bundled dock is only the first value. She changes it
@@ -527,11 +529,12 @@ the platform's problem log for her (building system §12).
   room background's lightness.
 - **Header row** (height 56 below the top safe area), part of the page's
   scrolling content:
-  - root pages: the room's `title` at the start in the `title` text role,
-    the profile button (the user's avatar, 36 in a 44 touch target) at the
-    end on base pages;
-  - sub-pages: space for the back button, then the page's title if it
-    declares one (`<page name title="…">`).
+  - root pages: the profile button (the user's avatar, 36 in a 44 touch
+    target) at the end on base pages;
+  - sub-pages: space for the back button.
+  - A room's pages show no title here, as in the top band (§5.10); the
+    shell's own screens (Chat, Profile, Settings, Rooms) show theirs at the
+    start in the `title` text role.
 - **Back button** on sub-pages: a 40 circle in a 44 touch target, top start,
   in `chrome-button` material. It **floats and stays** while the page
   scrolls, so the way back is always visible.
@@ -761,19 +764,10 @@ jar and desk start below it; the notebook follows the canvas. A flow page
 with no scenery uses `<page clear="chrome" padding="3">`.
 
 **The top band.**
-- **Title**, at the top start, below the status bar: the room's `title` on
-  root pages, the page's title on sub-pages, after the back button. On every
-  page of a room she built there is none; a title there is art she draws on
-  the page. Screen readers still read the room's and the page's title. It is
-  platform text in the pack's short-text font at the `title` role, at most
-  two lines, then truncated with an ellipsis; it grows with text size.
-  It carries its own contrast, so it reads over any art at any hour:
-  - `pixel`: ink `chrome.ink` with a hard outline in `chrome.outline`, one
-    half block wide;
-  - `smooth`: the same ink with a soft glow in `chrome.outline`.
-  On a scrolling page the title moves up with the page and fades out as
-  it passes under the status bar; it returns when the page is scrolled to
-  its top. A page with no title shows none.
+- **No title.** The band draws no title on any room's page, official or
+  hers: a title on a room is drawn on its page by whoever made the page, so
+  no page shows two. Screen readers read, as a header, the room's `title`
+  on root pages and the page's title on sub-pages.
 - **Profile button**, at the top end, fixed while the page scrolls: the
   user's avatar, 36 in a 44 touch target, in a ring (`pixel`: an official
   half-grain ring; `smooth`: `chrome-button` material). It opens the
