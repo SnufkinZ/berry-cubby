@@ -2,6 +2,24 @@
 
 Source: [design_music.md](../design_music.md)
 
+## 0.3.1
+
+- Approved for implementation by the author (2026-12-06).
+
+## 0.3
+
+- Music plays on across rooms. The shell keeps a small record, peeking
+  from an edge like her body, while a score plays, waits or is paused; a
+  tap opens the music page (the score sheet as was), which gains stop.
+  Leaving a room no longer stops its music.
+- Only what she sets out plays: the platform builds no library or
+  playlist; she may build a music room of her own. `music.playing` turns
+  null when a score ends, so her code can play the next.
+- The wall shows a few bars at a time (at most 4), grown by whole factors,
+  and turns its pages as the music plays. It is sized by its cell.
+- A new score is named `new.N` in her change, and a wall may name it in
+  the same change.
+
 ## 0.2.1
 
 - Approved for implementation by the author (2026-12-06).
