@@ -8,7 +8,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { blockPt } from '../blocks/grid';
+import { blockPt, halfPt } from '../blocks/grid';
 import { checkChange } from '../checker/app';
 import type { Finding, FindingCode } from '../checker/findings';
 import { Button, Card, Me, Text } from '../design/components';
@@ -30,7 +30,7 @@ import { CHROME_BUTTON, coveredBlocks } from './chromeGeometry';
 import { DOCK, ROOMS, WORLD } from './config';
 import { ChromeArt } from './ChromeArt';
 import { useBlockChromeLook } from './blockChromeLook';
-import { dockRooms, registryRooms, roomIcon, useRegistry } from './registry';
+import { dockRooms, isHerBuilt, registryRooms, roomIcon, useRegistry } from './registry';
 import { Icon } from '../design/icons';
 import { useMessages } from './conversation';
 import { Composer, MessageBubble, TypingBubble } from './her';
@@ -119,6 +119,9 @@ export function RoomScreen() {
   const background = useRoomBackground(config?.kind ?? 'service');
   const rootPage = entry?.kind === 'room' && entry.page === null;
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
+  // A room she built draws its own title, if any; the band only speaks it (navigation §5.10).
+  const drawsTitle = !isHerBuilt(room);
+  const bandTitle = (title: Segment[] | string | undefined) => roomTitle ?? (title === undefined ? undefined : seg(title as never));
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
@@ -133,7 +136,7 @@ export function RoomScreen() {
 
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
   const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
-        <HeaderRow title={roomTitle ?? (title === undefined ? undefined : seg(title as never))} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
+        <HeaderRow title={drawsTitle ? bandTitle(title) : undefined} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
           arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
       );
 
@@ -154,7 +157,7 @@ export function RoomScreen() {
             statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
             onStatusStyle: setStatusStyle,
             overlay: (title, scroll) => <>
-              <BlockTopBand title={roomTitle ?? (title === undefined ? undefined : seg(title))}
+              <BlockTopBand title={drawsTitle ? bandTitle(title) : undefined} spoken={bandTitle(title)}
                 width={width} top={chrome.top * block} safeTop={safe.top} block={block} scroll={scroll}
                 back={!isBase} arranging={arranging} onHeight={measureTitle}
                 onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
@@ -266,6 +269,7 @@ export function RoomsScreen() {
   const t = useT();
   const s = useTheme().semantic;
   const { pack } = useBlockChromeLook();
+  const { scale } = useWindowDimensions();
   useRegistry();
   const docked = dockRooms();
   return (
@@ -280,7 +284,7 @@ export function RoomsScreen() {
             <Pressable key={room} role="button" aria-label={title} onPress={() => shell.openRoom(room)} testID={`rooms-${room}`}
               style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.s }}>
               <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-                {art && pack ? <ChromeArt art={art} pack={pack} fit={28} /> : <Icon name={icon} color={s['ink-muted']} />}
+                {art && pack ? <ChromeArt art={art} pack={pack} unit={halfPt(scale)} /> : <Icon name={icon} color={s['ink-muted']} />}
               </View>
               <View style={{ flex: 1 }}>
                 <Text>{title}</Text>

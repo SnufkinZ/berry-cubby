@@ -172,7 +172,7 @@ export function Dock() {
                 }
               >
                 {it.herArt && pack
-                  ? <ChromeArt art={it.herArt} pack={pack} fit={28} />
+                  ? <ChromeArt art={it.herArt} pack={pack} unit={halfPt(scale)} />
                   : glyph && art
                   ? <ChromeArt art={glyph} pack={pack} unit={halfPt(scale)} ink={it.active ? art.inkActive : art.inkMuted} />
                   : <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />}

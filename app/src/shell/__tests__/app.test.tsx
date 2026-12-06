@@ -14,6 +14,8 @@ import type { LogicMessage } from '../../protocol';
 import { RoomFrame } from '../../render/layout/RoomFrame';
 import { PageView } from '../../render/RoomView';
 import { RoomSession } from '../../render/session';
+import { addToDock } from '../registry';
+import { roomHistory } from '../roomHistory';
 
 // Exercise the same SQL and migrations as the installed app, with an isolated database.
 let mockDb: SqlConnection;
@@ -406,4 +408,22 @@ it('restores the base offset when the hidden browser view loses it', async () =>
   } finally {
     scrollTo.mockRestore();
   }
+});
+
+it('puts a room she built in the dock with her icon, and draws no title over it', async () => {
+  const r = await launch();
+  const icon = { grain: 'block' as const, base: [{ w: 2, h: 2, legend: { a: 'wool:mint' }, rows: ['aa', 'aa'] }] };
+  await act(async () => {
+    expect(roomHistory.build({ room: 'garden', title: 'Garden', consent: true, patch: { id: 'p1', ops: [
+      { op: 'art.put', name: 'u.p1.1', art: icon },
+      { op: 'room.set', icon: 'u.p1.1' },
+      { op: 'add', parent: 'page', at: { last: true }, node: { id: 'u.p1.2', type: 'text-frame', text: ['Hello garden'] } },
+    ] } }).ok).toBe(true);
+    expect(addToDock('garden')).toBe(true);
+  });
+  await activate(screen.getByRole('tab', { name: 'Garden' }));
+  await waitFor(() => expect(r.getPathname()).toBe('/room/garden'), { timeout: 15000 });
+  await see('Hello garden');
+  expect(screen.queryByTestId('block-title')).toBeNull();
+  expect(screen.getByTestId('block-title-spoken', { includeHiddenElements: true })).toHaveTextContent('Garden');
 });

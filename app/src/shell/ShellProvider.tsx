@@ -23,7 +23,7 @@ import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
-import { subscribeRegistry, useRegistry } from './registry';
+import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
 import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
@@ -224,7 +224,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     // A failed read is retried by the connection, which owns suspension and Retry.
-    prepareRoomCatalog().catch(() => {}).finally(() => { if (mounted) setCatalogReady(true); });
+    prepareRoomCatalog().then(loadRegistry).catch(() => {}).finally(() => { if (mounted) setCatalogReady(true); });
     return () => { mounted = false; };
   }, []);
 

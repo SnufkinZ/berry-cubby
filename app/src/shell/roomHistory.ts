@@ -79,7 +79,6 @@ export function herBlueprint(id: string): RoomPackage | undefined {
 /** Resolve navigation (including cold links) from a previously installed head before the first page list. */
 export async function prepareRoomCatalog() {
   await deviceStore.prepare?.();
-  await (await import('./registry')).loadRegistry();
   for (const id of Object.keys(ROOM_PACKAGES)) {
     try {
       const head = roomHistory.existingHead(id);

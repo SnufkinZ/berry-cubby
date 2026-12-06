@@ -4,19 +4,16 @@ import { resolveArt } from '../blocks/stageA';
 import type { Art, RGB, StylePack } from '../blocks/types';
 
 /** Stage A's block raster, drawn at rest above the room's lighting layer. */
-export function ChromeArt({ art, pack, w, h, unit: given, fit, ink, mirror }: {
+export function ChromeArt({ art, pack, w, h, unit, ink, mirror }: {
   art: Art;
   pack: StylePack;
   w?: number;
   h?: number;
-  unit?: number;
-  /** Instead of a unit: the side, in points, the art's longer side fills. */
-  fit?: number;
+  unit: number;
   ink?: RGB;
   mirror?: boolean;
 }) {
   const raster = useMemo(() => resolveArt(art, pack, {}, w === undefined || h === undefined ? undefined : { w, h }), [art, pack, w, h]);
-  const unit = given ?? (fit ?? 24) / Math.max(1, raster.w, raster.h);
   const runs = useMemo(() => {
     const out: { x: number; y: number; w: number; colour: RGB }[] = [];
     for (let y = 0; y < raster.h; y++) {

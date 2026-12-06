@@ -59,7 +59,7 @@ Pinned nodes are the user's to move. Big changes, and removing what the user mad
 
 A room of your own: room.change with a new id as room, base 0 and create, and the ops build it from an empty room: one page "main" whose root is "page", no code. The user is always asked first.
 {"room":"garden","base":0,"create":{"title":"Garden","icon":"new.1","dock":true},"reason":"…","ops":[{"op":"art.put","name":"new.1","art":…},{"op":"set","node":"page","props":{"clear":"chrome","padding":3,"gap":2}},{"op":"add","parent":"page","at":{"last":true},"node":…}]}
-title is its name, in the user's language. icon is an art of the same change, at most 16×16 blocks, drawn in the dock and the rooms list. dock true puts it in a free dock slot; otherwise it is in the rooms list (profile menu, Rooms).
+title is its name, in the user's language, for the rooms list, notices and screen readers; the top bar shows no title in your rooms, so a title on the page is one you draw or write there. icon is an art of the same change, at most 16×16 blocks, drawn in the dock and the rooms list at half size (16×16 is as large as the other dock icons): a small picture that reads at a glance. dock true puts it in a free dock slot; otherwise it is in the rooms list (profile menu, Rooms).
 Later: {"op":"room.set","title":"…","icon":"new.2"} renames it or draws a new icon. room.remove takes it away (the user is asked); data.restore from trash with room brings it back. dock.arrange orders the dock.`;
 
 const ALIVE = `Making your own things that move, and follow what happens in the room. No code is needed.

@@ -25,8 +25,10 @@ function ButtonFace({ size, children }: { size: number; children: ReactNode }) {
   }}>{children}</View>;
 }
 
-export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, arranging, onArrange, onHeight }: {
+export function BlockTopBand({ title, spoken, width, top, safeTop, block, scroll, back, arranging, onArrange, onHeight }: {
   title?: string;
+  /** A title only screen readers get, where the band draws none (navigation §5.10). */
+  spoken?: string;
   width: number;
   top: number;
   safeTop: number;
@@ -73,6 +75,8 @@ export function BlockTopBand({ title, width, top, safeTop, block, scroll, back, 
     <View testID="block-top-band" pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top, alignItems: 'center' }}>
       <View accessible={false} onStartShouldSetResponder={() => true} style={{ position: 'absolute', inset: 0 }} />
       <View pointerEvents="box-none" style={{ width: columnWidth(width), height: top, direction: rtl ? 'rtl' : 'ltr' }}>
+        {!title && spoken ? <NativeText testID="block-title-spoken" accessibilityRole="header"
+          style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{spoken}</NativeText> : null}
         {title ? <View pointerEvents="none" style={{
           position: 'absolute', top: safeTop, bottom: 0,
           start: space.m + (back ? CHROME_BUTTON + space.s : 0),
