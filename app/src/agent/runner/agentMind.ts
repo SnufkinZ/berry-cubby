@@ -20,6 +20,7 @@ import type { ModelProfile } from '../model/client';
 import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
 import type { Effort, Item, Meta, ModelAdapter, ModelRequest, Picture, ToolSpec } from '../model/types';
+import { INNER_VOICE_RULE } from '../model/innerVoice';
 import { CONSTITUTION, MANUAL_INDEX, personaLayer, promptVersions, type Character } from '../prompts';
 import { CrisisFloor } from '../crisis/floor';
 import { helplinesFor } from '../crisis/helplines';
@@ -56,6 +57,14 @@ export interface Tool {
 }
 
 export interface AgentMindOptions {
+  /**
+   * Keys calls by the call alone, not the session: the demo replays recorded
+   * calls in a new session, and her later calls name what earlier ones made
+   * (design_agent §4.10).
+   */
+  stableCallKeys?: boolean;
+  /** Spike: she thinks a line before she speaks (model/innerVoice.ts). */
+  innerVoice?: boolean;
   client: ModelAdapter;
   /** A function when model ids are settings (design_agent §4.12). */
   profile: ModelProfile | (() => ModelProfile);
@@ -99,8 +108,8 @@ export interface AgentMindOptions {
 type LiveItem = { ref: SessionRef; line: ConsentLine | UndoLine; settled?: ItemState; shown?: string };
 
 /** Caps (§5.2). */
-export const MAX_SAMPLES = 12;
-export const MAX_TOOL_CALLS = 24;
+export const MAX_SAMPLES = 40;
+export const MAX_TOOL_CALLS = 80;
 const CARRY_OVER = 6;
 /** Room work writes art and thinks longer; both count as output. */
 const BUILD_OUTPUT_TOKENS = 16_000;
@@ -519,7 +528,8 @@ export class AgentMind implements Mind {
 
   private async runTurn(cause: string, greeting = false) {
     this.running = true;
-    this.effort = 'low';
+    // What the user asks gets thought through; her own and quiet turns start light.
+    this.effort = cause === 'message' && !greeting ? 'medium' : 'low';
     this.interrupted = false;
     const turn = this.o.random.id('turn');
     this.greetingTurn = greeting ? turn : null;
@@ -678,8 +688,8 @@ export class AgentMind implements Mind {
     return {
       model: this.greetingTurn ? this.profile().aux : this.profile().main,
       layers: {
-        constitution: CONSTITUTION,
-        persona: personaLayer(this.o.character),
+        constitution: this.o.innerVoice ? CONSTITUTION + INNER_VOICE_RULE : CONSTITUTION,
+        persona: personaLayer(this.o.character, !!this.o.innerVoice),
         manual: MANUAL_INDEX,
         known: this.o.known?.() ?? '',
       },
@@ -746,7 +756,7 @@ export class AgentMind implements Mind {
   }
 
   private async runCall(turn: string, call: Extract<Item, { type: 'tool-call' }>) {
-    const key = hashObject([this.ref?.session, call.call]).slice(0, 28);
+    const key = hashObject([this.o.stableCallKeys ? 'demo' : this.ref?.session, call.call]).slice(0, 28);
     const result = await this.execute(call.name, call.args, { turn, key, byMessage: this.byMessage });
     if (result.effort && EFFORTS.indexOf(result.effort) > EFFORTS.indexOf(this.effort)) this.effort = result.effort;
     if (result.consent && this.ref) {

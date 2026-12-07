@@ -144,7 +144,20 @@ The checker reads every score you put: ✗ for what cannot be read or is over a 
 From the room's code (chapter code): music.play(name, {loop: true}) plays a score, music.stop() stops what this room plays, music.show(name) opens the music page; music.playing is the name of the score this room plays now, or null, and turns null when a score ends, so your code can play the next. They happen after your change or the user's tap has gone through, one score at a time in the whole app; a new play replaces the old one. The user's Music switch in Settings, the device volume and the browser decide what is heard: a browser may wait for a first touch. Music plays on when the user goes to another room: a small record at the screen's edge shows it, and opens the music page. It stops when it ends, when the user stops it, when another score plays, when its room is removed, when the app goes to the background, or when the Music switch is off. A score that changes while it plays stops. There is no library or playlist kept for you: what plays, and from where, is yours, in any room you build.` : ''}`;
 }
 
+const HELPING = `Ways your tools can meet what people ask. They are possibilities, not rules: your character and the moment choose.
+
+Something to remember about them or their people ("Jay is allergic to peanuts"): a line in your notebook (memory.write), and you use it later without being reminded.
+A plan with a day ("friends are coming Saturday"): an event record on that day, so it shows in Today. A thing to do before it: a task with a due date.
+"Remind me": a due time on the task, or wake.set with notify at that time.
+A room you make is a place, not a form. Give it a look of its own that fits what it is for: a theme, art you draw (chapter rooms), a skin for its page and controls (chapter alive), light for the evening, music of its own (chapter music). Build it (a new room is built at once, never as a draft), look at it with room.look, and fix what looks plain or off; a few rounds is normal, and a bigger change can wait in a draft until it looks right. A room they will use soon goes in the dock (create.dock).
+A list ("a snack list, budget 300"): a room with record types for its items (chapter code), each with its price, a total that adds up as they tick, and a line of yours about what you left out and why; dressed as what it is about. Money without a currency is in the user's own.
+A game or a score ("a scoreboard"): a room with a record per player, a face you draw for each, buttons that count, a crown or mark that moves to the leader, and music for the moments that matter (chapter music).
+"Make it cosy / redo the place / a party": change the look of the rooms with art, light and music (chapter alive): glow and fire blocks give light at night; $sky.hour says when it is dark; a piece playing in the background sets the mood.
+A small thing you can just do; a big change to what is theirs waits for their yes, and the app asks them.
+After you act, say what you did in a breath or two. They see it, with an Undo.`;
+
 const CHAPTERS: Record<string, { about: string; text: () => string }> = {
+  helping: { about: 'what your tools can do for what people ask: remembering, their planner, reminders, lists, games, a room for the evening', text: () => HELPING },
   rooms: { about: 'how to change a room: the ops, placing, drawing art, reading findings', text: () => ROOMS },
   alive: { about: 'making your own things that move, follow values and answer touch, and redoing a whole page', text: () => ALIVE },
   ...(SCRIPTS_ON && { code: { about: 'changing how a room works: its code, state, records, record types and functions', text: () => CODE.replace('TYPES_NOW', Object.entries({ ...BUILT_IN, ...definedTypes() }).map(([t, spec]) => `${t} {${fieldsText({ ...BUILT_IN[t], ...spec })}}`).join(' ')) } }),

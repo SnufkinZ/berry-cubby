@@ -17,8 +17,10 @@ export function characterById(id: string): Character | undefined {
 }
 
 /** Layer 2: the shared rules, then the character's card. */
-export function personaLayer(character: Character): string {
-  return `${SHARED_RULES}\n${character.card}`;
+export function personaLayer(character: Character, innerVoice = false): string {
+  // Her examples show her thoughts only when she has an inner voice (model/innerVoice.ts).
+  const card = innerVoice ? character.card : character.card.replace(/^> <thought>.*\n/gm, '');
+  return `${SHARED_RULES}\n${card}`;
 }
 
 /** Layer 3. */

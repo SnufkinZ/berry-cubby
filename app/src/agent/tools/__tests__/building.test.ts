@@ -440,7 +440,7 @@ describe('rooms', () => {
     await w.turns(1);
     expect(w.outputs()[0].output).toMatch(/^Done: board is at version 2\.\nNames: new\.1 = u\.[0-9a-f]{28}\.1/);
     expect(h.history.history('board').at(-1)).toMatchObject({ actor: 'her', kind: 'change', reason: 'a note' });
-    expect(w.requests.map((r) => r.effort)).toEqual(['low', 'medium']);
+    expect(w.requests.map((r) => r.effort)).toEqual(['medium', 'high']);
     const [offer] = w.of('undo-offer');
     expect(offer.deed).toEqual({ kind: 'room', room: 'board', version: 2 });
     await w.mind.undo(offer.notice);
@@ -470,18 +470,18 @@ describe('rooms', () => {
     const [first, second] = w.outputs();
     expect(first).toMatchObject({ ok: false, output: expect.stringContaining('Nearest: wool:robin, wool:mint, wool:pine.') });
     expect(second.ok).toBe(true);
-    expect(w.requests.map((r) => r.effort)).toEqual(['low', 'high', 'high']);
+    expect(w.requests.map((r) => r.effort)).toEqual(['medium', 'high', 'high']);
     expect(Object.keys(h.history.head('board').document.arts)).toHaveLength(1);
   });
 
-  it('stops her after three failures in one turn', async () => {
+  it('stops her after six failures in one turn', async () => {
     const h = home();
     const bad = change(1, [{ op: 'remove', node: 'nope' }]);
-    const w = wake(h, [...['c1', 'c2', 'c3', 'c4'].map((id) => call(id, 'room.change', bad)), say('I could not.')]);
+    const w = wake(h, [...['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'].map((id) => call(id, 'room.change', bad)), say('I could not.')]);
     w.mind.perceive(message());
     await w.turns(1);
-    expect(h.checks()).toBe(3);
-    expect(w.outputs().at(-1)!.output).toContain('3 changes to board failed');
+    expect(h.checks()).toBe(6);
+    expect(w.outputs().at(-1)!.output).toContain('6 changes to board failed');
   });
 
   it('asks before a major change, runs the stored call on Allow, and only once', async () => {

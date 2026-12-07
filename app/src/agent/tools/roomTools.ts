@@ -56,7 +56,7 @@ function applied(before: RoomDocument, { id, ops }: { id: string; ops: PatchOp[]
   return result.ok ? tree : undefined;
 }
 
-const MAX_FAILURES = 3;
+const MAX_FAILURES = 6;
 const number = { type: 'number' };
 const closed = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 
@@ -125,10 +125,10 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     const done = (version: number, notes: string[] = []): ToolResult => ({
       ok: true,
       output: [`Done: ${room} is at version ${version}.`, ...names, ...notes].join('\n'),
-      effort: 'medium',
+      effort: 'high',
       undo: { deed: { kind: 'room', room, version, ...(codes && { tells: told }) }, action: { kind: 'room', room, version } },
     });
-    if (again) return { ok: true, output: 'Kept in the draft.', effort: 'medium' };
+    if (again) return { ok: true, output: 'Kept in the draft.', effort: 'high' };
     // Asked before anything else: a call run again after a restart is never checked against a head it moved itself.
     const committed = draft === 'new' || draft === 'keep' ? null : d.history.committed({ room, patch });
     if (committed === 'duplicate') return fail('duplicate: this call already made a different change.');
@@ -146,7 +146,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       const calls = [...(building && !spent ? kept?.calls ?? [] : []), ctx.key];
       await d.drafts.write(room, { draft: { id, base, ops: whole, calls, ...(told && { tells: told }) }, uses: drafts!.uses });
       return {
-        ok: true, effort: 'medium',
+        ok: true, effort: 'high',
         output: ['Kept in the draft; nothing in the room changed. Look at it with draft, or put it in place with draft "use".',
           ...(spent ? ['The names in it are new: the earlier draft was asked about or is in place.', `u.${from!.id}.… is now u.${id}.…`] : []),
           ...(checked.size === 'major' ? ['The user will be asked when you use it.'] : []), ...names, ...findingLines([], checked.warnings)].join('\n'),
@@ -224,7 +224,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     const done = (notes: string[]): ToolResult => ({
       ok: true,
       output: [`Done: ${room} is built, at version 1.`, ...names, ...notes].join('\n'),
-      effort: 'medium',
+      effort: 'high',
       undo: { deed: { ...deed, version: 1 }, action: { kind: 'build', room } },
     });
     if (built) return done([]);
