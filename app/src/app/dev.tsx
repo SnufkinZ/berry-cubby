@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { Link, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +39,7 @@ export default function Dev() {
             </Pressable>
           ))
           : null}
+        <Link href="/block-canvas-spike" style={{ paddingHorizontal: 12, paddingVertical: 6 }}>Canvas benchmark</Link>
       </View>
       {tab === 'gallery' ? <Gallery /> : tab === 'blocks' ? <BlocksDemoLoader /> : tab === 'pages' ? <BlockPagesDemo /> : tab === 'shader' ? <ShaderSpikeLoader /> : <TraceView />}
       <BackButton />
