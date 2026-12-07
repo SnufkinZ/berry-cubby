@@ -131,7 +131,8 @@ export function RoomScreen() {
     return wall && { label: t('shell.music_wall', { title: wall.title }), onPress: () => showScore(room, wall.score), light: () => wallLight(wall) };
   }, [room, t]);
   const wallPage = useWallPages(room);
-  const build = useMemo(() => (pageName ? pageBuild(room, pageName) : undefined), [room, pageName]);
+  // Only the page on top shows her builds; a covered page plays its own when it is shown again (block world §5.10.1).
+  const build = useMemo(() => (pageName && isTop ? pageBuild(room, pageName) : undefined), [room, pageName, isTop]);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;

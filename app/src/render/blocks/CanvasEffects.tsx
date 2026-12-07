@@ -111,6 +111,7 @@ export function useCanvasEffects(
   const [layers, setLayers] = useState<Layer[]>([]);
   const [textMotions, setTextMotions] = useState<ReadonlyMap<string, Motion>>(() => new Map());
   const prev = useRef<{ pieces: readonly CanvasPiece[]; motion?: SceneMotion; texts: ReadonlyMap<string, string> } | null>(null);
+  const shownWith = useRef<CanvasBuild | undefined>(undefined);
   const particles = useSharedValue<Particle[]>([]);
   const seed = useRef(1);
   const [effectActive, setEffectActive] = useState(false);
@@ -195,7 +196,10 @@ export function useCanvasEffects(
 
   useEffect(() => {
     if (lifting) return;
-    const previous = prev.current;
+    // A page shown again (it was covered) starts from what was last shown, like a page opened.
+    const appeared = !!build && shownWith.current !== build;
+    shownWith.current = build;
+    const previous = appeared ? null : prev.current;
     const wording = new Map(texts.map((f) => [f.node, f.text]));
     prev.current = { pieces, motion, texts: wording };
     // Words that changed: her build shows them at their step.
