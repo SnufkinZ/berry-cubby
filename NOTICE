@@ -1,0 +1,20 @@
+BerryCubby
+Copyright 2026 SnufkinZ
+
+The code is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Art is not. All rights are reserved on BerryCubby's art: the block types and
+materials, the style packs, the official rooms' art and the character art,
+including app/src/blocks/catalog.ts, app/src/blocks/packs/, app/src/rooms/
+and app/src/dev/rooms/. It may not be reused outside this project.
+
+Third-party parts:
+
+- OpenAI Codex (https://github.com/openai/codex, Apache-2.0). The agent in
+  app/src/agent/ ports the design of Codex's turn loop, Responses client,
+  compaction and memory pipeline from commit 065e18b to TypeScript. See
+  app/src/agent/NOTICE.
+- Instrument samples in app/assets/instruments/ are CC0 1.0; their sources
+  are listed in app/assets/instruments/SOURCES.md.
+- The fonts Fredoka and Nunito are under the SIL Open Font License 1.1.
+- app/ started from the Expo template, whose MIT license is app/LICENSE.

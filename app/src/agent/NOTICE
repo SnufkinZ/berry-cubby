@@ -1,0 +1,7 @@
+This agent ports the design of OpenAI Codex (https://github.com/openai/codex),
+codex-rs/ at commit 065e18b, licensed under the Apache License, Version 2.0.
+
+It is a TypeScript reimplementation, not a copy: the turn loop, the stateless
+Responses client, local compaction and the two-phase memory pipeline follow
+Codex; the tools, prompts and everything about rooms are BerryCubby's.
+docs/design_agent.md §1 maps each Codex part to its counterpart here.
