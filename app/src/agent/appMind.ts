@@ -2,11 +2,12 @@
  * The app's minds, one per character profile (design_agent §5.7): each has
  * its own session log directory. The user's records and rooms are shared.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 
 import { getLocales } from 'expo-localization';
 
 import { appModelClient, appTransport } from './appClient';
+import { innerVoiceOn, keepThought, withInnerVoice } from './model/innerVoice';
 import { openAiModeration } from './crisis/moderation';
 import { systemClock } from './foundation/clock';
 import { freshSeed, seededRandom } from './foundation/random';
@@ -29,6 +30,9 @@ import { Wakes } from './wakes/wakes';
 import { buildingTools, deeds } from './tools/app';
 import { memoryTools } from './tools/memoryTools';
 import { presence } from './tools/presence';
+import { demoClient } from '../demo/session';
+import { DEMO_KNOWN } from '../demo/script';
+import { DEMO } from '../profile/profile';
 
 const files = serialized(appFiles());
 const ids = seededRandom(freshSeed());
@@ -49,11 +53,13 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   let mind = minds.get(character.id);
   if (mind) return mind;
   void loadProfile();
-  const client = appModelClient(currentProfile);
+  // The demo plays her recorded side and calls no model (design_agent §4.10).
+  const client = DEMO ? demoClient() : innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile), keepThought) : appModelClient(currentProfile);
   const log = new SessionLog(files, `agent/${character.id}`, systemClock);
   const store = new MemoryStore(files, `agent/${character.id}/memory`, systemClock);
   let summary = '';
-  void store.summary().then((text) => (summary = text));
+  // In the demo she has lived here a while: no first meeting (design_agent §4.10).
+  void store.summary().then((text) => (summary = text || (DEMO ? DEMO_KNOWN : '')));
   const chat = new ChatIndex(log, () => mind?.currentSession() ?? null);
   const pipeline = new MemoryPipeline({
     log,
@@ -78,7 +84,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     onChange: () => void syncNotifications(locale()),
     // Only the character who lives here wakes.
-    ready: async () => (await loadNotificationSettings(), currentCharacter()).id === character.id && !!(await keyStore.get(currentProfile().id)),
+    ready: async () => !DEMO && (await loadNotificationSettings(), currentCharacter()).id === character.id && !!(await keyStore.get(currentProfile().id)),
     lastUserAt: () => mind!.lastUserAt(),
     greeting: async () => {
       await loadGreeting();
@@ -93,8 +99,10 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     clock: systemClock,
     random: seededRandom(freshSeed()),
     region: () => getLocales()[0]?.regionCode ?? null,
-    moderate: openAiModeration({ profile: currentProfile, getKey: () => keyStore.get(currentProfile().id), transport: appTransport(), clock: systemClock }),
-    hasKey: async () => !!(await keyStore.get(currentProfile().id)),
+    moderate: DEMO ? undefined : openAiModeration({ profile: currentProfile, getKey: () => keyStore.get(currentProfile().id), transport: appTransport(), clock: systemClock }),
+    stableCallKeys: DEMO,
+    innerVoice: innerVoiceOn(),
+    hasKey: async () => DEMO || !!(await keyStore.get(currentProfile().id)),
     tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes, async (w) => {
       void offerNotifications();
       return noteLine(w, await wakes.list());
@@ -168,6 +176,7 @@ export function followNotificationSettings(locale: () => string): () => void {
 
 /** The pipeline calls the model, so it waits for a key. */
 async function runIfKeyed(pipeline: MemoryPipeline) {
+  if (DEMO) return;
   if (await keyStore.get(currentProfile().id)) await pipeline.trigger();
 }
 

@@ -17,7 +17,7 @@ import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
 import { DEFAULT_BODY, ROOM_PACKAGES, ROOMS, WORLD, type Text } from './config';
-import { currentCharacter, followNotificationSettings, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
+import { chooseCharacter, currentCharacter, followNotificationSettings, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
 import { allowNotifications, notifications, onNotificationOffer } from '../agent/wakes/wakeNotifications';
 import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
@@ -36,6 +36,10 @@ import { takeCalledOver } from './oneHome';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 import { loadMusicSwitch, musicState, playMusic, scoreChanged, showScore, stopMusic } from '../music/music';
+import { demoCharacter, subscribeDemo } from '../demo/session';
+import { DEMO, OPEN_KEY_FIELD } from '../profile/profile';
+import { clearOldDemoKeys } from '../profile/storage';
+import { appClock } from '../time/appClock';
 
 export type StackItem = HostedEntry;
 export type BarPreference = 'pack' | 'pixel' | 'smooth';
@@ -122,7 +126,7 @@ function tellHer(room: string, detail: string, told: Set<string>) {
     const key = `${room}@${version}`;
     if (told.has(key) || !isHerScript(room, document.script)) return;
     told.add(key);
-    mindFor(currentCharacter(), () => getI18nState().locale.tag).perceive({ kind: 'room-fault', room, version, detail: detail.slice(0, 300), at: new Date().toISOString() });
+    mindFor(currentCharacter(), () => getI18nState().locale.tag).perceive({ kind: 'room-fault', room, version, detail: detail.slice(0, 300), at: appClock.iso() });
   } catch {
     // The history cannot be read; the room's own problem says so.
   }
@@ -166,13 +170,24 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     notificationTapped(id);
     setTaps((n) => n + 1);
   }), []);
+  useEffect(() => void clearOldDemoKeys(), []);
+  // The demo plays with the character it was recorded with (design_agent §4.10).
+  useEffect(() => {
+    if (!DEMO) return;
+    const follow = () => {
+      const id = demoCharacter();
+      if (id) void chooseCharacter(id as Parameters<typeof chooseCharacter>[0]);
+    };
+    follow();
+    return subscribeDemo(follow);
+  }, []);
   useEffect(() => followNotificationSettings(() => getI18nState().locale.tag), []);
   // Titles carry her name in the UI language.
   useEffect(() => void syncNotifications(localeTag), [localeTag, character]);
   useEffect(() => {
     const opened = (kind: 'app-opened' | 'called-over') => {
-      mindFor(character, () => getI18nState().locale.tag).perceive({ kind, at: new Date().toISOString() });
-      void backups.periodic();
+      mindFor(character, () => getI18nState().locale.tag).perceive({ kind, at: appClock.iso() });
+      if (!DEMO) void backups.periodic();
     };
     opened(takeCalledOver() ? 'called-over' : 'app-opened');
     // Coming back from the background is opening it again (design_agent §4.11).
@@ -189,7 +204,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // What she is told about her body and her work in rooms (design_agent §4.1).
   useEffect(() => {
     const mind = mindFor(character, () => getI18nState().locale.tag);
-    const at = () => new Date().toISOString();
+    const at = () => appClock.iso();
     const offBody = body.onEvent((event) => mind.perceive({ kind: 'body', event, at: at() }));
     const offRooms = roomHistory.onChange((room, entry) => {
       if (entry.actor === 'user' && entry.affectsHers) mind.perceive({ kind: 'room-changed', room, entry, at: at() });
@@ -223,7 +238,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, [topEntry, body]);
   const openRoom = topEntry?.kind === 'room' ? topEntry.room : null;
   useEffect(() => {
-    if (openRoom) mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'room-opened', room: openRoom, at: new Date().toISOString() });
+    if (openRoom) mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'room-opened', room: openRoom, at: appClock.iso() });
   }, [openRoom, character]);
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
   const [dialogFor, setDialogFor] = useState<string | null>(null);
@@ -288,6 +303,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     },
     [dialogHistory, router],
   );
+  // Leaving the demo for the user's own key opens the settings (design_agent §4.10).
+  useEffect(() => {
+    if (!OPEN_KEY_FIELD) return;
+    // After the first render, once the router stands.
+    const timer = setTimeout(() => execute({ type: 'push', entry: { kind: 'screen', name: 'settings' } }), 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const apply = useCallback(
     (room: string, d: Decision, what: string) => {

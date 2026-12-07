@@ -3,7 +3,7 @@
  * the bundled rooms joined by the rooms she builds, from room history, and
  * the dock as saved on the device.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 import { useSyncExternalStore } from 'react';
 import type { Art } from '../blocks/types';
 import { DOCK, HOME_ROOM, MAX_DOCK_SLOTS, ROOMS, ROOM_PACKAGES, WORLD, type DockSlot } from './config';

@@ -6,6 +6,7 @@ import { migrateToIds, readCatalog, removedFields, removedTypes, restoreRemovedF
 import type { Entry } from './catalog';
 import { grant } from './permissions';
 import { canonical } from '../protocol/canonical';
+import { appClock } from '../time/appClock';
 
 export type HerWrite =
   | { op: 'create'; type: TypeName; owner: 'user' | 'me'; fields: Fields }
@@ -310,9 +311,14 @@ export class DataStore {
   write<T>(action: (db: SqlConnection) => T): T {
     return this.read(db => transaction(db, () => action(db)));
   }
+  /**
+   * Where the ids of the records she creates come from. The demo sets its
+   * own, so a replay makes the same ids as the recording (design_agent §4.10).
+   */
+  herIds: () => string = () => this.idBase();
   idBase() {
     this.sessionId ??= available(() => this.db().getFirstSync<{ prefix: string }>('SELECT hex(randomblob(16)) AS prefix')!.prefix);
-    const timestamp = Date.now().toString(16).padStart(12, '0');
+    const timestamp = appClock.now().toString(16).padStart(12, '0');
     return timestamp + '-' + this.sessionId + '-' + (++this.turnNumber).toString(16).padStart(12, '0');
   }
   load(room: string) {
@@ -389,7 +395,7 @@ export class DataStore {
         if (script?.aside) {
           db.runSync('DELETE FROM aside WHERE room=? AND script=?', pkg.id, script.key);
           db.runSync('INSERT INTO aside VALUES(?,?,?,?) ON CONFLICT(room,script) DO UPDATE SET time=excluded.time, checkpoint=excluded.checkpoint',
-            pkg.id, script.aside.script, now || new Date().toISOString(), persisted(script.aside.checkpoint));
+            pkg.id, script.aside.script, now || appClock.iso(), persisted(script.aside.checkpoint));
         }
         return stateChanged ? revision + 1 : revision;
       });
@@ -442,9 +448,9 @@ export class DataStore {
   acted(key: string): boolean {
     return this.read(db => !!db.getFirstSync('SELECT 1 FROM acts WHERE key=?', key));
   }
-  act(r: { key: string; write: HerWrite; expect?: string }, time = new Date().toISOString()): ActResult {
+  act(r: { key: string; write: HerWrite; expect?: string }, time = appClock.iso()): ActResult {
     const w = r.write;
-    const newId = w.op === 'create' ? this.idBase() + '-1' : w.id;
+    const newId = w.op === 'create' ? this.herIds() + '-1' : w.id;
     let touched = false;
     const result = this.write((db): ActResult => {
       checkType(w.type);
@@ -481,7 +487,7 @@ export class DataStore {
     return result;
   }
   /** The user takes one of her writes back, unless the record has changed since. */
-  takeBack({ key, undo: u }: { key: string; undo: RecordUndo }, time = new Date().toISOString()): { ok: true } | { ok: false; reason: 'changed' | 'refused' } {
+  takeBack({ key, undo: u }: { key: string; undo: RecordUndo }, time = appClock.iso()): { ok: true } | { ok: false; reason: 'changed' | 'refused' } {
     let touched = false;
     let result: { ok: true } | { ok: false; reason: 'changed' | 'refused' };
     try {
@@ -542,7 +548,7 @@ export class DataStore {
       `SELECT ${RECORD_COLUMNS} FROM records WHERE type=? AND deletedAt IS NULL ORDER BY createdAt,id LIMIT ?`, typeId, limit).map(decodeRecord));
   }
   /** Puts a type back as a backup held it, unless it is live. */
-  bringBackType(entry: Entry, actor: 'user' | 'her', time = new Date().toISOString()) {
+  bringBackType(entry: Entry, actor: 'user' | 'her', time = appClock.iso()) {
     void actor;
     const done = this.write(db => reviveType(db, entry, time));
     if (done) this.structuresChanged(new Set([entry.id]));
@@ -562,13 +568,13 @@ export class DataStore {
     return this.read(db => removedFields(db));
   }
   /** Puts a removed field back with its values. Null when there is none by that name. */
-  restoreField(type: string, field: string, actor: 'user' | 'her', time = new Date().toISOString()) {
+  restoreField(type: string, field: string, actor: 'user' | 'her', time = appClock.iso()) {
     const result = this.write(db => restoreRemovedField(db, type, field, actor, time));
     if (result) this.structuresChanged(new Set([result.type]));
     return result;
   }
   /** Brings a removed type back from the trash. Null when there is none by that name. */
-  restoreType(name: string, actor: 'user' | 'her', time = new Date().toISOString()) {
+  restoreType(name: string, actor: 'user' | 'her', time = appClock.iso()) {
     const result = this.write(db => restoreRemovedType(db, name, actor, time));
     this.typesChanged();
     if (result) this.notify(new Set([result.type]));
@@ -592,7 +598,7 @@ export class DataStore {
       ...where.map(k => f[k]!), f.limit ?? 50).map(row => ({ ...row, before: row.before === null ? null : JSON.parse(row.before) })));
   }
   /** Puts one record back as it was before a kept write, or out of the trash. */
-  putBack(target: { seq: number } | { id: string }, actor: 'user' | 'her', time = new Date().toISOString()): StoredRecord | null {
+  putBack(target: { seq: number } | { id: string }, actor: 'user' | 'her', time = appClock.iso()): StoredRecord | null {
     let type: TypeName | undefined;
     const result = this.write(db => {
       if ('seq' in target) {
@@ -610,7 +616,7 @@ export class DataStore {
     return result;
   }
   /** Takes back everything a room wrote since a time. Records written by others since are left, and named. */
-  takeBackRoom(r: { room: string; since: string; until?: string; actor: 'user' | 'her' }, time = new Date().toISOString()): { restored: string[]; left: string[] } {
+  takeBackRoom(r: { room: string; since: string; until?: string; actor: 'user' | 'her' }, time = appClock.iso()): { restored: string[]; left: string[] } {
     const types = new Set<TypeName>();
     const until = r.until ?? '9999';
     const result = this.write(db => {
@@ -630,7 +636,7 @@ export class DataStore {
     return result;
   }
   /** Brings records back exactly as given, in one transaction. Returns how many changed. */
-  setRecords(records: StoredRecord[], actor: 'user' | 'her', time = new Date().toISOString()): number {
+  setRecords(records: StoredRecord[], actor: 'user' | 'her', time = appClock.iso()): number {
     const types = new Set<TypeName>();
     const n = this.write(db => records.filter(r => {
       const type = setRecord(db, r.id, r, actor, time);

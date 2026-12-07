@@ -1,5 +1,5 @@
 /** The user's notification settings and her wake limits (design_notifications §3). */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 
 import { parseTime, type Rules } from './rules';
 

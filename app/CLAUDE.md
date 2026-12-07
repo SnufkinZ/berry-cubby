@@ -31,6 +31,9 @@ app/
     |-- logic/         # shared evaluation and expansion; the interim reference is a test fixture
     |-- render/        # renderer: RoomView, node store, adapter, vocabulary, registry, layout/ (column, canvas)
     |-- agent/         # showcase brain (design_agent): Mind, prompts/ (constitution, personas), runner/ (turn loop, moment), log/ (session log), model/ (adapters, record/replay), foundation/
+    |-- time/          # appClock: the app's wall clock, which the demo sets
+    |-- profile/       # the demo profile: its marker, database and prefixed storage
+    |-- demo/          # the demo: script, recordings, the replay session, its bar
     `-- dev/           # development-only: component gallery, RoomsDemo, rooms/*.room (+ generated/)
 ...
 ```

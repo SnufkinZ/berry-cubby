@@ -26,6 +26,7 @@ import type {
   RoomDocument,
   Step,
 } from './types';
+import { appClock } from '../time/appClock';
 
 export { EMPTY_ROOM, ROOM_ID };
 
@@ -124,7 +125,7 @@ function affectsHerWork(db: SqlConnection, room: string, differences: Difference
 }
 function requestId(db: SqlConnection) {
   return (
-    Date.now().toString(16).padStart(12, '0') +
+    appClock.now().toString(16).padStart(12, '0') +
     db.getFirstSync<{ salt: string }>('SELECT lower(hex(randomblob(8))) AS salt')!.salt
   );
 }
@@ -190,7 +191,7 @@ export class RoomHistory {
       if (!b.consent) return { ok: false, reason: 'needs-consent' };
       const { differences } = compare(EMPTY_ROOM, after);
       const n = 1,
-        time = new Date().toISOString(),
+        time = appClock.iso(),
         kind = 'create';
       changedTypes = applyStructure(db, patch.ops, { room, version: n, actor: 'her', time }, b.converted);
       const manifest = saveDocument(db, after);
@@ -221,7 +222,7 @@ export class RoomHistory {
   }
   /** Takes her room out; its versions, art and records stay (patch_log §5.1). */
   removeRoom(room: string): Result {
-    return this.setRemoved(room, new Date().toISOString());
+    return this.setRemoved(room, appClock.iso());
   }
   /** Brings a removed room of hers back. */
   bringBack(room: string): Result {
@@ -290,7 +291,7 @@ export class RoomHistory {
       const current = db.getFirstSync<{ head: number }>('SELECT head FROM rooms WHERE room=?', room);
       if (current) return { version: current.head };
       const manifest = saveDocument(db, blueprint.document);
-      const time = new Date().toISOString(),
+      const time = appClock.iso(),
         n = 1,
         kind = 'create';
       const id = hashObject({ room, n, parent: null, manifest, kind, time });
@@ -492,7 +493,7 @@ export class RoomHistory {
       }
       const affectsHers = affectsHerWork(db, room, differences);
       const n = s.head + 1,
-        time = new Date().toISOString();
+        time = appClock.iso();
       // Structures change with the version that changes them, and go back and forth with it (data layer §4.1.1).
       if (c.kind === 'change') changedTypes = applyStructure(db, c.patch.ops, { room, version: n, actor: c.actor, time }, c.converted);
       else if (c.kind === 'undo' || c.kind === 'redo') changedTypes = revertStructures(db, room, c.expect, c.kind === 'undo', c.actor, time).changed;
@@ -542,7 +543,7 @@ export class RoomHistory {
     return this.store.write((db) => {
       if (!state(db, r.room).pinnable) return { ok: false, reason: 'not-allowed' } as const;
       if (r.pinned)
-        db.runSync('INSERT OR IGNORE INTO pins VALUES(?,?,?)', r.room, r.node, new Date().toISOString());
+        db.runSync('INSERT OR IGNORE INTO pins VALUES(?,?,?)', r.room, r.node, appClock.iso());
       else db.runSync('DELETE FROM pins WHERE room=? AND node=?', r.room, r.node);
       return { ok: true } as const;
     });
@@ -568,7 +569,7 @@ export class RoomHistory {
         id,
         room,
         name,
-        new Date().toISOString(),
+        appClock.iso(),
         state(db, room).head,
       );
       return { id };

@@ -38,6 +38,7 @@ import { ROOMS, WORLD } from './config';
 import { useMessages, useTyping, type Message, type SystemItem } from './conversation';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
+import { DemoLine } from '../demo/DemoBar';
 
 const webTouch = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
 
@@ -389,6 +390,8 @@ export function Composer({ onSend, extra }: { onSend: (text: string) => void; ex
     setDraft('');
   };
   return (
+    <View style={{ gap: space.s }}>
+    <DemoLine onSend={onSend} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
       <TextInput
         aria-label={t('shell.message_label')}
@@ -414,6 +417,7 @@ export function Composer({ onSend, extra }: { onSend: (text: string) => void; ex
       <RoundButton icon="mic" label={t('shell.voice')} disabled />
       <RoundButton icon="send" label={t('shell.send')} onPress={send} disabled={!draft.trim()} primary />
       {extra}
+    </View>
     </View>
   );
 }

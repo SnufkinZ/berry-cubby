@@ -1,5 +1,5 @@
 /** The daily greeting setting (design_agent §5.7), on by default. */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 
 const KEY = 'berrycubby.greeting';
 const listeners = new Set<() => void>();

@@ -15,6 +15,7 @@ import { testConnection, type ConnectionResult } from '../agent/model/connection
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useT } from '../i18n';
+import { DEMO, DEMO_AVAILABLE, enterDemo, leaveDemo } from '../profile/profile';
 import { useShell } from './ShellProvider';
 
 
@@ -84,6 +85,16 @@ export function ModelSettingsCard() {
     }
   };
 
+  // In the demo her brain is the recording; the way out is the user's own key (design_agent §4.10).
+  if (DEMO) {
+    return (
+      <Card padding="m" gap="m">
+        <Text role="label">{t('shell.model_title', { name: herName })}</Text>
+        <Button tone="primary" onPress={() => leaveDemo(true)}>{t('demo.own_key')}</Button>
+      </Card>
+    );
+  }
+
   return (
     <Card padding="m" gap="m">
       <View style={{ gap: space.xs }}>
@@ -126,6 +137,12 @@ export function ModelSettingsCard() {
       {test.state === 'done' ? <TestResult result={test.result} retries={test.retries} /> : null}
 
       <ModelIds key={`${profile.main}|${profile.aux}|${profile.baseUrl}`} />
+      {saved.state === 'none' && DEMO_AVAILABLE ? (
+        <View style={{ gap: space.xs }}>
+          <Button tone="soft" onPress={enterDemo}>{t('demo.try')}</Button>
+          <Text role="caption" color="muted">{t('demo.try_note', { name: herName })}</Text>
+        </View>
+      ) : null}
     </Card>
   );
 }

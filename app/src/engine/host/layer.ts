@@ -14,6 +14,7 @@ import { skyAt } from '../../blocks/shaderBuffers';
 import { skyClock, type SkyClock, type SkyReading } from '../../blocks/skyClock';
 import { pageUsesSky } from '../../template/skyBindings';
 import { Subscriptions } from './subscriptions';
+import { appClock } from '../../time/appClock';
 
 type Snapshot = Extract<LogicMessage, { type: 'snapshot' }>;
 type Schedule = (job: () => Promise<void>) => void;
@@ -242,7 +243,7 @@ class Connection implements LogicConnection {
         const user = msg.type === 'event' || msg.type === 'input';
         if (user) this.resetQueryTurns();
         if (msg.type === 'pages' && msg.open === this.described) return;
-        const now = new Date().toISOString();
+        const now = appClock.iso();
         const idBase = msg.type === 'sky' || msg.type === 'music' ? undefined : this.store?.idBase();
         let input: Turn;
         if (msg.type === 'data') {
@@ -474,7 +475,7 @@ class Connection implements LogicConnection {
         }
         this.runtime = id;
         const loaded = await this.turn(id, { kind: 'load', guest, pkg: this.pkg!, props: this.props, checkpoint: this.checkpoint,
-          idBase: this.store?.idBase(), now: new Date().toISOString(), seed: this.seed, budgetMs: limits.loadMs });
+          idBase: this.store?.idBase(), now: appClock.iso(), seed: this.seed, budgetMs: limits.loadMs });
         if (generation !== this.generation) return;
         if (loaded.out.length || loaded.navigate.length || loaded.writes?.length) throw new Error('Unexpected load effects');
         this.subscriptions?.validate(loaded.subscriptions);
@@ -492,7 +493,7 @@ class Connection implements LogicConnection {
       const msg: RenderMessage = resync ? { type: 'resync' } : { type: 'pages', open: pages };
       const sky = this.readSky(pages);
       const result = await this.turn(this.runtime!, { kind: 'message', msg, reconstructing: true, ...(sky && { sky }),
-        data: this.subscriptions?.read(), idBase: this.store?.idBase(), now: new Date().toISOString(), budgetMs: limits.messageMs });
+        data: this.subscriptions?.read(), idBase: this.store?.idBase(), now: appClock.iso(), budgetMs: limits.messageMs });
       if (generation !== this.generation || this.replacementPending) return;
       if (result.navigate.length || result.writes?.length) throw new Error('Unexpected effects during page replay');
       this.subscriptions?.validate(result.subscriptions);
@@ -572,7 +573,7 @@ async function settleScript(core: EngineCore, script: string): Promise<Awaited<R
   try {
     id = await core.create(limits);
     const pkg: RoomPackage = { format: 1, id: 'settle', hash: 'settle', pages: [], script };
-    const turn: Turn = { kind: 'load', guest, pkg, props: {}, now: new Date().toISOString(), seed: 0, budgetMs: limits.loadMs };
+    const turn: Turn = { kind: 'load', guest, pkg, props: {}, now: appClock.iso(), seed: 0, budgetMs: limits.loadMs };
     const result: Result = JSON.parse(await core.run(id, JSON.stringify(turn)));
     return result.ok ? { ok: true, state: result.checkpoint.state as Record<string, unknown> } : { ok: false, detail: `${result.reason}: ${result.detail}` };
   } catch (e) {
@@ -606,7 +607,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
       subscriptions?.adopt(result.subscriptions);
       return result;
     };
-    const now = () => new Date().toISOString();
+    const now = () => appClock.iso();
     id = await core.create(limits);
     await run({ kind: 'load', guest, pkg, props: {}, checkpoint, now: now(), seed: checkpoint?.random ?? 0, budgetMs: limits.loadMs });
     const opened = await run({ kind: 'message', msg: { type: 'pages', open: [{ instance: TRIAL_INSTANCE, ...instance }] },

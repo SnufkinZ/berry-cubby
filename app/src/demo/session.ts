@@ -1,0 +1,258 @@
+/**
+ * The demo session (design_agent §4.10): the app's side of the player. It
+ * keeps the demo's place, sets the scripted clock and her ids, and gives her
+ * mind the player as its model client.
+ */
+import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
+
+import { appModelClient } from '../agent/appClient';
+import { abortError } from '../agent/foundation/clock';
+import type { ModelAdapter } from '../agent/model/types';
+import { innerVoiceOn, keepThought, withInnerVoice } from '../agent/model/innerVoice';
+import { currentProfile } from '../agent/profiles';
+import { deviceStore } from '../data/sqlite';
+import { getState as getI18nState, subscribe as subscribeI18n } from '../i18n/store';
+import { wakeAudio } from '../music/music';
+import { DEMO, enterDemo, leaveDemo } from '../profile/profile';
+import storage from '../profile/storage';
+import { appClock } from '../time/appClock';
+import { DemoPlayer, type DemoNote, type DemoPhase } from './player';
+import { DEMO_RECORDING_VERSION, PACE, type DemoRecording } from './recording';
+import { RECORDINGS } from './recordings';
+import { DEMO_SCRIPT, demoLanguage, localInstant, wallTime, type DemoLanguage } from './script';
+
+export type { DemoNote, DemoPhase } from './player';
+
+export interface DemoState {
+  /** The next line to send, counting from 0. */
+  line: number;
+  total: number;
+  phase: DemoPhase;
+  /** Development only: this run records the demo with the author's key. */
+  recording: boolean;
+  /** The app's notice under the bar, if any. */
+  note: DemoNote | null;
+}
+
+const KEY = 'berrycubby.demo';
+const RECORD_FLAG = 'berrycubby.demoRecord';
+
+interface Saved {
+  /** The lines finished. */
+  line: number;
+  /** Fixed when the first line is sent; until then the app's language decides. */
+  language?: DemoLanguage;
+  /** Recording: what has been taken so far. */
+  taken?: DemoRecording;
+  /** The line being played, until it ends: a reload in between cuts it. */
+  started?: number;
+}
+
+/** Development only: the language the author is recording, set before entering the demo. */
+function recordingLanguage(): DemoLanguage | null {
+  if (!__DEV__ || Platform.OS !== 'web') return null;
+  try {
+    const value = globalThis.sessionStorage?.getItem(RECORD_FLAG);
+    return value === 'en' || value === 'zh' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts a fresh demo that records the author's run (development, web). */
+export function recordDemo(language: DemoLanguage) {
+  globalThis.sessionStorage?.setItem(RECORD_FLAG, language);
+  enterDemo();
+}
+
+const recordingIn = DEMO ? recordingLanguage() : null;
+let saved: Saved | null = null;
+let player: DemoPlayer | null = null;
+let builtFor: DemoLanguage | null = null;
+let note: DemoNote | null = null;
+let state: DemoState = { line: 0, total: 0, phase: 'loading', recording: !!recordingIn, note };
+const listeners = new Set<() => void>();
+
+function publish() {
+  state = { line: player?.line ?? 0, total: player?.total ?? 0, phase: player?.phase ?? (saved ? 'missing' : 'loading'), recording: !!recordingIn, note };
+  for (const l of [...listeners]) l();
+}
+
+function persist() {
+  if (saved) void storage.setItem(KEY, JSON.stringify(saved)).catch(() => undefined);
+}
+
+const language = (): DemoLanguage => saved?.language ?? demoLanguage(getI18nState().locale.tag);
+
+/** The recording this run plays, or the one it is taking. */
+function planned(): DemoRecording | null {
+  if (saved?.taken) return saved.taken;
+  return RECORDINGS[language()] ?? RECORDINGS.en ?? null;
+}
+
+const pad = (n: number, width: number) => Math.max(0, n).toString(16).padStart(width, '0');
+
+/** Her record ids for a line: the same in the recording and in every replay, anywhere. */
+function startLineIds(line: number) {
+  const r = planned();
+  const at = r ? wallTime(r.date, (r.lines[line] ?? DEMO_SCRIPT[r.language][line]).time) : 0;
+  let count = line * 1000;
+  deviceStore.herIds = () => `${pad(at, 12)}-${'0'.repeat(32)}-${pad(++count, 12)}`;
+}
+
+function build() {
+  const r = planned();
+  builtFor = language();
+  if (!r || !saved) {
+    player = null;
+    return publish();
+  }
+  player = new DemoPlayer({
+    recording: r,
+    ...(recordingIn && { live: innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile), keepThought) : appModelClient(currentProfile) }),
+    total: saved.taken ? DEMO_SCRIPT[saved.taken.language].length : r.lines.length,
+    line: saved.line,
+    cut: saved.started !== undefined && saved.started >= saved.line,
+    note: (what) => {
+      note = what;
+      publish();
+    },
+    sleep,
+    onChange: () => {
+      if (saved && player) {
+        saved.line = player.line;
+        if (saved.started !== undefined && player.line > saved.started) delete saved.started;
+      }
+      persist();
+      publish();
+    },
+    onTaken: persist,
+  });
+  // The clock stands at the last line sent, or at the first line before any.
+  const lines = saved.taken ? DEMO_SCRIPT[saved.taken.language] : r.lines;
+  const at = lines[Math.max(0, saved.line - 1)] ?? lines[0];
+  appClock.set(localInstant(r.date, at.time));
+  startLineIds(Math.max(0, saved.line - 1));
+  publish();
+}
+
+function today() {
+  const d = appClock.date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function load() {
+  const raw = await storage.getItem(KEY).catch(() => null);
+  saved = raw ? (JSON.parse(raw) as Saved) : { line: 0 };
+  if (recordingIn && !saved.taken) {
+    saved.language = recordingIn;
+    saved.taken = { v: DEMO_RECORDING_VERSION, language: recordingIn, character: '', date: today(), lines: [] };
+    persist();
+  }
+  build();
+  // Until the first line goes, the demo follows the app's language as it loads.
+  subscribeI18n(() => {
+    if (!saved?.language && builtFor !== language()) build();
+  });
+}
+
+if (DEMO) void load();
+
+/** The character the recording was made with, to choose at start; none while recording. */
+export function demoCharacter(): string | null {
+  if (!saved || saved.taken) return null;
+  return planned()?.character || null;
+}
+
+/** Runs the clock forward to `target` over the time lapse, so the sky passes through the hours. */
+function runTo(target: number): Promise<void> {
+  const from = appClock.now();
+  if (target <= from) {
+    appClock.set(target);
+    return Promise.resolve();
+  }
+  const start = Date.now();
+  return new Promise((done) => {
+    const step = () => {
+      const f = Math.min(1, (Date.now() - start) / PACE.timeLapse);
+      const eased = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+      appClock.set(from + (target - from) * eased);
+      if (f < 1) requestAnimationFrame(step);
+      else done();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/** Sends the next line: audio wakes on this tap, the clock runs to the line's time, then the line goes. */
+export async function sendLine(send: (text: string) => void) {
+  const r = planned();
+  if (!saved || !r || !player || player.phase !== 'ready') return;
+  wakeAudio();
+  note = null;
+  saved.language ??= language();
+  const line = player.line;
+  saved.started = line;
+  persist();
+  const next = (saved.taken ? DEMO_SCRIPT[saved.taken.language] : r.lines)[line];
+  player.moving();
+  await runTo(localInstant(r.date, next.time));
+  startLineIds(line);
+  player.begin(line, next);
+  send(next.text);
+}
+
+/** Replay: sends the line's next follow-up, once her words have arrived. */
+export function sendFollowUp(send: (text: string) => void) {
+  const text = player?.takeFollowUp();
+  if (text) send(text);
+}
+
+/** The next line's words, while it can be sent. */
+export function nextLine(): string | undefined {
+  const r = planned();
+  if (!saved || !r || player?.phase !== 'ready') return undefined;
+  return (saved.taken ? DEMO_SCRIPT[saved.taken.language] : r.lines)[player.line]?.text;
+}
+
+function sleep(ms: number, signal: AbortSignal) {
+  return new Promise<void>((done, fail) => {
+    if (signal.aborted) return fail(abortError());
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', () => (clearTimeout(timer), fail(abortError())), { once: true });
+  });
+}
+
+/** The model client in the demo: the player, which plays her recorded side or records the real model's. */
+export function demoClient(): ModelAdapter {
+  return {
+    kind: 'openai-responses',
+    async *stream(req, signal) {
+      if (!player) {
+        yield { kind: 'done', stop: 'end' };
+        return;
+      }
+      yield* player.stream(req, signal);
+    },
+  };
+}
+
+/** Development: the finished recording, with the character it was made with. */
+export function takenRecording(character: string): DemoRecording | null {
+  return saved?.taken ? { ...saved.taken, character } : null;
+}
+
+export function subscribeDemo(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export function useDemo(): DemoState {
+  return useSyncExternalStore(subscribeDemo, () => state, () => state);
+}
+
+/** Starts the demo again from the first line. */
+export const restartDemo = () => enterDemo();
+/** Leaves the demo and opens the settings at the key field. */
+export const useOwnKey = () => leaveDemo(true);

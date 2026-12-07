@@ -15,6 +15,7 @@ import { bubbleId, bubbles } from '../agent/mind';
 import { helplinesFor } from '../agent/crisis/helplines';
 import { helplinePlace, type LoggedMessage } from '../agent/log/sessionLog';
 import type { Pacing } from '../agent/prompts';
+import { appClock } from '../time/appClock';
 
 export type SystemItem =
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
@@ -62,8 +63,8 @@ export function createConversation(placeholderReply: () => string): Conversation
     send(text: string, context: { room: string; page: string }) {
       const trimmed = text.trim();
       if (!trimmed) return;
-      store.add({ id: `m${++n}`, from: 'user', text: trimmed, at: new Date(), context });
-      setTimeout(() => store.add({ id: `m${++n}`, from: 'her', text: placeholderReply(), at: new Date(), turn: 'placeholder' }), REPLY_DELAY_MS);
+      store.add({ id: `m${++n}`, from: 'user', text: trimmed, at: appClock.date(), context });
+      setTimeout(() => store.add({ id: `m${++n}`, from: 'her', text: placeholderReply(), at: appClock.date(), turn: 'placeholder' }), REPLY_DELAY_MS);
     },
     answer: () => {},
     undo: () => {},
@@ -119,7 +120,7 @@ export function createMindConversation(options: {
   notifications?: { onOffer(listener: () => void): () => void; allow(yes: boolean): Promise<'allowed' | 'declined' | 'blocked'> };
 }): Conversation & { dispose(): void } {
   const { mind, pacing, newId } = options;
-  const now = options.now ?? (() => new Date());
+  const now = options.now ?? appClock.date;
   const timers = options.timers ?? realTimers;
   const store = new Store();
   let queue: Queued[] = [];

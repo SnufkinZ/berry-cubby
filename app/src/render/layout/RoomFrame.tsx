@@ -10,6 +10,7 @@ import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-nativ
 
 import { useTheme } from '../../design/theme';
 import type { RoomKind } from '../../protocol/index.ts';
+import { appClock } from '../../time/appClock';
 
 export const CONTENT_MAX_WIDTH = 480;
 /** Width-dependent rules are checked at this column width. */
@@ -24,7 +25,7 @@ export function columnWidth(available: number): number {
   return Math.min(available, CONTENT_MAX_WIDTH);
 }
 
-function isNight(hours: { from: number; to: number }, now = new Date()): boolean {
+function isNight(hours: { from: number; to: number }, now = appClock.date()): boolean {
   const h = now.getHours();
   return hours.from > hours.to ? h >= hours.from || h < hours.to : h >= hours.from && h < hours.to;
 }

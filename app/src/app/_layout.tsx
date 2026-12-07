@@ -19,6 +19,7 @@ import { ScoreSheet } from '../shell/ScoreSheet';
 import { ROUTE } from '../shell/routes';
 import { OneHome } from '../shell/OneHomeGate';
 import { RecoveryNotice } from '../shell/dataSettings';
+import { DemoBar } from '../demo/DemoBar';
 import { ShellProvider } from '../shell/ShellProvider';
 import { PageStack } from '../shell/pageTransition';
 
@@ -62,6 +63,7 @@ export default function RootLayout() {
                 <FloatingDialog />
                 <MeasureHost />
                 <RecoveryNotice />
+                <DemoBar />
               </ShellRoot>
             </ShellProvider>
           </OneHome>

@@ -2,6 +2,8 @@
  * The injectable clock (plan_agent §3). Agent code never reads the system
  * time or schedules timers directly; it takes a `Clock`.
  */
+import { appClock } from '../../time/appClock';
+
 export interface Clock {
   /** Milliseconds since the Unix epoch. */
   now(): number;
@@ -20,7 +22,7 @@ export function isAbortError(error: unknown): boolean {
 }
 
 export const systemClock: Clock = {
-  now: () => Date.now(),
+  now: () => appClock.now(),
   sleep: (ms, signal) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(abortError());

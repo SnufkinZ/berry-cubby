@@ -384,5 +384,22 @@
     "music_record_paused": "{{title}}, paused",
     "music_open": "Open {{title}}",
     "dock_built": "{{label}}, {{name}} built something here"
+  },
+  "demo": {
+    "label": "Demo",
+    "recording": "Recording the demo",
+    "progress": "{{line}}/{{total}}",
+    "missing": "No recording for this demo yet",
+    "save": "Save recording",
+    "restart": "Start again",
+    "own_key": "Use your own key",
+    "tap_to_send": "Tap to send",
+    "send_line": "Send: {{line}}",
+    "not_the_line": "This is a recorded demo: {{name}} can only answer its lines. Tap the next one, or use your own key to talk freely.",
+    "off_script": "The demo went off script here, so it stops. Everything made so far is still here. Start again, or use your own key to go on with {{name}}.",
+    "try": "Try the demo",
+    "try_note": "Watch {{name}} set up a game night, with no key. Nothing of yours is touched.",
+    "record_en": "Record the demo (English)",
+    "record_zh": "Record the demo (Chinese)"
   }
 }

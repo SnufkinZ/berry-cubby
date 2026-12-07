@@ -18,6 +18,15 @@
         "cd /d D:\\Project\\private_secretary\\.claude\\worktrees\\block-world\\app && npx expo start --web --port 8082"
       ],
       "port": 8082
+    },
+    {
+      "name": "expo-web-8083",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd app && npx expo start --web --port 8083"
+      ],
+      "port": 8083
     }
   ]
 }

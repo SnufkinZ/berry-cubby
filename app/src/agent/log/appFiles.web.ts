@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../../profile/storage';
 import type { Files } from './files';
 
 const PREFIX = 'berrycubby.file:';

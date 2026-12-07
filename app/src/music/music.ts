@@ -3,7 +3,7 @@
  * a time, requests numbered so a stale one never sounds, the user's switch,
  * the browser's hold on audio, and silence in the background.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 import { Asset } from 'expo-asset';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -70,6 +70,10 @@ async function audioContext(): Promise<AudioContext> {
     ctx ??= new api.AudioContext();
   }
   return ctx;
+}
+/** Starts audio from a tap, since a browser allows sound only after one (design_agent §4.10). */
+export function wakeAudio() {
+  audioContext().then((audio) => audio.resume(), () => undefined).catch(() => undefined);
 }
 /** The context, once `audioContext` has made it. */
 const context = () => ctx as AudioContext;

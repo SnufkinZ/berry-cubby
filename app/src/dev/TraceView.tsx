@@ -1,5 +1,5 @@
 /** The trace screen (design_agent §4.9): what each of her turns cost and did. Development only for now, so in English. */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../profile/storage';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 

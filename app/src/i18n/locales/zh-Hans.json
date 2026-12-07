@@ -378,5 +378,22 @@
     "music_record_paused": "{{title}}，已暂停",
     "music_open": "打开{{title}}",
     "dock_built": "{{label}}，{{name}}在这里建了新东西"
+  },
+  "demo": {
+    "label": "演示",
+    "recording": "正在录制演示",
+    "progress": "{{line}}/{{total}}",
+    "missing": "这个演示还没有录制",
+    "save": "保存录制",
+    "restart": "重新开始",
+    "own_key": "用自己的 key",
+    "tap_to_send": "点一下发送",
+    "send_line": "发送：{{line}}",
+    "not_the_line": "这是录好的演示：{{name}}只能回应台本里的话。点下一句，或用自己的 key 自由聊天。",
+    "off_script": "演示在这里偏离了台本，所以停下了。已经做好的东西都还在。可以重新开始，或用自己的 key 继续和{{name}}聊。",
+    "try": "试试演示",
+    "try_note": "不用 key，看{{name}}布置一个桌游夜。不会碰你自己的任何东西。",
+    "record_en": "录制演示（英文）",
+    "record_zh": "录制演示（中文）"
   }
 }

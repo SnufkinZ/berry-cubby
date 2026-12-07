@@ -1,9 +1,29 @@
 /** The device's database and its backups, on expo-sqlite (docs/design_data_layer.md §5.1, §5.11). */
-import { backupDatabaseAsync, deserializeDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { backupDatabaseAsync, deleteDatabaseAsync, deserializeDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { DEMO_GENERATION, demoDatabase, leftovers } from '../profile/profile';
 import { Backups, type BackupInfo, type BackupTag, type BackupVault, type OpenCopy } from './backups';
 import { DATABASE_VERSION, DataStore, decodeRecord, RECORD_COLUMNS, type SqlConnection } from './store';
 
-const MAIN = 'rooms.db';
+// The demo opens its own files, so nothing of the user's is opened (design_agent §4.10).
+const MAIN = DEMO_GENERATION === null ? 'rooms.db' : demoDatabase(DEMO_GENERATION);
+const VAULT = DEMO_GENERATION === null ? 'backups.db' : `backups-${demoDatabase(DEMO_GENERATION)}`;
+
+/** The demos that have ended, read before anything forgets them. */
+const OLD_DEMOS = leftovers();
+
+/** Deletes the files of demos that have ended; any that fails is tried again at the next start. */
+async function clearOldDemos() {
+  if (!OLD_DEMOS.generations.length) return;
+  let failed = false;
+  for (const g of OLD_DEMOS.generations) {
+    for (const name of [demoDatabase(g), `backups-${demoDatabase(g)}`]) {
+      await deleteDatabaseAsync(name).catch((e: unknown) => {
+        if (!/not (exist|found)|no such/i.test(e instanceof Error ? e.message : String(e))) failed = true;
+      });
+    }
+  }
+  if (!failed) OLD_DEMOS.cleaned('files');
+}
 /** Set once the app had to open a backup; the user is told until they dismiss it. */
 export interface Recovery { time: string; backup: string | null; broken: string }
 
@@ -13,7 +33,7 @@ interface Vault extends BackupVault {
 }
 
 async function openVault(): Promise<Vault> {
-  const db = await openDatabaseAsync('backups.db');
+  const db = await openDatabaseAsync(VAULT);
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY, time TEXT NOT NULL, key TEXT NOT NULL, tags TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
@@ -117,6 +137,7 @@ export function createDevice(connect: (db: SQLiteDatabase) => SqlConnection, ser
   }
 
   async function prepareOnce() {
+    await clearOldDemos();
     const v = await theVault().catch(() => null);
     const name = (await v?.get('database').catch(() => null)) ?? MAIN;
     let db: SQLiteDatabase;

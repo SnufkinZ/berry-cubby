@@ -1,5 +1,5 @@
 /** Her wakes' notifications: the app's queue, and what she is told about them (design_notifications §3). */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../../profile/storage';
 
 import { LocalNotifications, type Ledger } from '../../notifications/notifications';
 import { phone } from '../../notifications/phone';

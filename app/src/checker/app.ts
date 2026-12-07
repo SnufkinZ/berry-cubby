@@ -6,10 +6,15 @@ import { measurer } from '../view/measure';
 import { variantFor } from '../view/trialRender';
 import { createCodeTrial } from './codeTrial';
 import { createChecker, type CheckRequest, type CheckResult } from './checker';
+import { DEMO } from '../profile/profile';
 
-const MEASURE_WAIT_MS = 5000;
+const MEASURE_WAIT_MS = DEMO ? 60_000 : 5000;
+
+/** The demo's checks gave a result when it was recorded; a slower device must give the same one, not a timeout. */
+const DEMO_CHECK_TIMEOUT_MS = 120_000;
 
 const checker = createChecker({
+  ...(DEMO && { timeoutMs: DEMO_CHECK_TIMEOUT_MS }),
   head: room => roomHistory.head(room),
   pins: room => roomHistory.pins(room),
   provenance: (room, node) => roomHistory.provenance(room, node),
