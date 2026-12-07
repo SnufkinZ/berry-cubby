@@ -1,6 +1,6 @@
 # Priority Board
 
-**Snapshot date:** 2026-12-03
+**Snapshot date:** 2026-12-06
 
 > Single source of truth for active prioritization (the installer stamps the
 > snapshot date). Refresh at sprint milestones: update the rows and the
@@ -13,7 +13,7 @@
 |---|---|---|---|
 | [plan_block_world.md](plan_block_world.md) | High | In progress | `docs/ui/design_block_world.md` 0.1.4 approved for implementation (Skia, ADR-0005). Next: block catalog v0 and pack v0 (settle edge and join rules), then the block renderer, starter layout, and the rebuild (§9 steps 5–6). Room history, undo and saved layouts belong to plan_patch_log. |
 | [plan_patch_log.md](plan_patch_log.md) | High | In progress | Room history: rooms copied from blueprints, linear content-addressed snapshots, undo/redo, restore, saved layouts (ADR-0006). `docs/design_patch_log.md` 0.3.0: storage, opening rooms from their history, reloading open rooms and a dev page are built (`codex/room-history`). Next: arrange mode, notices and her action pipeline use it, with the block world rebuild. |
-| [plan_agent.md](plan_agent.md) | High | In progress | Showcase brain (ADR-0007): an on-device BYOK agent ported from Codex. W1 and W2 built (model layer verified live; she chats with four characters on web). Device checks batched into WD. Next: W3 (memory); W4 needs the engine amendment. |
+| [plan_agent.md](plan_agent.md) | High | In progress | Showcase brain (ADR-0007): an on-device BYOK agent ported from Codex. W1–W8 built on web; the repository is public, with LICENSE, NOTICE and README. Next: W9 (scripted demo; after it, the user may enter their own key). Then W10, the device pass WD, and the rest of W11. |
 | [plan_her_scripts.md](plan_her_scripts.md) | High | In progress | She writes room code, web first. Approved 2026-12-03; S0 (trash and backups) first. W9 follows. |
 | [plan_roadmap.md](plan_roadmap.md) | High | In progress | Art direction chosen (pixel blocks, see plan_block_world). In parallel, measure the engine on a physical Android phone before setting limits, and validate the iOS build. |
 

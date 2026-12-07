@@ -209,3 +209,17 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** Built the turn runner, the moment block, the session log with its read filter, the constitution and the four personas, the mind-backed conversation with paced bubbles and notices, the character picker and model id settings. design_agent 0.7.0.
 **Result:** On web, a message without a key shows the no-key notice with Open settings and Retry, and the conversation survives a reload. The runner's behaviour (tools, caps, cancel and resample, withdrawn words, restart, session boundaries, deletions) is covered by replay tests. A chat with a real key and the Android criteria move to WD. Left open: the first-launch character choice.
 **Next:** W3.
+---
+### W3–W8 built (web); the repository is public
+**Date:** 2026-12-06
+**Author:** Claude
+**Change:** Recorded what was built since W2. W3 (memory: compaction, notes, chat search, consolidation) on 2026-11-29; W4 (trial render, her view), W5 (checker), W6 (she builds, with consent and undo), W7 (wakes, greeting, notifications) and W8 (crisis floor, trace) on 2026-12-03, followed by her scripts (plan_her_scripts) and the demo's pages, rooms, music and build animation. The author made the repository public and decided the demo: it is scripted only, with no hosted trial; after it, anyone may enter their own key, or run the app themselves. Added the parts of W11 that cannot wait for W9: `LICENSE`, `NOTICE`, `app/src/agent/NOTICE`, the style packs' notice and `README.md`.
+**Result:** Every unit up to W8 works on web. Left: W9 (demo), W10 (other adapters), WD (device pass), and from W11 the git-history audit and the demo video.
+**Next:** W9's design (design_agent §4.10), for the author's approval.
+---
+### W9 design approved
+**Date:** 2026-12-06
+**Author:** Claude
+**Change:** The author dropped both earlier scripts and approved design_agent §4.10 (0.8.0): "Saturday game night", a scripted clock from afternoon through dusk into night, her own seeded ids, paced replay, a public web site. The code window and phone recordings stay out of W9.
+**Result:** W9 can start.
+**Next:** The app clock and her seeded ids; the demo profile; the replay player and its bar; the recording page; then a rehearsal with the real model before recording.

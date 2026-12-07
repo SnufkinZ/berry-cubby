@@ -1,8 +1,8 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.7.0
-> **Status:** Partially built (model layer, settings, turn runner, context, session log, personas and the conversation binding; tools, compaction, memory, consent, wakes, crisis floor, demo and trace pending)
+> **Version:** 0.8.0
+> **Status:** Partially built (everything but the demo mode and the Anthropic, Gemini and OpenAI-chat adapters)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
 > **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`
@@ -669,14 +669,110 @@ It reads the session log only. It never shows the key.
 
 ### 4.10 Demo mode
 
-- **Without a key**, the settings offer a demo. It starts a fresh demo
-  profile: rooms, records and memory separate from the user's.
-- It plays a recorded session. The user taps to send each scripted user
-  line. A replay model client returns the recorded model streams in order.
-  Tools run for real, so rooms change, animate and can be undone live.
-- A recording is a session log plus the raw model streams, shipped with the
-  app. A user line that is not in the script gets a fixed localized reply
-  pointing to the settings.
+The demo lets anyone see her work with no key: a recorded evening with her,
+played against the real app. Her words come from the recording; everything
+she does runs for real, so rooms build, music plays and Undo works.
+
+**The script: "Saturday game night."** Five lines, each built on the ones
+before, so the viewer sees one sentence reach a list, a budget, a game,
+music and the whole home at once:
+
+| # | Time | The user's line (English / Chinese) | What it shows |
+|---|---|---|---|
+| 1 | 15:00 | "Friends are coming over Saturday for board games. Oh, Jay is allergic to peanuts." / "周六朋友来家里玩桌游。对了，阿杰花生过敏。" | She remembers; Saturday goes into Today |
+| 2 | 16:30 | "Make me a snack list, budget 300." / "帮我列个零食清单，预算 300 块。" | A list with prices and a running total; she leaves out peanuts and says why; buying it becomes a task with a Saturday-morning reminder |
+| 3 | 18:00 | "And a scoreboard. Whoever wins gets their own victory tune." / "再做个积分榜，谁赢了要有专属胜利音乐。" | A game room: pixel faces, a crown for the leader, a tune she composes, played when the lead changes |
+| 4 | 18:40 | "It's getting dark. Turn the place into a game night, and light some lamps." / "天快黑了，把家里布置成桌游夜，点上灯。" | A room redone for the evening, lit by her lamps, with a background piece that plays across rooms |
+| 5 | 20:00 | "Perfect, thank you!" / "完美，谢谢你！" | Her closing words, at night under the lamps |
+
+The times are the demo's local clock (below). The day moves from afternoon
+through dusk (lines 3 and 4, the longest builds) into night, so the sky and
+her lamps show. Which room line 4 redoes, and its words, are settled in the
+rehearsal with the real model.
+
+Between lines the viewer may use what she built: tick a snack, tap a winner.
+A record the viewer changes has a new `updatedAt`, so a later recorded write
+to it would fail; the rehearsal checks that later lines do not rewrite what
+the viewer is invited to touch. The lines are the author's to change; a
+change means new recordings.
+
+**Entering.**
+- In the app, without a key, the settings offer the demo.
+- The public site (below) opens in the demo on a first visit.
+- Entering or leaving sets a local marker and restarts the app (a reload on
+  web). At start the marker chooses the store file `demo.db` and the files
+  root `demo/`, so nothing of the user's is opened. Entering deletes the last
+  demo's data first; leaving deletes it.
+- The demo makes no network calls: no model, no moderation, no backups,
+  wakes or notifications. The status is `demo`. Her character is the one the
+  recording was made with.
+
+**Same world as the recording.** Her recorded calls name dates and records,
+so the demo replays the recording's world:
+- **Clock.** The app reads wall time from one app clock (the data layer,
+  room history, the engine's dates, the sky, her moment), not from `Date`
+  directly; animation and audio keep their own clocks. In the demo the app
+  clock is a scripted local time, in the viewer's own time zone, so the date
+  and the sky look the same everywhere: each line has its time (the table
+  above), on the recording's date. Within a line the clock runs at normal
+  speed. When the viewer sends the next line, the clock first runs forward
+  to that line's time over about 3 s, so the sky passes through the hours.
+  The recording is made on the same scripted clock. "Saturday" is the
+  recording's Saturday, and the app shows that date.
+- **Ids.** In the demo, ids for what she creates (records, rooms, patches,
+  versions) come from her own seeded counter, the same in the recording and
+  in every replay. What the viewer and room code create draw from a separate
+  source, so they cannot shift hers.
+
+**Recordings.**
+- One per language: English and Chinese; other languages play English.
+- A recording holds the start time, the character, the script's lines and,
+  per model call, its events with their times (milliseconds from the call's
+  start) and whether each tool output the call was given succeeded. It holds
+  no requests, so no prompt and nothing but the script's words. Reasoning
+  items are left out: a replay never sends them back.
+- A development page makes them: a fresh demo profile with the author's key
+  and the recorder on; it shows the next line to send and saves the file at
+  the end. Each line must finish within the turn caps (§5.2); a line that
+  does not is rephrased or split, the caps stay.
+- They are made on the web, where her scripts are on (plan_her_scripts §10).
+  Where her scripts are off, the demo is not offered.
+
+**Playing.**
+- A thin bar shows the demo's place and ways out: "Demo · 2/5 · Start again ·
+  Use your own key".
+- The next line is offered above the input; a tap sends it. That tap also
+  starts the audio context, since the browser allows sound only after a tap. A typed message
+  that is not the next line gets a fixed localized reply: this is a recorded
+  demo; finish it, or use your own key.
+- A replay model client plays the recorded calls in order, at their recorded
+  pace with two limits: the wait before a call's first event is at most
+  1.2 s, and text arrives at least as fast as 40 characters a second. Tools
+  run at their own pace, so her builds play as usual (design_block_world
+  §5.10.1).
+- A build on a page that is not on screen waits, as anywhere, and plays when
+  the viewer opens that page; the dock marks the room (design_block_world
+  §5.10.1). The demo does not move the viewer.
+- Consent asks as usual. Before each recorded call is played, the tool
+  outputs the live turn has produced are compared, in order, with the
+  recorded ones (succeeded or not). If they differ, as when the viewer
+  declines what the recording allowed or undoes her room before the next
+  line, the demo stops there: she says a fixed localized line that the demo
+  went off script, offering to start again or to use your own key. What
+  changed stays, and Undo still works.
+- **After the last line** the same two choices show: start again, or use
+  your own key. Using your own key leaves the demo and opens the settings at
+  the key field; from there it is the ordinary app.
+
+**The public site.** A web export of the app, served by a static host that can
+set headers, since the engine needs cross-origin isolation
+(`Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Embedder-Policy: credentialless`, as `metro.config.js` sets in
+development); GitHub Pages cannot. A build flag marks the export as the site,
+so a first visit opens the demo. The host and its account are the author's.
+
+**Not in W9:** the window that types her code as she writes it; recordings
+for phones.
 
 ### 4.11 Her own wakes
 

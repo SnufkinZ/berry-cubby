@@ -406,3 +406,9 @@ taste. A draft costs one more call for each look and each correction.
 **Author:** Claude
 **Change:** The author said to start. S0 takes a room's writes back by room and time; by code version follows with S2. Restoring a backup never removes records made since. WD must exclude `backups.db` from Android's 25 MB cloud backup and check a damaged database on a phone.
 **Result:** S0 contract written in design_data_layer §5.11 and design_agent §4.5.
+---
+### The demo script replaced
+**Date:** 2026-12-06
+**Author:** Claude
+**Change:** The author replaced the demo of §10 (fish tank, deep-sea page) with "Saturday game night" in design_agent §4.10 (0.8.0), which now owns the demo's script and recordings. §10 is superseded.
+**Result:** W9 follows design_agent §4.10.

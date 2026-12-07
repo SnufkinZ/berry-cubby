@@ -2,6 +2,11 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.8.0
+
+- Status: everything is built but the demo mode and the Anthropic, Gemini and OpenAI-chat adapters.
+- §4.10 rewritten for W9, approved 2026-12-06. The script is "Saturday game night", five lines in English and Chinese, each at a local time from afternoon through dusk into night. The demo profile replays the recording's world: one app clock that the demo scripts (in the viewer's time zone, running forward to each line's time), and her ids from her own seeded counter. Recordings hold events with their times and tool-output outcomes, no requests and no reasoning; they are made on the web. Playing paces the recorded calls (at most 1.2 s before a call's first event, at least 40 characters a second), shows a progress bar, starts audio on the tap that sends a line, and stops cleanly when the live tool outcomes differ. After the last line the viewer may start again or use their own key. A public web export on a host that sets cross-origin isolation headers opens in the demo.
+
 ## 0.7.0
 
 - Built: the turn runner (caps, pending messages, cancel and resample, withdrawn bubbles, resume after a restart, session boundaries with carry-over), the moment block, the session log with the read filter, the constitution and the four personas, the conversation binding, the character picker and the model id settings.
