@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useAnimatedReaction, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -10,6 +10,7 @@ import { useRoom } from '../context';
 import { pageNodesSnapshot } from '../store';
 import { useSegments } from '../segments';
 import { BlockCanvas, type BlockCanvasHandle } from './BlockCanvas';
+import type { CanvasBuild } from './CanvasEffects';
 import { MeasureLabel } from './MeasureLabel';
 import { PageControls } from './PageControls';
 import { applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type PageBox, type Size } from './pageLayout';
@@ -43,7 +44,7 @@ interface Probe {
 }
 
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
-  const { store, channel, meTap, wallTap, wallPage, report } = useRoom();
+  const { store, channel, meTap, wallTap, wallPage, report, build: pageBuilds } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const getPageNodes = useMemo(() => pageNodesSnapshot(store.getTree, root), [store, root]);
   const pageNodes = useSyncExternalStore(store.subscribeTree, getPageNodes);
@@ -66,6 +67,26 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const canvas = useRef<BlockCanvasHandle>(null);
   const previousPlay = useRef(new Map<string, unknown>());
   const B = blockPt(scale);
+  // Every rendered node's parent as last seen, so a removed node still finds its step in her build.
+  const [parents] = useState(() => new Map<string, string>());
+  useMemo(() => {
+    for (const [id, n] of pageNodes ?? []) for (const child of n.children ?? []) parents.set(child, id);
+  }, [pageNodes, parents]);
+  const pageView = useRef<ComponentRef<typeof View>>(null);
+  const canvasBuild = useMemo<CanvasBuild | undefined>(() => pageBuilds && {
+    ...pageBuilds,
+    parentOf: (id) => parents.get(id),
+    columns: (id) => !!wallTap?.(id),
+    // From page blocks to the window, where her body stands.
+    focus: (at) => {
+      if (!at) return pageBuilds.focus(null);
+      pageView.current?.measureInWindow((x, y) =>
+        pageBuilds.focus({ x: x + at.x * B, y: y + at.y * B, w: at.w * B, h: at.h * B }));
+    },
+  }, [pageBuilds, parents, wallTap, B]);
+  // While her build plays, the page's first tap ends it and does nothing else (§5.10.1).
+  const [endBuild, setEndBuild] = useState<() => void>();
+  const onBuilding = useCallback((finish: (() => void) | undefined) => setEndBuild(() => finish), []);
   const chromeTop = chrome?.top ?? 0;
   const [pageY, setPageY] = useState(0);
   const column = columnBlocks(width, scale).blocks;
@@ -287,7 +308,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
           />
         ))}
       {page && boxes && scene && (
-        <View testID="block-page">
+        <View testID="block-page" ref={pageView}>
           <BlockCanvas
             ref={canvas}
             pack={page.pack}
@@ -303,6 +324,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
             lifting={!!preview}
             onPressState={arrange ? undefined : setPressed}
             onTap={activate}
+            build={canvasBuild}
+            onBuilding={onBuilding}
             scrollGesture={(x, y) => {
               const b = scrollAt(boxes, x, y);
               if (!b) return;
@@ -322,6 +345,10 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
               nodes={page.nodes} labels={page.labels} getArt={artForLayer} pressed={pressed} focused={focused}
               offsets={offsets} onRest={rememberOffset} statusBand={onStatusStyle ? statusBand : undefined} control={control} onPressState={setPressed} onTap={activate} />
           ))}
+          {endBuild && (
+            <View testID="build-tap" accessible={false} onStartShouldSetResponder={() => true} onResponderRelease={endBuild}
+              style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+          )}
         </View>
       )}
     </View>

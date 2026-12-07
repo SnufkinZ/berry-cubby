@@ -30,7 +30,7 @@ import {
   type Tick,
 } from '../../blocks/playback';
 import type { ShaderPack, StylePack } from '../../blocks/types';
-import { MovingLayer, Particles, useCanvasEffects } from './CanvasEffects';
+import { LayLayer, MovingLayer, Particles, useCanvasEffects, type CanvasBuild } from './CanvasEffects';
 import { CanvasProbeContext } from './canvasProbe';
 import { recordScene, tileImage } from './CanvasTiles';
 import type { DraggedPiece } from '../../blocks/shaderBuffers';
@@ -121,6 +121,10 @@ export interface BlockCanvasProps {
   onPressState?: (id?: string) => void;
   scrollGesture?: (x: number, y: number) => ScrollRegionGesture | undefined;
   onTap?: (id: string, at: { x: number; y: number; sheet?: number; block?: string }) => void;
+  /** Her builds for this page (design_block_world §5.10.1). */
+  build?: CanvasBuild;
+  /** Told while her build plays, so the page can hold the one tap that ends it. */
+  onBuilding?: (finish: (() => void) | undefined) => void;
 }
 
 const NO_TEXT: readonly TextFrame[] = [];
@@ -147,6 +151,8 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     viewport,
     drag,
     onBufferBuild,
+    build,
+    onBuilding,
   },
   ref,
 ) {
@@ -160,7 +166,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const lighting = shader && canLight && !deviceSaving && !lowPower;
   const clock = useClock();
   const builder = useMemo(() => makeSceneBuilder(pack, false, true), [pack]);
-  const { layers, textMotions, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(
+  const { layers, textMotions, moving, resting, emit, seed, particles, effectActive, building, finish } = useCanvasEffects(
     pieces,
     pack,
     builder,
@@ -170,7 +176,12 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
     drag,
     lifting,
     motion,
+    build,
+    texts,
   );
+  useEffect(() => {
+    onBuilding?.(building ? finish : undefined);
+  }, [building, finish, onBuilding]);
   const still = reduced;
   // The first frame at once; the full loop right after, so a page shows before it animates.
   const light = useShaderPage(lighting, resting, w, h, pack, shaderPack, B, still, hour, viewport);
@@ -321,10 +332,22 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const effects =
     layers.length || effectActive ? (
       <>
-        {layers.map((layer) => (
+        {layers.map((layer) => layer.lay ? (
+          <LayLayer
+            key={layer.id + '|lay|' + layer.start}
+            layer={layer}
+            clock={clock}
+            B={B}
+            r={r}
+            scenes={lighting ? scenes : undefined}
+            tick={tick}
+            sky={sky}
+            shaderPack={shaderPack}
+          />
+        ) : layer.image && (
           <MovingLayer
             key={layer.id + '|' + layer.start}
-            layer={layer}
+            layer={layer as typeof layer & { image: NonNullable<typeof layer.image> }}
             clock={clock}
             B={B}
             r={r}

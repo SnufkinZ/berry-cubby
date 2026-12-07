@@ -21,6 +21,7 @@ import { useRoomBlocks } from '../render/session';
 import { showScore } from '../music/music';
 import { wallAt } from '../music/wallArt';
 import { useWallPages, wallLight } from '../music/wallPlayback';
+import { pageBuild } from './builds';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
@@ -130,6 +131,7 @@ export function RoomScreen() {
     return wall && { label: t('shell.music_wall', { title: wall.title }), onPress: () => showScore(room, wall.score), light: () => wallLight(wall) };
   }, [room, t]);
   const wallPage = useWallPages(room);
+  const build = useMemo(() => (pageName ? pageBuild(room, pageName) : undefined), [room, pageName]);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
@@ -176,6 +178,7 @@ export function RoomScreen() {
           meTap={meTap}
           wallTap={wallTap}
           wallPage={wallPage}
+          build={build}
           onScrollActivity={(active) => shell.setScrolling(route.key, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}

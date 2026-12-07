@@ -382,6 +382,7 @@
     "music_stop": "Stop",
     "music_record_playing": "{{title}}, playing",
     "music_record_paused": "{{title}}, paused",
-    "music_open": "Open {{title}}"
+    "music_open": "Open {{title}}",
+    "dock_built": "{{label}}, {{name}} built something here"
   }
 }

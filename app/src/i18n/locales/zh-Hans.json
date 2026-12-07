@@ -376,6 +376,7 @@
     "music_stop": "停止",
     "music_record_playing": "{{title}}，正在播放",
     "music_record_paused": "{{title}}，已暂停",
-    "music_open": "打开{{title}}"
+    "music_open": "打开{{title}}",
+    "dock_built": "{{label}}，{{name}}在这里建了新东西"
   }
 }

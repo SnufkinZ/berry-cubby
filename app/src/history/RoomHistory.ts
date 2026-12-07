@@ -323,6 +323,19 @@ export class RoomHistory {
       return art;
     });
   }
+  /** Her patch at a version, with the room before and after it, for her build on screen (block world §5.10.1). */
+  herChange(room: string, n: number) {
+    return this.store.read((db) => {
+      const row = version(db, room, n);
+      if (!row || row.actor !== 'her' || !row.patch) return undefined;
+      const parent = n > 1 ? version(db, room, n - 1) : undefined;
+      return {
+        patch: JSON.parse(row.patch) as StructuralPatch,
+        before: parent ? this.document(db, parent) : EMPTY_ROOM,
+        after: this.document(db, row),
+      };
+    });
+  }
   existingHead(room: string) {
     return this.store.read((db) => {
       const row = db.getFirstSync<RecordRow>(

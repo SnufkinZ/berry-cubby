@@ -22,6 +22,7 @@ import { DOCK_GAP, DOCK_HEIGHT, dockCentre } from './chromeGeometry';
 import { MAX_DOCK_SLOTS } from './config';
 import { dockSlots, useRegistry } from './registry';
 import { roomUsesBlocks } from './roomHistory';
+import { useBuildMarks } from './builds';
 import { ProfileMenu } from './ProfileMenu';
 import { useShell } from './ShellProvider';
 
@@ -78,6 +79,7 @@ export function Dock() {
   const { pack, art, variant } = useBlockChromeLook();
   const pixel = blockDock && variant === 'pixel' ? art : undefined;
   useRegistry();
+  const built = useBuildMarks();
   const items = [
     ...dockSlots()
       .slice(0, MAX_DOCK_SLOTS)
@@ -149,7 +151,7 @@ export function Dock() {
             <Pressable
               key={it.id}
               role="tab"
-              aria-label={it.label}
+              aria-label={built.has(it.id) ? t('shell.dock_built', { label: it.label, name: shell.herName }) : it.label}
               aria-selected={it.active}
               onPress={() => shell.dockTap(it.id)}
               onLongPress={() => setTip(it.label)}
@@ -177,6 +179,13 @@ export function Dock() {
                   ? <ChromeArt art={glyph} pack={pack} unit={halfPt(scale)} ink={it.active ? art.inkActive : art.inkMuted} />
                   : <Icon name={it.icon} color={it.active ? s['accent-highlight'] : s['ink-muted']} />}
               </View>
+              {built.has(it.id) && !it.active ? (
+                // Her build waits in this room (block world §5.10.1).
+                <View testID="dock-built" pointerEvents="none" style={{
+                  position: 'absolute', top: ITEM / 2 - 14, right: ITEM / 2 - 15, width: 6, height: 6,
+                  backgroundColor: s['accent-her'], borderWidth: 1, borderColor: s['surface-raised'],
+                }} />
+              ) : null}
             </Pressable>
           );
         })}

@@ -32,13 +32,25 @@ import { useDirection, useT } from '../i18n';
 import { columnWidth } from '../render/layout/RoomFrame';
 import { BodyGestureArea } from './BodyGestureArea';
 import { HEADER_ROW, useBottomInset } from './chrome';
-import { atPointer, bodyBox, PEEK_WIDTH, stepBody, type BodyAction, type Point } from './body';
+import { atPointer, bodyBox, PEEK_WIDTH, STANDING, stepBody, type Band, type BodyAction, type BodyPlacement, type Point } from './body';
+import { finishBuilds, useBuildFocus, type Focus } from './builds';
 import { ROOMS, WORLD } from './config';
 import { useMessages, useTyping, type Message, type SystemItem } from './conversation';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
 
 const webTouch = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
+
+/** Standing beside a piece of her work, on the side with more room, its feet at the piece's foot. */
+function besideWork(at: Focus, band: Band): BodyPlacement {
+  const gap = 4;
+  const right = at.x + at.w / 2 < band.width / 2;
+  const left = right ? at.x + at.w + gap : at.x - STANDING - gap;
+  const top = at.y + at.h - STANDING;
+  const x = Math.min(1, Math.max(0, left / Math.max(1, band.width - STANDING)));
+  const y = Math.min(1, Math.max(0, (top - band.top) / Math.max(1, band.bottom - band.top - STANDING)));
+  return { x: band.rtl ? 1 - x : x, y };
+}
 
 /** Hide the body on pages with their own figure or an active system overlay. */
 export function CompanionBody() {
@@ -63,7 +75,11 @@ function MovableBody({ room }: { room: string }) {
   const [drag, setDrag] = useState<Point | null>(null);
   const [menu, setMenu] = useState(false);
   const suppressTap = useRef(false);
-  const placement = drag ? atPointer(drag, band, false) : state.placement;
+  // While she builds here, she stands beside her work; this is not a move (block world §5.10.1).
+  const focus = useBuildFocus(room);
+  const reducedMotion = useReducedMotion();
+  const working = focus && !drag && !state.pinned && !reducedMotion ? besideWork(focus, band) : undefined;
+  const placement = drag ? atPointer(drag, band, false) : working ?? state.placement;
   const box = bodyBox(placement, band);
   const peeking = 'edge' in placement;
   const peekLeft = peeking && (placement.edge === 'start') !== rtl;
@@ -83,7 +99,7 @@ function MovableBody({ room }: { room: string }) {
       position.setValue(toValue);
       return;
     }
-    const walks = state.movedBy === 'her';
+    const walks = state.movedBy === 'her' || !!focus;
     const [x1, y1, x2, y2] = walks ? motion.easeOut : motion.spring;
     const animation = Animated.timing(position, {
       toValue, duration: walks ? motion.gentle : motion.base,
@@ -91,7 +107,7 @@ function MovableBody({ room }: { room: string }) {
     });
     animation.start();
     return () => animation.stop();
-  }, [box.left, y, drag, state.movedBy, reduced, position]);
+  }, [box.left, y, drag, state.movedBy, reduced, position, focus]);
 
   // PanResponder stores these callbacks. Only pointer events read or write the gesture ref.
   // eslint-disable-next-line react-hooks/refs
@@ -100,6 +116,8 @@ function MovableBody({ room }: { room: string }) {
     onMoveShouldSetPanResponderCapture: (_, g) => Math.hypot(g.dx, g.dy) > 6 && !menu,
     onPanResponderGrant: (e) => {
       suppressTap.current = true;
+      // Moving her ends her build at once.
+      finishBuilds();
       if (!state.pinned) setDrag({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
     },
     onPanResponderMove: (e) => {

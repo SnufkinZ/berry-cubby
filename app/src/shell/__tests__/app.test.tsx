@@ -400,7 +400,8 @@ it('puts a room she built in the dock with her icon, and draws no title over it'
     ] } }).ok).toBe(true);
     expect(addToDock('garden')).toBe(true);
   });
-  await activate(screen.getByRole('tab', { name: 'Garden' }));
+  // Her build waits for the room's first open, so its entry carries the mark (block world §5.10.1).
+  await activate(screen.getByRole('tab', { name: /^Garden, .+ built something here$/ }));
   await waitFor(() => expect(r.getPathname()).toBe('/room/garden'), { timeout: 15000 });
   await see('Hello garden');
   expect(screen.queryByTestId('block-title')).toBeNull();

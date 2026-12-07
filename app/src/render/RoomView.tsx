@@ -45,6 +45,7 @@ export interface PageViewProps {
   meTap?: RoomContextValue['meTap'];
   wallTap?: RoomContextValue['wallTap'];
   wallPage?: RoomContextValue['wallPage'];
+  build?: RoomContextValue['build'];
   onScrollActivity?: (active: boolean) => void;
   /** Each change scrolls the page back to the top. */
   scrollTopToken?: number;
@@ -65,6 +66,7 @@ export function PageView({
   meTap,
   wallTap,
   wallPage,
+  build,
   onScrollActivity,
   scrollTopToken,
   initialScrollY,
@@ -74,8 +76,8 @@ export function PageView({
   const suspended = useSyncExternalStore(session.subscribeStatus, session.isSuspended);
   const t = useT();
   const ctx = useMemo<RoomContextValue>(
-    () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.channel, meTap, wallTap, wallPage }),
-    [store, kind, session, meTap, wallTap, wallPage],
+    () => ({ store, kind, report: session.report, dev: __DEV__, channel: session.channel, meTap, wallTap, wallPage, build }),
+    [store, kind, session, meTap, wallTap, wallPage, build],
   );
   const root = useSyncExternalStore(store.subscribeRoot, () => store.getRoot(instance));
   const rootNode = useSyncExternalStore(
