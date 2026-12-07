@@ -78,7 +78,8 @@ export function sceneFor(
         y: box.y + (inheritsPress ? pressedOffset.y : 0),
         layoutX: box.x,
         layoutY: box.layoutY ?? box.y,
-        size: { w: box.w, h: box.h },
+        // The page's own skin reaches the bottom of the screen, not only the end of its content.
+        size: { w: box.w, h: box === boxes[0] && n.type === 'page' && n.skin ? Math.max(box.h, height - box.y) : box.h },
         kind,
         art: art ?? empty,
         hash:
