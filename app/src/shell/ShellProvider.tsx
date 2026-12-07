@@ -27,6 +27,7 @@ import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
 import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
+import { finishPageTransition, transitionPage } from './pageTransition';
 
 import { isHerScript, onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
 import { backups, deviceStore } from '../data/sqlite';
@@ -254,20 +255,26 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   // ── carrying out decisions ───────────────────────────────────────────────
   const execute = useCallback(
-    (op: Op) => {
+    (op: Op, dockSwitch = false) => {
       setDialogFor(null);
       // On the web the dialog's extra history entry goes first, so the router navigates from the page's own entry.
       dialogHistory.closed(() => {
         switch (op.type) {
           case 'push':
-            router.push(hrefFor(op.entry) as never);
+            transitionPage(() => router.push(hrefFor(op.entry) as never), 'push');
             return;
           case 'pop':
-            router.back();
+            transitionPage(() => router.back(), 'pop');
             return;
-          case 'replaceBase':
-            router.replace(hrefFor(op.entry) as never);
+          case 'replaceBase': {
+            const replace = () => router.replace(hrefFor(op.entry) as never);
+            if (dockSwitch) transitionPage(replace, 'crossfade');
+            else {
+              finishPageTransition();
+              replace();
+            }
             return;
+          }
           case 'scrollTop':
             setScrollTopToken((n) => n + 1);
             return;
@@ -284,7 +291,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const apply = useCallback(
     (room: string, d: Decision, what: string) => {
-      if (d.ok) execute(d.op);
+      if (d.ok) execute(d.op, what === 'dock');
       else log(room, { code: 'nav_refused', detail: `${what}: ${d.reason}` });
     },
     [execute, log],

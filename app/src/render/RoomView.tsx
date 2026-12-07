@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
-import { useWindowDimensions } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 import { blockPt } from '../blocks/grid';
 
 import type { SharedValue } from 'react-native-reanimated';
@@ -123,6 +123,7 @@ export function PageView({
         } : onScrollY}
       >
         {fullBleed ? null : header?.(title, blocks)}
+        {Platform.OS === 'web' && (suspended || (root && !blocks)) ? <View testID="room-page-ready" /> : null}
         {suspended ? <>
           <Text>{t('rooms.suspended')}</Text>
           <Button onPress={session.retry}>{t('rooms.retry')}</Button>

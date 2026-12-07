@@ -128,11 +128,38 @@ export function schedule(r: Rates, still = false, loop = LOOP_MS): Tick[] {
   });
 }
 
-/**
- * Composites the page at one tick. Stage A results are cached per piece and
- * reused across ticks when the piece neither cycles nor has frames.
- */
-export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
+// Only the unplaced, CPU-side rasters survive a live page. The budget is shared
+// across packs and sizes, including large stretched backdrops.
+const MAX_SHARED_RASTER_CELLS = 128 * 1024;
+const MAX_SHARED_RASTERS = 512;
+const sharedRasters = new Map<string, Raster>();
+let sharedRasterCells = 0;
+const rasterIdentities = new WeakMap<Art | StylePack, number>();
+let nextRasterIdentity = 0;
+
+function rasterIdentity(value: Art | StylePack) {
+  let id = rasterIdentities.get(value);
+  if (id === undefined) {
+    id = nextRasterIdentity++;
+    rasterIdentities.set(value, id);
+  }
+  return id;
+}
+
+function rememberRaster(key: string, raster: Raster) {
+  if (raster.cells.length > MAX_SHARED_RASTER_CELLS) return;
+  sharedRasters.set(key, raster);
+  sharedRasterCells += raster.cells.length;
+  for (const [oldest, entry] of sharedRasters) {
+    if (sharedRasters.size <= MAX_SHARED_RASTERS && sharedRasterCells <= MAX_SHARED_RASTER_CELLS) break;
+    sharedRasters.delete(oldest);
+    sharedRasterCells -= entry.cells.length;
+  }
+}
+
+/** Composites the page at one tick. Live pages can also reuse Stage A results from earlier visits. */
+export function makeSceneBuilder(pack: StylePack, materialOnly = false, reuseRasters = false) {
+  const sharedPrefix = reuseRasters ? `${rasterIdentity(pack)}|${materialOnly}|` : undefined;
   const cache = new Map<string, Raster>();
   const clippedRasters = new Map<string, Raster>();
   const cycles = new Map<string, boolean>();
@@ -151,7 +178,16 @@ export function makeSceneBuilder(pack: StylePack, materialOnly = false) {
     const key = `${p.hash}|${p.size?.w ?? ''}x${p.size?.h ?? ''}|${[...(v.states ?? [])].sort().join(',')}|${v.value ?? ''}|${frame}|${phase}`;
     let r = cache.get(key);
     if (!r) {
-      r = resolveArt(p.art, pack, { ...v, frame, phase }, p.size, materialOnly);
+      const sharedKey = sharedPrefix === undefined ? undefined : `${sharedPrefix}${rasterIdentity(p.art)}|${key}`;
+      const previous = sharedKey === undefined ? undefined : sharedRasters.get(sharedKey);
+      if (previous && sharedKey !== undefined) {
+        sharedRasters.delete(sharedKey);
+        sharedRasters.set(sharedKey, previous);
+        r = previous;
+      } else {
+        r = resolveArt(p.art, pack, { ...v, frame, phase }, p.size, materialOnly);
+        if (sharedKey !== undefined) rememberRaster(sharedKey, r);
+      }
       cache.set(key, r);
     }
     const clip = p.clip;

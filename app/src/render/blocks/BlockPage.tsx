@@ -7,6 +7,7 @@ import { blockPt, columnBlocks, minHitBlocks } from '../../blocks/grid';
 import { useLocale, useDirection } from '../../i18n';
 import type { ChromeInsets, TapValue } from '../../protocol';
 import { useRoom } from '../context';
+import { pageNodesSnapshot } from '../store';
 import { useSegments } from '../segments';
 import { BlockCanvas, type BlockCanvasHandle } from './BlockCanvas';
 import { MeasureLabel } from './MeasureLabel';
@@ -44,7 +45,8 @@ interface Probe {
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
   const { store, channel, meTap, wallTap, wallPage, report } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
-  const tree = useSyncExternalStore(store.subscribeTree, store.getTree);
+  const getPageNodes = useMemo(() => pageNodesSnapshot(store.getTree, root), [store, root]);
+  const pageNodes = useSyncExternalStore(store.subscribeTree, getPageNodes);
   const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
   const { scale, fontScale, height } = useWindowDimensions();
   const locale = useLocale();
@@ -68,7 +70,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
   const [pageY, setPageY] = useState(0);
   const column = columnBlocks(width, scale).blocks;
   const layout = useMemo(() => {
-    if (!tree?.nodes.has(root) || !column) return;
+    if (!pageNodes || !column) return;
     const labels = new Map<string, Label>();
     const probes = new Map<string, Probe>();
     const keys = new Set<string>();
@@ -111,9 +113,9 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       },
       chromeTop,
     );
-    const boxes = layoutFor(tree.nodes, true);
-    return { boxes, layoutFor, probes, keys, labels, nodes: tree.nodes, pack, B };
-  }, [tree, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop]);
+    const boxes = layoutFor(pageNodes, true);
+    return { boxes, layoutFor, probes, keys, labels, nodes: pageNodes, pack, B };
+  }, [pageNodes, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop]);
   const ready = layout && layout.probes.size === 0 ? layout : undefined;
   const [settled, setSettled] = useState<typeof ready>();
   if (ready && ready !== settled) setSettled(ready);
@@ -260,8 +262,10 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       testID="block-frame"
       style={{ alignItems: 'center' }}
       onLayout={(e) => {
-        setWidth(e.nativeEvent.layout.width);
-        setPageY(e.nativeEvent.layout.y);
+        const { width, y } = e.nativeEvent.layout;
+        if (Platform.OS === 'web' && width === 0) return;
+        setWidth(width);
+        setPageY(y);
       }}
     >
       {layout &&
@@ -272,6 +276,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
             maxWidth={maxWidth}
             onLayout={(e) => {
               const { width: actualWidth, height: actualHeight } = e.nativeEvent.layout;
+              if (Platform.OS === 'web' && actualWidth === 0 && actualHeight === 0) return;
               const size = labelBlocks(actualWidth, actualHeight, B);
               setMetrics((old) => {
                 // Retain only labels that this layout still measures (including other pending probes).

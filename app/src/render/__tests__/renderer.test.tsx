@@ -12,6 +12,7 @@ import { cellBox } from '../layout/Canvas';
 import { columnWidth, CONTENT_MIN_WIDTH } from '../layout/RoomFrame';
 import { renderCounts } from '../registry';
 import { RoomView } from '../RoomView';
+import { NodeStore, pageNodesSnapshot } from '../store';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -105,6 +106,25 @@ describe('events (design_renderer §4.3)', () => {
 });
 
 describe('updates (design_renderer §5.1)', () => {
+  it('reuses a page snapshot when its room opens a separate page', () => {
+    const store = new NodeStore();
+    const getPage = pageNodesSnapshot(store.getTree, 'root');
+    const label = node('label', 'text', {}, { text: ['Before'] });
+    const root = node('root', 'page', {}, { children: ['label'] });
+    expect(store.applySnapshot({ rev: 0, nodes: [root, label], roots: { main: 'root' } }).ok).toBe(true);
+    const current = getPage();
+    expect(current?.get('label')).toBe(label);
+    const sheet = node('sheet', 'page');
+    expect(store.applyPatch({ rev: 1, upsert: [sheet], remove: [], roots: { main: 'root', other: 'sheet' } }).ok).toBe(true);
+    expect(getPage()).toBe(current);
+    const updated = { ...label, text: ['After'] };
+    expect(store.applyPatch({ rev: 2, upsert: [updated], remove: [] }).ok).toBe(true);
+    expect(getPage()).not.toBe(current);
+    expect(getPage()?.get('label')).toBe(updated);
+    store.reset();
+    expect(getPage()).toBeUndefined();
+  });
+
   it('re-renders only the nodes a patch touches', async () => {
     const { say } = await mount([
       node('root', 'stack', {}, { children: ['a', 'b', 'c'] }),

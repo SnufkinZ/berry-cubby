@@ -34,8 +34,12 @@ const overlaps = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 export const rgb = (hex: RGB) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
+const materialPacks = new WeakMap<StylePack, StylePack>();
+
 export function materialPack(pack: StylePack): StylePack {
-  return {
+  const cached = materialPacks.get(pack);
+  if (cached) return cached;
+  const clean = {
     ...pack,
     materials: Object.fromEntries(
       Object.entries(pack.materials).map(([key, m]) => [
@@ -49,6 +53,8 @@ export function materialPack(pack: StylePack): StylePack {
       ]),
     ),
   };
+  materialPacks.set(pack, clean);
+  return clean;
 }
 
 export function texel(scene: ShaderScene, x: number, y: number) {
@@ -65,9 +71,9 @@ const put = (bytes: Uint8Array, i: number, colour: number) => {
   bytes[i + 2] = colour;
 };
 
-export function makeShaderBuilder(pack: StylePack) {
+export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
   const clean = materialPack(pack);
-  const builder = makeSceneBuilder(clean, true);
+  const builder = makeSceneBuilder(clean, true, reuseRasters);
   const identities = new WeakMap<Raster, number>();
   let next = 1;
   const emitters = new WeakMap<Raster, { x: number; y: number; radius: number; colour: number[] } | null>();

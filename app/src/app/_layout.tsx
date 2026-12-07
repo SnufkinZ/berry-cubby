@@ -20,6 +20,7 @@ import { ROUTE } from '../shell/routes';
 import { OneHome } from '../shell/OneHomeGate';
 import { RecoveryNotice } from '../shell/dataSettings';
 import { ShellProvider } from '../shell/ShellProvider';
+import { PageStack } from '../shell/pageTransition';
 
 /** Everything in the shell follows the reading direction (§5.9). */
 function ShellRoot({ children }: { children: React.ReactNode }) {
@@ -37,21 +38,23 @@ export default function RootLayout() {
           <OneHome>
             <ShellProvider>
               <ShellRoot>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen
-                    name={ROUTE.root}
-                    // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
-                    options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
-                  />
-                  <Stack.Screen
-                    name={ROUTE.sheet}
-                    options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
-                  />
-                  <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
-                  <Stack.Protected guard={__DEV__}>
-                    <Stack.Screen name={ROUTE.dev} />
-                  </Stack.Protected>
-                </Stack>
+                <PageStack>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen
+                      name={ROUTE.root}
+                      // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
+                      options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
+                    />
+                    <Stack.Screen
+                      name={ROUTE.sheet}
+                      options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
+                    />
+                    <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
+                    <Stack.Protected guard={__DEV__}>
+                      <Stack.Screen name={ROUTE.dev} />
+                    </Stack.Protected>
+                  </Stack>
+                </PageStack>
                 <CompanionBody />
                 <Dock />
                 <MusicRecord />

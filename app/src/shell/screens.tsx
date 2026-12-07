@@ -50,13 +50,14 @@ function ScreenFrame({ title, kind = 'service', children }: { title?: string; ki
   const shell = useShell();
   const route = useRoute();
   const safe = useSafeAreaInsets();
-  const isBase = shell.onBase && shell.top?.key === route.key;
+  const isTop = shell.top?.key === route.key;
+  const isBase = shell.onBase && isTop;
   const bottom = useBottomInset(isBase);
   return (
     <View style={{ flex: 1 }}>
       <RoomFrame kind={kind} scroll insets={{ top: safe.top, bottom }}>
         <HeaderRow title={title} profile={isBase} reserveBack={!isBase} />
-        <View style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
+        <View testID={isTop ? 'active-page-ready' : undefined} style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
       </RoomFrame>
       {!isBase ? <BackButton /> : null}
     </View>
@@ -148,7 +149,7 @@ export function RoomScreen() {
       );
 
   return (
-    <View style={{ flex: 1, backgroundColor: background }}>
+    <View testID={isTop ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: background }}>
       {isTop ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
       {session && instance ? (
         <PageView
@@ -200,14 +201,16 @@ export function ChatScreen() {
   const route = useRoute();
   const safe = useSafeAreaInsets();
   const messages = useMessages(shell.conversation);
-  const isBase = shell.onBase && shell.top?.key === route.key;
+  const isTop = shell.top?.key === route.key;
+  const isBase = shell.onBase && isTop;
   const bottom = useBottomInset(isBase);
   const s = useTheme().semantic;
   const scroll = useRef<ScrollViewInstance>(null);
   const [more, setMore] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView testID={isTop ? 'active-page-ready' : undefined}
+      style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ paddingTop: safe.top }}>
         <HeaderRow title={t('shell.chat')} profile={isBase} reserveBack={!isBase} />
       </View>
@@ -258,14 +261,14 @@ export function ChatScreen() {
 }
 
 export function ProfileScreen() {
-  const router = useRouter();
+  const { openSettings } = useShell();
   const t = useT();
   return (
     <ScreenFrame title={t('shell.profile_title')}>
       <Card padding="l">
         <Text role="headline">{t('shell.profile_you')}</Text>
       </Card>
-      <Button tone="soft" onPress={() => router.push('/settings')}>
+      <Button tone="soft" onPress={openSettings}>
         {t('shell.settings')}
       </Button>
     </ScreenFrame>

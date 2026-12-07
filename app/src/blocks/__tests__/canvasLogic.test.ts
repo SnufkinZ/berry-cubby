@@ -126,6 +126,29 @@ describe('hit testing and reveal', () => {
 });
 
 describe('playback', () => {
+  it('reuses live rasters across page builders with the same art and render inputs', () => {
+    const tick = schedule({ cycle: 0, ripple: 0, frames: {} })[0];
+    const original = piece('panel', 'paint:cream', 0, 0);
+    const raster = makeSceneBuilder(P, false, true).raster(original, tick);
+    expect(makeSceneBuilder(P, false, true).raster({ ...original, x: 10 }, tick)).toBe(raster);
+    expect(makeSceneBuilder(P, true, true).raster(original, tick)).not.toBe(raster);
+    expect(makeSceneBuilder({ ...P }, false, true).raster(original, tick)).not.toBe(raster);
+    expect(makeSceneBuilder(P, false, true).raster({ ...original, size: { w: 2, h: 2 } }, tick)).not.toBe(raster);
+    const redrawn = { ...original, art: art(rect(4, 4, 'paint:rose')) };
+    expect(makeSceneBuilder(P, false, true).raster(redrawn, tick)).not.toEqual(raster);
+  });
+
+  it('evicts old live rasters when the shared cache fills', () => {
+    const tick = schedule({ cycle: 0, ripple: 0, frames: {} })[0];
+    const builder = makeSceneBuilder(P, false, true);
+    const oldest = piece('old', 'paint:cream', 0, 0, 1, 1);
+    const raster = builder.raster(oldest, tick);
+    for (let i = 0; i < 512; i++) builder.raster(piece(`new-${i}`, 'paint:cream', 0, 0, 1, 1), tick);
+    const rebuilt = makeSceneBuilder(P, false, true).raster(oldest, tick);
+    expect(rebuilt).toEqual(raster);
+    expect(rebuilt).not.toBe(raster);
+  });
+
   it.each([4, 6, 8, 12])('visits every frame at %i fps, including mixed-rate boundaries', fps => {
     const steps = schedule({ cycle: 8, ripple: 4, frames: { a: fps, b: 12 } });
     for (let i = 0; i < fps * 4; i++) {

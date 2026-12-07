@@ -66,7 +66,7 @@ export function useCanvasEffects(
   motion?: SceneMotion,
 ) {
   const actorBuilder = useMemo(
-    () => (lighting ? makeSceneBuilder(materialPack(pack), true) : builder),
+    () => (lighting ? makeSceneBuilder(materialPack(pack), true, true) : builder),
     [lighting, builder, pack],
   );
 

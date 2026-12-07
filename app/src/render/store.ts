@@ -25,6 +25,38 @@ function sameRoots(a: Roots, b: Roots): boolean {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
 
+/** A stable snapshot of one page, even when another page in the room changes. */
+export function pageNodesSnapshot(getTree: () => ProtocolTree | undefined, root: NodeId) {
+  let source: ProtocolTree | undefined;
+  let page: ReadonlyMap<NodeId, RenderNode> | undefined;
+  return () => {
+    const tree = getTree();
+    if (source === tree) return page;
+    source = tree;
+    if (!tree?.nodes.has(root)) {
+      page = undefined;
+      return page;
+    }
+    let unchanged = page !== undefined;
+    for (const [id, node] of page ?? []) {
+      if (tree.nodes.get(id) === node) continue;
+      unchanged = false;
+      break;
+    }
+    if (unchanged) return page;
+    const nodes = new Map<NodeId, RenderNode>();
+    const pending = [root];
+    for (const id of pending) {
+      const node = tree.nodes.get(id);
+      if (!node || nodes.has(id)) continue;
+      nodes.set(id, node);
+      for (const child of node.children ?? []) pending.push(child);
+    }
+    page = nodes;
+    return page;
+  };
+}
+
 export class NodeStore {
   private tree?: ProtocolTree;
   private pageListeners = new Set<Listener>();

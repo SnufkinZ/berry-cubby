@@ -159,7 +159,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const deviceSaving = useDevicePower();
   const lighting = shader && canLight && !deviceSaving && !lowPower;
   const clock = useClock();
-  const builder = useMemo(() => makeSceneBuilder(pack), [pack]);
+  const builder = useMemo(() => makeSceneBuilder(pack, false, true), [pack]);
   const { layers, textMotions, moving, resting, emit, seed, particles, effectActive } = useCanvasEffects(
     pieces,
     pack,

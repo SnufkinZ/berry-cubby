@@ -1,10 +1,10 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { View } from 'react-native';
 import { resolveArt } from '../blocks/stageA';
 import type { Art, RGB, StylePack } from '../blocks/types';
 
 /** Stage A's block raster, drawn at rest above the room's lighting layer. */
-export function ChromeArt({ art, pack, w, h, unit, ink, mirror }: {
+export const ChromeArt = memo(function ChromeArt({ art, pack, w, h, unit, ink, mirror }: {
   art: Art;
   pack: StylePack;
   w?: number;
@@ -38,4 +38,4 @@ export function ChromeArt({ art, pack, w, h, unit, ink, mirror }: {
       position: 'absolute', left: x * unit, top: y * unit, width: w * unit, height: unit, backgroundColor: colour,
     }} />)}
   </View>;
-}
+});

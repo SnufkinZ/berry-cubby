@@ -6,7 +6,7 @@
  * (docs/ui/design_navigation.md §4.6).
  */
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import { useTheme } from '../../design/theme';
 import type { RoomKind } from '../../protocol/index.ts';
@@ -68,6 +68,7 @@ export function RoomFrame({
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
+  const web = Platform.OS === 'web';
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -122,10 +123,15 @@ export function RoomFrame({
         paddingBottom: insets?.bottom ?? 0,
         flexGrow: 1,
       }}
-      onLayout={(e) => setAvailable(e.nativeEvent.layout.width)}
+      onLayout={web ? undefined : (e) => setAvailable(e.nativeEvent.layout.width)}
       testID="room-frame"
     >
-      {available > 0 ? <View style={{ width: columnWidth(available) }}>{children}</View> : null}
+      {/* A hidden web route measures zero. CSS keeps its content mounted under the top page. */}
+      {web || available > 0 ? (
+        <View style={web ? { width: '100%', maxWidth: CONTENT_MAX_WIDTH } : { width: columnWidth(available) }}>
+          {children}
+        </View>
+      ) : null}
     </View>
   );
   if (!scroll) return column;
@@ -143,7 +149,8 @@ export function RoomFrame({
       onScrollActivity(false);
     }, SCROLL_SETTLE_MS);
   };
-  const onContentSizeChange = (_w: number, h: number) => {
+  const onContentSizeChange = (w: number, h: number) => {
+    if (web && w === 0 && h === 0) return;
     content.current = h;
     tryRestore();
   };
@@ -161,7 +168,9 @@ export function RoomFrame({
       onScrollBeginDrag={edgeToEdge ? () => { pendingRestore.current = undefined; } : undefined}
       onContentSizeChange={onContentSizeChange}
       onLayout={(e) => {
-        viewport.current = e.nativeEvent.layout.height;
+        const { height } = e.nativeEvent.layout;
+        if (web && height === 0) return;
+        viewport.current = height;
         onViewportHeight?.(viewport.current);
         tryRestore();
       }}

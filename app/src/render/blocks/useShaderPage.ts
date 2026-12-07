@@ -36,7 +36,7 @@ export function useShaderPage(
   const local = useSyncExternalStore(hourOverride === undefined ? skyClock.subscribe : noSkySubscription,
     skyClock.read, skyClock.read);
   const hour = hourOverride ?? local;
-  const builder = useMemo(() => makeShaderBuilder(style), [style]);
+  const builder = useMemo(() => makeShaderBuilder(style, true), [style]);
   const textures = useMemo(() => makePageTextures(), []);
   const steps = useMemo(() => {
     if (!enabled || still) return [rest];
