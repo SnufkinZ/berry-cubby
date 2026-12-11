@@ -141,7 +141,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       room, base, patch, actor: 'her', herRoom: d.rooms().some((r) => r.id === room && r.hers),
       ...(here?.room === room && { instance: { page: here.page, params: here.params } }),
     });
-    if (!checked.ok) return fail(['Not changed:', ...findingLines(checked.errors, checked.warnings)].join('\n'));
+    if (!checked.ok) return fail(['Not changed:', ...findingLines(checked.errors, checked.warnings, checked.advice)].join('\n'));
     if (draft === 'new' || draft === 'keep') {
       const calls = [...(building && !spent ? kept?.calls ?? [] : []), ctx.key];
       await d.drafts.write(room, { draft: { id, base, ops: whole, calls, ...(told && { tells: told }) }, uses: drafts!.uses });
@@ -149,7 +149,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
         ok: true, effort: 'high',
         output: ['Kept in the draft; nothing in the room changed. Look at it with draft, or put it in place with draft "use".',
           ...(spent ? ['The names in it are new: the earlier draft was asked about or is in place.', `u.${from!.id}.… is now u.${id}.…`] : []),
-          ...(checked.size === 'major' ? ['The user will be asked when you use it.'] : []), ...names, ...findingLines([], checked.warnings)].join('\n'),
+          ...(checked.size === 'major' ? ['The user will be asked when you use it.'] : []), ...names, ...findingLines([], checked.warnings, checked.advice)].join('\n'),
       };
     }
     if (draft === 'use' && !used)
@@ -181,7 +181,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
       throw e;
     }
     if (result.ok && structure) notes.push(...usedElsewhere(room, whole));
-    if (result.ok) return done(result.version, [...notes, ...findingLines([], checked.warnings)]);
+    if (result.ok) return done(result.version, [...notes, ...findingLines([], checked.warnings, checked.advice)]);
     if (result.reason === 'stale') return fail(`stale: the room is now at version ${result.head}. View it again.`);
     if (result.reason === 'pinned') return fail(`pinned by the user: ${result.nodes.join(', ')}`);
     return fail(result.reason);
@@ -233,7 +233,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     const mine = d.rooms().filter((r) => r.built).length;
     if (mine >= MAX_HER_ROOMS) return fail(`There are ${MAX_HER_ROOMS} rooms of yours already. Remove one first, with room.remove.`);
     const checked = await d.check({ room, base: 0, patch: patch(whole), actor: 'her', herRoom: false, create: { title } });
-    if (!checked.ok) return fail(['Not built:', ...findingLines(checked.errors, checked.warnings)].join('\n'));
+    if (!checked.ok) return fail(['Not built:', ...findingLines(checked.errors, checked.warnings, checked.advice)].join('\n'));
     if (!ctx.consented) return { ok: false, output: '', effort: 'medium', consent: { question: reason, about: deed, target: { kind: 'room', room, base: 0 } } };
     const structure = whole.some((op) => op.op === 'type.put' && op.change);
     const saved = codes || structure ? await d.backup?.() : undefined;
@@ -255,7 +255,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
     if (create.dock === true)
       notes.push(d.dock?.add(room) ? 'It is in the dock.' : 'The dock is full: it is in the rooms list only. dock.arrange can make room.');
     else notes.push('It is in the rooms list (profile menu, Rooms). create.dock or dock.arrange puts it in the dock.');
-    return done([...notes, ...findingLines([], checked.warnings)]);
+    return done([...notes, ...findingLines([], checked.warnings, checked.advice)]);
   }
 
   /** The convert functions in a patch, with the definitions they go from and to. */

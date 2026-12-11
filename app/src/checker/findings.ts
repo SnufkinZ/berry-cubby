@@ -15,7 +15,8 @@ export type FindingCode =
 export interface Finding {
   layer: 1 | 2 | 3;
   code: FindingCode;
-  severity: 'error' | 'warning';
+  /** Advice never blocks and never counts as a warning: it says how a page could read better. */
+  severity: 'error' | 'warning' | 'advice';
   page?: string;
   node?: string;
   art?: string;
@@ -30,6 +31,8 @@ export interface Finding {
 }
 
 export const FINDING_LINES = 20;
+/** Advice comes after the errors and warnings, in lines of its own. */
+export const ADVICE_LINES = 5;
 
 /** The same finding in both variants is one finding that names no variant. */
 export function mergeVariants(findings: Finding[]): Finding[] {
@@ -54,11 +57,17 @@ export function findingLine(f: Finding): string {
   const subject = [f.node, f.art && `art "${f.art}"`, f.score && `score "${f.score}"${f.line ? ` line ${f.line}` : ''}`].filter(Boolean).join(' ');
   const at = f.at ? ` at ${f.at.x},${f.at.y}` : '';
   const head = subject + (f.variant ? ` (${f.variant})` : '') + at;
-  return `${f.severity === 'error' ? '✗' : '⚠'} [${f.layer}] ${head ? head.trim() + ': ' : ''}${f.message}${f.fix ? ' ' + f.fix : ''}`;
+  const mark = f.severity === 'error' ? '✗' : f.severity === 'warning' ? '⚠' : '·';
+  return `${mark} [${f.layer}] ${head ? head.trim() + ': ' : ''}${f.message}${f.fix ? ' ' + f.fix : ''}`;
 }
 
-/** Errors first, then warnings, at most 20 lines, the rest counted. */
-export function findingLines(errors: Finding[], warnings: Finding[]): string[] {
-  const all = [...errors, ...warnings].map(findingLine);
-  return all.length <= FINDING_LINES ? all : [...all.slice(0, FINDING_LINES), `… ${all.length - FINDING_LINES} more`];
+const capped = (lines: string[], cap: number, more: string) =>
+  lines.length <= cap ? lines : [...lines.slice(0, cap), `… ${lines.length - cap} more${more}`];
+
+/** Errors first, then warnings, at most 20 lines, the rest counted; then advice, at most 5 lines more. */
+export function findingLines(errors: Finding[], warnings: Finding[], advice: Finding[] = []): string[] {
+  return [
+    ...capped([...errors, ...warnings].map(findingLine), FINDING_LINES, ''),
+    ...capped(advice.map(findingLine), ADVICE_LINES, ' advice'),
+  ];
 }

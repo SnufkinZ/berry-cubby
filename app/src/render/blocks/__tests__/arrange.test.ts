@@ -22,7 +22,7 @@ function fixture(source: string) {
   const pkg = openBlueprint(history, buildBlueprint(compileRoom('<template blocks>' + source + '</template>', room)), true);
   const failed = jest.fn();
   const arrangement = arrangeRoom({ history, room, page: 'main', params: {}, instance: 'p', failed, refused: () => {},
-    check: async () => ({ ok: true, errors: [], warnings: [], size: 'small', sizeReasons: [], checked: [] }) });
+    check: async () => ({ ok: true, errors: [], warnings: [], advice: [], size: 'small', sizeReasons: [], checked: [] }) });
   const head = arrangement.read()!;
   const expanded = expandTree(head.tree, {}, {}, { instance: 'p', arts: pkg.arts });
   const tree = arrangeTree(head.tree, expanded.root, expanded.nodes, 'p');

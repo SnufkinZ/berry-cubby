@@ -235,3 +235,10 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 - Night readability is hers: she places more light. So the checker must also measure contrast under the room's current light, or she is never told; after that the author records line 4 onward again.
 **Result:** Bar, hints, landing on Chat and the progress count are built first; no new recording needed for them.
 **Next:** The night contrast check in the checker; then the author's new recording; then design_agent §4.10 and design_her_view, on command.
+---
+### Night contrast reaches her checker
+**Date:** 2026-12-10
+**Author:** Claude
+**Change:** design_block_world §7.1 already checks text under the shader layer's light: at the brightest light a warning on her pages, at the darkest light advice only. `render/blocks/checkShaderContrast.ts` computes it (2026-11-27), but her checker never called it; layer 3 measures daylight only (design_her_view §4.4). The author approved wiring it in: at the darkest light, with her lamps counted, text below the minimum gives her one advice line that names light first (a lamp near it, then `lit` or an outline, then another text colour), never blocking the commit; the brightest-light warning comes too, reported once with the daylight one; advice follows the warnings and does not take their 20 lines. It runs on the pages the patch touches, in the current variant only.
+**Result:** Built; the demo's builds now get the advice in their tool output. `checkShaderContrast` sampled each frame at each keyframe on a new GPU surface, which on the web opened a WebGL context each time until the live canvas's was lost; on the CPU the same samples took 14.8 s on the main thread. It now keeps one offscreen surface, draws only the keyframes at each frame's brightest and darkest light, and reads each once: 50–160 ms a check on desktop Chrome. Not yet measured on a phone. design_her_view §4.4–§4.5 is written at the end, on command.
+**Next:** The author records line 4 onward again with their key, so the demo's night is lit.

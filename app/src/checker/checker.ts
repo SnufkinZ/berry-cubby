@@ -16,7 +16,7 @@ import { TrialFailed, type Render, type VariantName } from '../view/trialRender'
 import { classify } from './classify';
 import { mergeVariants, type Finding } from './findings';
 import { checkIcon, checkScores, checkVocabulary } from './layer2';
-import { checkLayout } from './layer3';
+import { checkLayout, litFindings, type LitContrast } from './layer3';
 
 export const CHECK_TIMEOUT_MS = 5000;
 /** A new script may change how any page looks. */
@@ -39,6 +39,8 @@ export interface CheckResult {
   ok: boolean;
   errors: Finding[];
   warnings: Finding[];
+  /** How the pages could read better; never blocks (findings §4.5). */
+  advice: Finding[];
   size: Size;
   sizeReasons: string[];
   checked: VariantName[];
@@ -54,6 +56,11 @@ export interface CheckerSources {
   /** Runs changed code before it is committed; without it, code is only drawn. */
   tryCode?(r: { room: string; before: RoomDocument; document: RoomDocument; params(page: string): Params; pending?: RoomTypes }): Promise<{ findings: Finding[]; params: Record<string, Params> }>;
   timeoutMs?: number;
+  /**
+   * Text under the room's light at its brightest and darkest (block world §7.1),
+   * or none where the light cannot be computed now. Runs on the current variant.
+   */
+  lit?(render: Render): Promise<LitContrast[]>;
 }
 
 /** The pages whose tree changed, or that may show an art that did. */
@@ -77,13 +84,20 @@ export function createChecker(src: CheckerSources) {
     for (const page of touchedPages(before, document))
       for (const variant of VARIANTS) {
         const params = Object.hasOwn(opened, page) ? opened[page] : r.instance?.page === page ? r.instance.params : {};
+        let rendered: Render;
         try {
-          findings.push(...checkLayout(await src.render({ room: r.room, page, params, document, variant }), variant, page));
+          rendered = await src.render({ room: r.room, page, params, document, variant });
+          findings.push(...checkLayout(rendered, variant, page));
         } catch (e) {
           const failed = e instanceof TrialFailed ? e : new TrialFailed('render-failed', e instanceof Error ? e.message : 'The page could not be rendered');
           return [...findings, { layer: 3, code: failed.code, severity: 'error', page, variant, message: failed.message + '.',
             ...(failed.code === 'unverified' && { fix: 'Nothing was changed; try again.' }) }];
         }
+        if (variant !== 'current' || !src.lit) continue;
+        const named = new Set(findings.filter(f => f.code === 'contrast' && f.page === page && f.variant === variant && f.node).map(f => f.node!));
+        // The light only advises and warns: if it cannot be computed, the check goes on without it.
+        const lit = await src.lit(rendered).catch(() => []);
+        findings.push(...litFindings(lit, variant, page, named));
       }
     return findings;
   }
@@ -92,7 +106,7 @@ export function createChecker(src: CheckerSources) {
     async check(r: CheckRequest): Promise<CheckResult> {
       const refuse = (findings: Finding[], checked: VariantName[] = [], document?: RoomDocument): CheckResult => ({
         ok: false, errors: findings.filter(f => f.severity === 'error'), warnings: findings.filter(f => f.severity === 'warning'),
-        size: 'small', sizeReasons: [], checked, ...(document && { document }),
+        advice: findings.filter(f => f.severity === 'advice'), size: 'small', sizeReasons: [], checked, ...(document && { document }),
       });
       const head = r.create ? { version: 0, document: { ...EMPTY_ROOM, title: r.create.title } } : src.head(r.room);
       if (head.version !== r.base)
@@ -136,7 +150,8 @@ export function createChecker(src: CheckerSources) {
         const rendered = document.blocks ? await layout(r, head.document, document, trial?.params ?? {}) : [];
         const findings = [...vocabulary, ...tried, ...mergeVariants(rendered)];
         const errors = findings.filter(f => f.severity === 'error');
-        return { ok: !errors.length, errors, warnings: findings.filter(f => f.severity === 'warning'), size, sizeReasons: reasons,
+        return { ok: !errors.length, errors, warnings: findings.filter(f => f.severity === 'warning'),
+          advice: findings.filter(f => f.severity === 'advice'), size, sizeReasons: reasons,
           checked: document.blocks ? [...VARIANTS] : [], document };
       };
       try {

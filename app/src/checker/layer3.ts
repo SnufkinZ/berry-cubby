@@ -181,3 +181,38 @@ export function checkLayout(r: Render, variant: VariantName, page: string): Find
   if (sheets.max > DEPTH_CAP) add('depth', undefined, `${sheets.max} sheets cover one cell.`, `Use at most ${DEPTH_CAP}.`, 'error', { x: sheets.x, y: sheets.y });
   return out;
 }
+
+/** Text measured under the shader layer's light (block world §7.1): what `checkShaderContrast` reports. */
+export interface LitContrast {
+  node: string;
+  exposure: 'brightest' | 'darkest';
+  hour: number;
+  ratio: number;
+  minimum: number;
+  /** The text colour's name in the pack. */
+  colour: string;
+}
+
+const clock = (hour: number) => {
+  const minutes = Math.round(hour * 60) % (24 * 60);
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+};
+
+/**
+ * Her findings for text under the room's light. At the brightest light it is
+ * a warning, unless the daylight check already named that text. At the
+ * darkest light it is advice: night may be dim, but she is told to light it.
+ */
+export function litFindings(results: readonly LitContrast[], variant: VariantName, page: string, named: ReadonlySet<string>): Finding[] {
+  return results.flatMap((c): Finding[] => {
+    const base = { layer: 3 as const, code: 'contrast' as const, page, variant, node: c.node };
+    const ratio = `${c.ratio.toFixed(1)}:1`;
+    if (c.exposure === 'brightest')
+      return named.has(c.node) ? [] : [{ ...base, severity: 'warning',
+        message: `${c.colour} text is ${ratio} under the room's brightest light (${clock(c.hour)}), below ${c.minimum}.`,
+        fix: 'Give it an outline, or a text colour that stands apart from what is beneath it.' }];
+    return [{ ...base, severity: 'advice',
+      message: `at night (${clock(c.hour)}) its ${c.colour} text is ${ratio}, below ${c.minimum}.`,
+      fix: 'Light it: put a lamp near it. Or give it an outline, set its lit, or use another text colour.' }];
+  });
+}

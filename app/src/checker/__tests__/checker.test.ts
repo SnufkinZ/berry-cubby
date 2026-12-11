@@ -20,13 +20,13 @@ import { createCodeTrial } from '../codeTrial';
 import { herScript } from '../../template/script';
 import { classify } from '../classify';
 import { findingLine, findingLines, type Finding } from '../findings';
-import { checkLayout } from '../layer3';
+import { checkLayout, litFindings, type LitContrast } from '../layer3';
 import { checkIcon, checkScores, nearestBlocks } from '../layer2';
 
 const wasm = wasmCore();
 afterAll(() => wasm.close());
 
-function world(template: string, { script = '', timeoutMs, measure = true }: { script?: string; timeoutMs?: number; measure?: boolean } = {}) {
+function world(template: string, { script = '', timeoutMs, measure = true, lit }: { script?: string; timeoutMs?: number; measure?: boolean; lit?: (r: Render) => Promise<LitContrast[]> } = {}) {
   const db = testDatabase();
   const store = new DataStore(() => db.connection);
   const history = new RoomHistory(store);
@@ -50,6 +50,7 @@ function world(template: string, { script = '', timeoutMs, measure = true }: { s
     },
     tryCode: createCodeTrial(r => { acts.push(r.acts?.[0]?.node); return engine.expand(r); }, async r => ({ instance: { page: r.page, params: r.params } })),
     ...(timeoutMs !== undefined && { timeoutMs }),
+    ...(lit && { lit }),
   });
   const check = (ops: PatchOp[], actor: Actor = 'her', base = history.head(room).version, id = 'p') =>
     checker.check({ room, base, patch: { id, ops }, actor, herRoom: false });
@@ -236,6 +237,42 @@ it('lists errors first, and counts what does not fit in 20 lines', () => {
   expect(lines).toHaveLength(21);
   expect(lines[0]).toBe('✗ [3] e: m.');
   expect(lines[20]).toBe('… 5 more');
+});
+
+it('lists advice after the warnings, in at most 5 lines of its own', () => {
+  const f = (severity: Finding['severity'], node: string): Finding => ({ layer: 3, code: 'contrast', severity, node, message: 'm.' });
+  const lines = findingLines([], Array.from({ length: 21 }, (_, i) => f('warning', 'w' + i)), Array.from({ length: 7 }, (_, i) => f('advice', 'a' + i)));
+  expect(lines).toHaveLength(27);
+  expect(lines[20]).toBe('… 1 more');
+  expect(lines[21]).toBe('· [3] a0: m.');
+  expect(lines[26]).toBe('… 2 more advice');
+});
+
+describe('text under the room\'s light', () => {
+  const dark: LitContrast = { node: 't', exposure: 'darkest', hour: 20.5, ratio: 1.94, minimum: 4.5, colour: 'ink' };
+  const bright: LitContrast = { node: 't', exposure: 'brightest', hour: 13, ratio: 3.2, minimum: 4.5, colour: 'ink' };
+
+  it('advises light at night, and warns at the brightest light unless daylight already named the text', () => {
+    expect(litFindings([dark, bright], 'current', 'main', new Set()).map(findingLine)).toEqual([
+      '· [3] t (current): at night (20:30) its ink text is 1.9:1, below 4.5. Light it: put a lamp near it. Or give it an outline, set its lit, or use another text colour.',
+      "⚠ [3] t (current): ink text is 3.2:1 under the room's brightest light (13:00), below 4.5. Give it an outline, or a text colour that stands apart from what is beneath it.",
+    ]);
+    expect(litFindings([bright], 'current', 'main', new Set(['t']))).toEqual([]);
+  });
+
+  it('commits with advice, measures the current variant only, and goes on when the light cannot be computed', async () => {
+    const seen: number[] = [];
+    const w = world(FLOW, { script: GO, lit: async r => (seen.push(r.boxes[0].w), [dark]) });
+    const advised = await w.check([{ op: 'set', node: 't', props: { size: 'title' } }]);
+    expect(advised.ok).toBe(true);
+    expect(advised.advice.map(f => f.node)).toEqual(['t']);
+    expect(advised.warnings).toEqual([]);
+    expect(seen).toHaveLength(1);
+    const failing = world(FLOW, { script: GO, lit: async () => { throw new Error('no light'); } });
+    const plain = await failing.check([{ op: 'set', node: 't', props: { size: 'title' } }]);
+    expect(plain.ok).toBe(true);
+    expect(plain.advice).toEqual([]);
+  });
 });
 
 describe('size classifier', () => {
