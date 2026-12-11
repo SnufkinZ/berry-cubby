@@ -379,7 +379,8 @@ export function TypingBubble() {
 }
 
 /** Text input, microphone (not yet) and send; `extra` adds buttons at the end. */
-export function Composer({ onSend, extra }: { onSend: (text: string) => void; extra?: React.ReactNode }) {
+/** `inDialog`: this composer is in her dialog, not the chat. */
+export function Composer({ onSend, extra, inDialog }: { onSend: (text: string) => void; extra?: React.ReactNode; inDialog?: boolean }) {
   const t = useT();
   const s = useTheme().semantic;
   const type = useTypography('body');
@@ -391,7 +392,7 @@ export function Composer({ onSend, extra }: { onSend: (text: string) => void; ex
   };
   return (
     <View style={{ gap: space.s }}>
-    <DemoLine onSend={onSend} />
+    <DemoLine onSend={onSend} inDialog={inDialog} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
       <TextInput
         aria-label={t('shell.message_label')}
@@ -548,6 +549,7 @@ function DialogBody() {
           <Me size="l" />
         </View>
         <Composer
+          inDialog
           onSend={(text) => shell.conversation.send(text, context)}
           extra={<RoundButton icon="expand" label={t('shell.dialog_open_chat')} onPress={shell.openChat} />}
         />

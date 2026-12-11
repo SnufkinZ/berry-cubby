@@ -54,6 +54,11 @@ function reload() {
   (globalThis as { location?: { reload(): void } }).location?.reload();
 }
 
+/** Starts the app again at the chat, where the demo's next line waits. */
+function reloadAtChat() {
+  (globalThis as { location?: { replace(url: string): void } }).location?.replace('/chat');
+}
+
 const OLD = 'berrycubby.demoOld';
 const LAST = 'berrycubby.demoLast';
 
@@ -92,7 +97,7 @@ export function enterDemo() {
   if (!s) return;
   retire(s);
   s.setItem(MARK, `demo:${Number(s.getItem(LAST) ?? 0) + 1}`);
-  reload();
+  reloadAtChat();
 }
 
 /** Leaves the demo for the user's own app; with `toKey`, it opens at the key field. */

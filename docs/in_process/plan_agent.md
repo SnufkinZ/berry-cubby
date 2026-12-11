@@ -223,3 +223,15 @@ At the end of each unit, on command (CLAUDE.md rule 5):
 **Change:** The author dropped both earlier scripts and approved design_agent §4.10 (0.8.0): "Saturday game night", a scripted clock from afternoon through dusk into night, her own seeded ids, paced replay, a public web site. The code window and phone recordings stay out of W9.
 **Result:** W9 can start.
 **Next:** The app clock and her seeded ids; the demo profile; the replay player and its bar; the recording page; then a rehearsal with the real model before recording.
+---
+### W9 built; demo polish for viewers decided
+**Date:** 2026-12-10
+**Author:** Claude
+**Change:** W9 was built on 2026-12-07 (`app/src/demo/`, `app/src/profile/`) with the English take. A run on web found: the demo bar sits at dock height on pages without a dock, covering the next line on Chat and her last bubble; entering the demo stays on Settings; the progress count drops while a consent waits; the night Today is hard to read; recorded follow-ups go by themselves with no word of why. The author decided:
+- Only the English recording; the demo is for English-speaking viewers, so other languages need no take and no notice.
+- Follow-ups keep going by themselves, marked as part of the recording.
+- The bar's default place follows the page (above the input on Chat, above the dock in rooms), and the viewer can drag it.
+- Short hints: before the first line, that undoing or declining her changes ends the demo; when she finishes a build on a page not on screen, which room to open.
+- Night readability is hers: she places more light. So the checker must also measure contrast under the room's current light, or she is never told; after that the author records line 4 onward again.
+**Result:** Bar, hints, landing on Chat and the progress count are built first; no new recording needed for them.
+**Next:** The night contrast check in the checker; then the author's new recording; then design_agent §4.10 and design_her_view, on command.

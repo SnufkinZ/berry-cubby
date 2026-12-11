@@ -141,3 +141,10 @@ const subscribe = (l: () => void) => {
 export function useBuildMarks(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, () => marks, () => marks);
 }
+
+/** When her last build still waiting in a room was committed, if one waits. */
+export function lastBuildAt(room: string): number | undefined {
+  const pages = pending.get(room);
+  if (!pages?.size) return undefined;
+  return Math.max(...[...pages.values()].map((p) => p.at));
+}

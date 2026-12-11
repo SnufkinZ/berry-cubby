@@ -22,7 +22,8 @@ import { DEMO_RECORDING_VERSION, PACE, type DemoRecording } from './recording';
 import { RECORDINGS } from './recordings';
 import { DEMO_SCRIPT, demoLanguage, localInstant, wallTime, type DemoLanguage } from './script';
 
-export type { DemoNote, DemoPhase } from './player';
+export type { DemoNote, DemoPhase } from './player';
+
 
 export interface DemoState {
   /** The next line to send, counting from 0. */
@@ -33,6 +34,8 @@ export interface DemoState {
   recording: boolean;
   /** The app's notice under the bar, if any. */
   note: DemoNote | null;
+  /** A recorded follow-up is going by itself, or her answer to it is playing. */
+  followingUp: boolean;
 }
 
 const KEY = 'berrycubby.demo';
@@ -71,11 +74,16 @@ let saved: Saved | null = null;
 let player: DemoPlayer | null = null;
 let builtFor: DemoLanguage | null = null;
 let note: DemoNote | null = null;
-let state: DemoState = { line: 0, total: 0, phase: 'loading', recording: !!recordingIn, note };
+let followingUp = false;
+let state: DemoState = { line: 0, total: 0, phase: 'loading', recording: !!recordingIn, note, followingUp };
 const listeners = new Set<() => void>();
 
 function publish() {
-  state = { line: player?.line ?? 0, total: player?.total ?? 0, phase: player?.phase ?? (saved ? 'missing' : 'loading'), recording: !!recordingIn, note };
+  const phase = player?.phase ?? (saved ? 'missing' : 'loading');
+  // A follow-up comes with the line; it is over once the next line may go.
+  if (phase === 'following') followingUp = true;
+  else if (phase !== 'playing' && phase !== 'waiting') followingUp = false;
+  state = { line: player?.line ?? 0, total: player?.total ?? 0, phase, recording: !!recordingIn, note, followingUp };
   for (const l of [...listeners]) l();
 }
 
@@ -196,6 +204,7 @@ export async function sendLine(send: (text: string) => void) {
   saved.started = line;
   persist();
   const next = (saved.taken ? DEMO_SCRIPT[saved.taken.language] : r.lines)[line];
+  followingUp = false;
   player.moving();
   await runTo(localInstant(r.date, next.time));
   startLineIds(line);
