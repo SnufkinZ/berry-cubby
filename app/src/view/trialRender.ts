@@ -200,7 +200,7 @@ async function layOut(variant: Variant, m: Measurer, root: NodeId, nodes: Map<No
     }
     return found && { ...found, depth };
   };
-  const placed: Placed[] = scene.pieces.map(p => ({ raster: builder.raster(p, STILL), x: p.x, y: p.y, ...(p.pageBackdrop && { pageBackdrop: true as const }) }));
+  const placed: Placed[] = scene.pieces.map(p => ({ raster: builder.raster(p, STILL), x: p.x, y: p.y, ...(p.pageBackdrop && { pageBackdrop: true as const }), ...(p.light && { light: p.light }) }));
   const drawn = applyScroll(boxes, new Map());
   const sceneAt = (rows: number) => sceneFor(drawn, nodes, pack, getArt, n => labels.get(n.id), undefined, undefined,
     Math.max(1, rows, boxes[0].h), boxes[0].w, true);

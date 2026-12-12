@@ -10,6 +10,7 @@ import { activeProps } from './registry.ts';
 import { resolveArt, selectSheets, type Raster, type Variant } from './stageA.ts';
 import { composite, CONTACT_REACH, type Placed, type Scene } from './stageB.ts';
 import type { Art, DepthPlane, RGB, Sheet, StylePack } from './types.ts';
+import { FALLBACK_LIGHT, resolveLight, type LightSpec } from './lightSpec.ts';
 
 /** A piece of art placed on the page: one node's art at a cell, in blocks. */
 export interface Piece {
@@ -22,6 +23,8 @@ export interface Piece {
   /** The node's size in blocks, when the art is fitted to it (skins). */
   size?: { w: number; h: number };
   depth?: DepthPlane;
+  /** How its emitting blocks light the page (§5.9.5). */
+  light?: LightSpec;
   /** The platform fill underneath all authored pieces. */
   pageBackdrop?: true;
   clip?: { x: number; y: number; w: number; h: number };
@@ -215,7 +218,7 @@ export function makeSceneBuilder(pack: StylePack, materialOnly = false, reuseRas
     get clippedRasterCount() { return clippedRasters.size; },
     tileCache,
     scene(pieces: readonly Piece[], w: number, h: number, t: Tick, defaultSky?: RGB): Scene {
-      const placed: Placed[] = pieces.map(p => ({ raster: raster(p, t), x: p.x, y: p.y, pageBackdrop: p.pageBackdrop }));
+      const placed: Placed[] = pieces.map(p => ({ raster: raster(p, t), x: p.x, y: p.y, pageBackdrop: p.pageBackdrop, ...(p.light && { light: p.light }) }));
       return composite(placed, w, h, pack, { ripple: t.ripple, defaultSky });
     },
     clear() { cache.clear(); clippedRasters.clear(); cycles.clear(); tileCache.clear(); },
@@ -316,7 +319,9 @@ function describe(p: Piece, pack: StylePack): Entry {
     pane ||= props.opacity !== 'solid' && !props.reflect;
     cycle ||= cycleRate(pack, id) > 0;
   }
-  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value, p.clip, p.pageBackdrop]);
+  // Her reach for its light, in the fallback's blocks, decides how far the tiles it can light reach (§5.9.5).
+  if (light && p.light) light = Math.ceil(resolveLight(p.light, light, FALLBACK_LIGHT).reach);
+  const signature = JSON.stringify([p.id, p.hash, p.x, p.y, p.size?.w, p.size?.h, [...(p.variant?.states ?? [])].sort(), p.variant?.value, p.clip, p.pageBackdrop, p.light]);
   return { piece: p, bounds, signature, cycle, reflect, light, pane };
 }
 
@@ -388,6 +393,7 @@ export function playback(pieces: readonly Piece[], pack: StylePack, w: number, h
         if (!d) {
           const placed = contributors.map(({ piece }) => ({
             raster: builder.raster(piece, step), x: piece.x - region.x, y: piece.y - region.y, pageBackdrop: piece.pageBackdrop,
+            ...(piece.light && { light: piece.light }),
           }));
           const scene = composite(placed, region.w, region.h, pack, { ripple: step.ripple, defaultSky: sky });
           d = readTile(scene, tx - region.x, ty - region.y, tile.w, tile.h);

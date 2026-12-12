@@ -2,6 +2,7 @@ import type { ShaderScene } from './shaderBuffers';
 import { skyAt } from './shaderBuffers.ts';
 import { TILE } from './playback.ts';
 import type { ShaderPack } from './types';
+import { coneFactor, lightFalloff, lightOrigin, resolveLight } from './lightSpec.ts';
 
 /** Incident diffuse light on a small actor or glyph run, sampled once at its centre. */
 export function centreLighting(
@@ -49,10 +50,11 @@ export function centreLighting(
   }
   incoming(sky.sun[0] * 30, sky.sun[1] * 30, sky.sun[2] * 30, sky.sunlight, sky.daylight);
   for (const l of scene.lights) {
-    const t = Math.hypot(l.x - x, l.y - y) / (l.radius * pack.reach);
-    if (t >= 1) continue;
-    const f = 1 - t * t * (3 - 2 * t);
-    incoming(l.x - x, l.y - y, Math.max(1, l.z - h), l.colour, 1.2 * f * f);
+    const r = resolveLight(l.spec, l.radius, pack);
+    const o = lightOrigin(x, y, { shape: r.shape, x: l.x, y: l.y, box: l.box });
+    const f = lightFalloff(Math.hypot(o.x - x, o.y - y), r) * coneFactor(x - l.x, y - l.y, r);
+    if (f <= 0) continue;
+    incoming(o.x - x, o.y - y, Math.max(1, l.z - h), l.colour, 1.2 * r.strength * f);
   }
   if (pack.sampling === 'block' && pack.levels) {
     const n = Math.max(3, Math.min(8, Math.round(pack.levels)));

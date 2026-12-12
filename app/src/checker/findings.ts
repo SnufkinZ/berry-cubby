@@ -8,7 +8,7 @@ export type FindingCode =
   | 'unknown-block' | 'unknown-type' | 'unknown-prop' | 'unknown-name' | 'unknown-event' | 'bad-order' | 'bad-value' | 'bad-sheet' | 'grain' | 'variant-missing'
   | 'depth' | 'data-steps' | 'pairing' | 'one-me' | 'icon-colours' | IssueCode | 'unknown-score'
   | 'skin-fit' | 'text-overflow' | 'tap-size' | 'control-covered' | 'me-covered' | 'under-chrome' | 'containment' | 'text-covered'
-  | 'contrast' | 'canvas-width'
+  | 'contrast' | 'canvas-width' | 'light-range'
   | 'code-failed' | 'control-failed' | 'unknown-page' | 'unreached' | 'untried'
   | 'render-failed' | 'render-problem' | 'unverified' | 'timeout';
 

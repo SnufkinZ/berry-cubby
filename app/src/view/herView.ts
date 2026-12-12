@@ -15,6 +15,7 @@ import { parseScore } from '../music/abc';
 import { loudness, loudnessText, planLimiter } from '../music/loudness';
 import { notePeak } from '../music/player';
 import type { Render } from './trialRender';
+import { lightLines } from './lightsView';
 
 export type ViewPart = 'units' | 'map' | 'relations' | 'data' | 'blocks' | 'history' | 'script' | 'music';
 export const VIEW_PARTS: readonly ViewPart[] = ['units', 'map', 'relations', 'data', 'blocks', 'history', 'script', 'music'];
@@ -252,6 +253,7 @@ function relations(c: Ctx): string {
     const parent = c.parents.get(n.id);
     lines.push(`${parent ?? n.id} grows with ${exprText(n.for.in)} (${copies(r, n.id).length} items now)`);
   }
+  lines.push(...lightLines(r.pieces, id => r.nodes.get(id)?.light, r.screenRows ?? page.h));
   for (const w of c.src.warnings?.(c.room, c.document) ?? []) lines.push(w);
   return lines.join('\n') || 'nothing on the page';
 }

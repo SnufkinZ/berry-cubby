@@ -29,6 +29,7 @@ export const WARM_CABIN_SHADER: ShaderPack = {
   normals: 'smooth',
   softAir: true,
   reach: 7,
+  lightLimits: { reach: 96, strength: 1.5 },
   ambient: 0.88,
   occlusion: 0.42,
   shadow: { strength: 0.83, softness: 0.12 },

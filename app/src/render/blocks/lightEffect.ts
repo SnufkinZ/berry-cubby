@@ -42,6 +42,7 @@ export const lightingSource = `
 uniform shader albedo, geometry, backing;
 ${air}
 uniform float2 page;
+uniform float4 lightShape[4], lightSpot[4], lightBox[4];
 uniform float3 sun, sunlight, water;
 uniform float4 spec;
 uniform float2 shadow;
@@ -100,11 +101,24 @@ float3 lit(float2 p){
   addLight(n,normalize(sun),s,sunlight*daylight*visibility(p,h,sun*30.),diff,shine);
   for(int i=0;i<4;++i){
     float4 l=lights[i]; if(l.w<=0.)continue;
-    float d=distance(p,l.xy);
+    // Her shape for it (block world §5.9.5); lightSpec.ts computes the same on the CPU.
+    float4 sh=lightShape[i];
+    float2 o=l.xy;
+    if(sh.x>1.5){ float4 b=lightBox[i]; o=clamp(p,l.xy+b.xy,l.xy+b.zw); }
+    float d=distance(p,o);
     if(d>=l.w)continue;
-    float3 delta=float3(l.xy-p,max(1.,l.z-h));
-    float falloff=1.-smoothstep(0.,l.w,d);
-    addLight(n,normalize(delta),s,colours[i]*1.2*falloff*falloff*visibility(p,h,delta),diff,shine);
+    float f=pow(1.-smoothstep(sh.y*l.w,l.w,d),sh.z);
+    if(sh.x>0.5&&sh.x<1.5){
+      float2 dir=p-l.xy; float len=length(dir);
+      if(len>0.001){
+        float4 sp=lightSpot[i];
+        float off=degrees(acos(clamp(dot(dir/len,sp.xy),-1.,1.)));
+        f*=1.-smoothstep(sp.z,sp.w,off);
+      }
+    }
+    if(f<=0.)continue;
+    float3 delta=float3(o-p,max(1.,l.z-h));
+    addLight(n,normalize(delta),s,colours[i]*1.2*sh.w*f*visibility(p,h,delta),diff,shine);
   }
   float3 base=materialAt(p);
   float gain=1.;

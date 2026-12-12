@@ -26,10 +26,15 @@ function kindText(k: PropKind): string {
 }
 
 function components() {
+  const specs = Object.values(BLOCK_VOCABULARY);
+  // Props every component takes (its art, depth and light) are listed once.
+  const shared = Object.keys(specs[0].props).filter(k => specs.every(s => JSON.stringify(s.props[k]) === JSON.stringify(specs[0].props[k])));
+  const prop = ([k, p]: [string, (typeof specs)[number]['props'][string]]) => `${k}${p.required ? '!' : ''}=${kindText(p.type)}`;
   return [
     'Components of a block room. Sizes are whole blocks. Containers hold children; a canvas places them by cell, the others flow.',
+    `Every component takes: ${shared.map(k => prop([k, specs[0].props[k]])).join(' ')}`,
     ...Object.entries(BLOCK_VOCABULARY).map(([type, s]) =>
-      `${type}${s.container ? ' (container)' : ''}: ${Object.entries(s.props).map(([k, p]) => `${k}${p.required ? '!' : ''}=${kindText(p.type)}`).join(' ') || 'no props'}${s.events.length ? ` events=${s.events.join('|')}` : ''}`),
+      `${type}${s.container ? ' (container)' : ''}: ${Object.entries(s.props).filter(([k]) => !shared.includes(k)).map(prop).join(' ') || 'nothing more'}${s.events.length ? ` events=${s.events.join('|')}` : ''}`),
   ].join('\n');
 }
 
@@ -81,6 +86,7 @@ Art that moves (frames): "frames":{"fps":4,"sheets":[[sheet],[sheet]]} — fps 4
 Art that answers touch (states): "states":{"pressed":{"offset":{"x":0,"y":1}},"checked":{"sheets":[sheet]},"disabled":{"sheets":[sheet],"replace":true}} — pressed, disabled, focus, checked, selected. sheets go on top; replace draws them instead.
 A control with your skin is a component of your own: a button, checkbox, switch or input keeps working whatever it looks like. tap-area turns any art into something to tap.
 depth far, mid or near says how far away a thing is (a view far, what is close to the eye near). Glass and water let you see what lies beneath; glow and fire give light.
+Light: art with glow or fire blocks lights the page around it; windows let in only the sun, so at night your lights are all there is. Shape each lamp on its node: light point (all round, the default), spot (a cone: light-aim in degrees, 0 to the right, 90 down; light-cone its width, 10–150; light-edge 0–1 how soft its edge is) or area (from the whole box of its glowing blocks, so a strip of glow across the top lights the whole row beneath it). light-reach is how far it goes in blocks (up to 96), light-core how much of that stays at full strength (0–0.9), light-falloff how fast it fades after (0.5–4, 2 is usual), light-strength 0.25–1.5. Each can be bound, so a lamp can grow at dusk. Only the 4 lights nearest the top of the page light it; more only glow. room.view relations lists each light as it is, and room.look with an hour shows what it lights: look at night (hour 21) after you change the lights.
 effect plays block particles (${EFFECT_TYPES.map((e) => e.id).join(', ')}): {"type":"effect","id":"new.6","props":{"type":"confetti"},"bind":{"play":"left"}} — each time the bound value changes.
 
 Redoing a whole page: the page keeps working because its controls keep their events. Change their skins, colours and places instead of removing them. What you remove is gone with what it did. New art first, then the nodes that use it, and several smaller changes are easier to get right than one very large one. Draw a large area as one sheet with "stretch":{"kind":"repeat","x":[0,4],"y":[0,4]} or as a page skin; small sheets for single things. A page is at least ${narrowestColumn()} blocks wide inside its padding.`;
@@ -152,7 +158,7 @@ A plan with a day ("friends are coming Saturday"): an event record on that day, 
 A room you make is a place, not a form. Give it a look of its own that fits what it is for: a theme, art you draw (chapter rooms), a skin for its page and controls (chapter alive), light for the evening, music of its own (chapter music). Build it (a new room is built at once, never as a draft), look at it with room.look, and fix what looks plain or off; a few rounds is normal, and a bigger change can wait in a draft until it looks right. A room they will use soon goes in the dock (create.dock).
 A list ("a snack list, budget 300"): a room with record types for its items (chapter code), each with its price, a total that adds up as they tick, and a line of yours about what you left out and why; dressed as what it is about. Money without a currency is in the user's own.
 A game or a score ("a scoreboard"): a room with a record per player, a face you draw for each, buttons that count, a crown or mark that moves to the leader, and music for the moments that matter (chapter music).
-"Make it cosy / redo the place / a party": change the look of the rooms with art, light and music (chapter alive): glow and fire blocks give light at night; $sky.hour says when it is dark; a piece playing in the background sets the mood.
+"Make it cosy / redo the place / a party": change the look of the rooms with art, light and music (chapter alive): glow and fire blocks give light at night, and you shape it (a spot on a sign, an area light across a row of text); $sky.hour says when it is dark; a piece playing in the background sets the mood.
 A small thing you can just do; a big change to what is theirs waits for their yes, and the app asks them.
 After you act, say what you did in a breath or two. They see it, with an Undo.`;
 

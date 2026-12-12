@@ -1,5 +1,7 @@
 /** Layer 2: vocabulary and art (docs/design_her_view.md §4.4). No layout is needed. */
 import { BLOCK_TYPES, blockType, resolveRef } from '../blocks/catalog';
+import { lightFromProps, outOfRange } from '../blocks/lightSpec';
+import { WARM_CABIN_SHADER } from '../blocks/packs/warmCabinShader';
 import { parse } from '../blocks/colour';
 import { allowedText } from '../blocks/gate';
 import type { Art, RGB, Sheet, StylePack } from '../blocks/types';
@@ -239,6 +241,10 @@ export function checkVocabulary(document: RoomDocument, pack: StylePack): Findin
           if (document.blocks && (key === 'art' || key === 'skin') && typeof value === 'string' && !Object.hasOwn(document.arts, value))
             add('bad-value', `${key} names art "${value}", which this room does not have.`, `Available: ${Object.keys(document.arts).join(', ') || 'none'}.`);
         }
+        // A light past its range is drawn clamped, so it is a warning (block world §5.9.5).
+        const light = document.blocks ? lightFromProps(n.props ?? {}) : undefined;
+        for (const o of light ? outOfRange(light, WARM_CABIN_SHADER) : [])
+          add('light-range', `light-${o.field} ${o.set} is past what a light may set, so it is drawn as ${o.used}.`, `Set it to ${o.used} to say what is drawn.`, 'warning');
       }
       if (n.cell && (![n.cell.x, n.cell.y].every(Number.isSafeInteger) || ![n.cell.w, n.cell.h].every(v => Number.isSafeInteger(v) && v >= 1)))
         add('bad-value', 'its cell must be whole blocks, at least 1×1.');

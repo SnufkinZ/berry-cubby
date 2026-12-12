@@ -51,7 +51,8 @@ overlap: n3 and n4; n4 draws on top
 overlap: n6 and n8; n8 draws on top
 overlap: n7 and n8; n8 draws on top
 overlap: n8 and n9; n9 draws on top
-overlap: n8 and n10; n10 draws on top"
+overlap: n8 and n10; n10 draws on top
+light n6 at 83,36: point, reach 42, core 0, falloff 2, strength 1 (its blocks' own light); lights the page"
 `;
 
 exports[`her view of the bundled rooms me: units, map, relations and blocks 2`] = `
@@ -147,7 +148,8 @@ n7 at 88,26 9×8: 0 free below, 33 free right
 n8 at 0,34 94×4: 2 free below, 36 free right
 task-flow at 0,40 130×67: 0 free below, 0 free right
 overlap: n3 and n4; n4 draws on top
-n12 grows with tasks (0 items now)"
+n12 grows with tasks (0 items now)
+light n6 at 65,20: point, reach 42, core 0, falloff 2, strength 1 (its blocks' own light); lights the page"
 `;
 
 exports[`her view of the bundled rooms today: units, map, relations and blocks 2`] = `

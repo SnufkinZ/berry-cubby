@@ -5,6 +5,7 @@
  * (Node, type stripping) and the renderer share it.
  */
 import { radius, shadow, space, TEXT_ROLES, TINTS } from '../design/tokens.ts';
+import { LIGHT_FIELDS } from '../blocks/lightSpec.ts';
 
 export type PropKind =
   | { kind: 'token'; values: readonly string[] }
@@ -189,6 +190,9 @@ const plain: PropSpec = { type: text };
 const choice = (...values: string[]): PropSpec => ({ type: { kind: 'enum', values } });
 const artProps: Record<string, PropSpec> = {
   art: plain, skin: plain, follow: plain, 'art-value': { type: { kind: 'number' } }, depth: choice('far', 'mid', 'near'),
+  // Its light (design_block_world §5.9.5); values out of range are clamped and the checker warns.
+  light: choice('point', 'spot', 'area'),
+  ...Object.fromEntries(LIGHT_FIELDS.map(f => [`light-${f}`, { type: { kind: 'number' } } as PropSpec])),
 };
 function blockSpec(base: ComponentSpec, props: Record<string, PropSpec>): ComponentSpec {
   return { ...base, props: { ...props, ...artProps } };

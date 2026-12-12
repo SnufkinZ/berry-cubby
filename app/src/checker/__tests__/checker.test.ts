@@ -116,6 +116,15 @@ describe('layer 2', () => {
     expect(r.warnings.map(f => f.code)).toContain('pairing');
   });
 
+  it('warns about a light set past its range, and draws it clamped', async () => {
+    const w = world('<canvas id="c"><stack id="a" x="0" y="0" w="6" h="5" /></canvas>');
+    const r = await w.check([{ op: 'set', node: 'a', props: { light: 'spot', 'light-reach': 200, 'light-cone': 60 } }]);
+    expect(r.ok).toBe(true);
+    expect(r.warnings.filter(f => f.code === 'light-range').map(findingLine)).toEqual([
+      '⚠ [2] a: light-reach 200 is past what a light may set, so it is drawn as 96. Set it to 96 to say what is drawn.',
+    ]);
+  });
+
   it('suggests the same nearest blocks every time', () => {
     expect(nearestBlocks(WARM_CABIN, 'wol:berry')[0]).toBe('wool:berry');
     expect(nearestBlocks(WARM_CABIN, 'wool:teal')).toEqual(nearestBlocks(WARM_CABIN, 'wool:teal'));
@@ -254,7 +263,7 @@ describe('text under the room\'s light', () => {
 
   it('advises light at night, and warns at the brightest light unless daylight already named the text', () => {
     expect(litFindings([dark, bright], 'current', 'main', new Set()).map(findingLine)).toEqual([
-      '· [3] t (current): at night (20:30) its ink text is 1.9:1, below 4.5. Light it: put a lamp near it. Or give it an outline, set its lit, or use another text colour.',
+      '· [3] t (current): at night (20:30) its ink text is 1.9:1, below 4.5. Light it: a light near it, a longer light-reach or larger light-core, or an area light across its row. Or give it an outline, set its lit, or use another text colour.',
       "⚠ [3] t (current): ink text is 3.2:1 under the room's brightest light (13:00), below 4.5. Give it an outline, or a text colour that stands apart from what is beneath it.",
     ]);
     expect(litFindings([bright], 'current', 'main', new Set(['t']))).toEqual([]);

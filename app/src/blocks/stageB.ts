@@ -10,10 +10,14 @@ import { resolveRef } from './catalog.ts';
 import { mix } from './colour.ts';
 import type { Raster } from './stageA.ts';
 import type { BlockRef, PackColour, RGB, StylePack, Surface } from './types.ts';
+import type { LightSpec } from './lightSpec.ts';
+import { coneFactor, FALLBACK_LIGHT, lightFalloff, resolveLight } from './lightSpec.ts';
 
 export interface Placed {
   raster: Raster;
   pageBackdrop?: true;
+  /** How its emitting blocks light the page (§5.9.5); without it, each block's own radius. */
+  light?: LightSpec;
   /** The art's origin on the page, in blocks; the raster's state offset is added. */
   x: number;
   y: number;
@@ -184,17 +188,23 @@ export function composite(
   const lit = new Array<number>(n).fill(0);
   const tint: (RGB | null)[] = new Array(n).fill(null);
   for (let i = 0; i < n; i++) {
-    const radius = light[i];
-    if (!radius || !ref[i]) continue;
+    if (!light[i] || !ref[i]) continue;
     const emit = packColour(pack, ref[i]!)?.base;
     if (!emit) continue;
+    // Her shape for the piece, if she gave one; each emitting block lights by it (§5.9.5).
+    const spec = placed[owner[i]]?.light;
+    const shaped = spec ? resolveLight(spec, light[i], FALLBACK_LIGHT) : undefined;
+    const radius = shaped ? Math.ceil(shaped.reach) : light[i];
     const ex = i % w;
     const ey = (i - ex) / w;
     for (let y = Math.max(0, ey - radius); y <= Math.min(h - 1, ey + radius); y++)
       for (let x = Math.max(0, ex - radius); x <= Math.min(w - 1, ex + radius); x++) {
         const j = y * w + x;
         if (j === i || mirrored[j] === null || light[j]) continue;
-        const s = lightStrength(Math.hypot(x - ex, y - ey), radius, levels);
+        const d = Math.hypot(x - ex, y - ey);
+        const s = shaped
+          ? Math.ceil(Math.min(1, shaped.strength * lightFalloff(d, shaped) * coneFactor(x - ex, y - ey, shaped)) * levels - 1e-9) / levels
+          : lightStrength(d, radius, levels);
         if (s > lit[j]) {
           lit[j] = s;
           tint[j] = emit;

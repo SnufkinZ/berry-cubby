@@ -2,6 +2,7 @@ import { resolveRef } from './catalog.ts';
 import { makeSceneBuilder, TILE, type Piece, type Tick } from './playback.ts';
 import type { Raster } from './stageA';
 import type { DepthPlane, RGB, ShaderPack, StylePack } from './types';
+import type { LightSpec } from './lightSpec.ts';
 import { blendRgb, hourInterval, windowSkyAt } from './windowLightSky.ts';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -13,7 +14,16 @@ export type ShaderTile = Rect & {
 };
 export type DraggedPiece = { id: string; x: number; y: number };
 type LightAnchor = { id: string; localX: number; localY: number };
-export type Light = LightAnchor & { x: number; y: number; z: number; radius: number; colour: number[] };
+export type Light = LightAnchor & {
+  x: number; y: number; z: number;
+  /** The largest `light` radius of its blocks; the spec's reach, if set, takes its place (§5.9.5). */
+  radius: number;
+  colour: number[];
+  /** Her shape for it, unresolved; resolve with the shader pack. */
+  spec?: LightSpec;
+  /** The box of its emitting cells' centres, in page blocks: where an area light shines from. */
+  box: { x0: number; y0: number; x1: number; y1: number };
+};
 
 /** Resolve the active frame's emitter slot and centre relative to the desired piece origin. */
 export function resolveDraggedLight(anchors: readonly LightAnchor[], target: DraggedPiece | null) {
@@ -76,7 +86,7 @@ export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
   const builder = makeSceneBuilder(clean, true, reuseRasters);
   const identities = new WeakMap<Raster, number>();
   let next = 1;
-  const emitters = new WeakMap<Raster, { x: number; y: number; radius: number; colour: number[] } | null>();
+  const emitters = new WeakMap<Raster, { x: number; y: number; radius: number; colour: number[]; box: Light['box'] } | null>();
   const palette = new Map<string, { colour: number[]; cover: number }>();
   function material(ref: string) {
     let value = palette.get(ref);
@@ -99,18 +109,22 @@ export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
       count = 0,
       radius = 0;
     const colour = [0, 0, 0];
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     r.cells.forEach((c, i) => {
       if (!c?.light) return;
       count++;
-      x += (i % r.w) + 0.5;
-      y += Math.floor(i / r.w) + 0.5;
+      const cx = (i % r.w) + 0.5, cy = Math.floor(i / r.w) + 0.5;
+      x += cx;
+      y += cy;
+      box.x0 = Math.min(box.x0, cx); box.y0 = Math.min(box.y0, cy);
+      box.x1 = Math.max(box.x1, cx); box.y1 = Math.max(box.y1, cy);
       radius = Math.max(radius, c.light);
       material(c.ref).colour.forEach((v, k) => {
         colour[k] += v;
       });
     });
     const result = count
-      ? { x: x / count, y: y / count, radius, colour: colour.map((v) => v / count) }
+      ? { x: x / count, y: y / count, radius, colour: colour.map((v) => v / count), box }
       : null;
     emitters.set(r, result);
     return result;
@@ -235,6 +249,8 @@ export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
         const t = texel(scene, x, y);
         scene.lights.push({
           ...light,
+          box: { x0: e.x + light.box.x0, y0: e.y + light.box.y0, x1: e.x + light.box.x1, y1: e.y + light.box.y1 },
+          ...(e.piece.light && { spec: e.piece.light }),
           id: e.piece.id,
           x,
           y,

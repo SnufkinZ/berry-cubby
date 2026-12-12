@@ -13,6 +13,7 @@ import {
 } from '@shopify/react-native-skia';
 import { type ShaderScene, type ShaderTile, skyAt } from '../../blocks/shaderBuffers.ts';
 import type { ShaderPack } from '../../blocks/types';
+import { LIGHT_SHAPES, resolveLight } from '../../blocks/lightSpec.ts';
 import { lightingSource, displaySource } from './lightEffect.ts';
 import { windowSkyAt } from '../../blocks/windowLightSky.ts';
 import { makeDaylightTexture, type DaylightTexture } from './pageDaylightShader.ts';
@@ -116,17 +117,37 @@ export function makePageTextures() {
 }
 
 export function uniforms(scene: ShaderScene, pack: ShaderPack, hour: number, B: number) {
+  const resolved = scene.lights.slice(0, 4).map(l => resolveLight(l.spec, l.radius, pack));
   const lights = Array.from({ length: 4 }, (_, i) => {
     const l = scene.lights[i];
-    return l ? [l.x, l.y, l.z, l.radius * pack.reach] : [0, 0, 0, 0];
+    return l ? [l.x, l.y, l.z, resolved[i].reach] : [0, 0, 0, 0];
   });
   const colours = lights.map((_, i) => scene.lights[i]?.colour ?? [0, 0, 0]);
+  // Her shape for each light (block world §5.9.5): shape, core, falloff, strength;
+  // a spot's aim and cone in degrees; an area's box relative to the light, so it moves with it.
+  const lightShape = Array.from({ length: 4 }, (_, i) => {
+    const r = resolved[i];
+    return r ? [LIGHT_SHAPES.indexOf(r.shape), r.core, r.falloff, r.strength] : [0, 0, 2, 0];
+  });
+  const lightSpot = Array.from({ length: 4 }, (_, i) => {
+    const r = resolved[i];
+    if (!r) return [0, 1, 0, 0];
+    const a = (r.aim * Math.PI) / 180;
+    return [Math.cos(a), Math.sin(a), (r.cone / 2) * (1 - r.edge), r.cone / 2];
+  });
+  const lightBox = Array.from({ length: 4 }, (_, i) => {
+    const l = scene.lights[i];
+    return l ? [l.box.x0 - l.x, l.box.y0 - l.y, l.box.x1 - l.x, l.box.y1 - l.y] : [0, 0, 0, 0];
+  });
   const block = pack.sampling === 'block';
   const { glossy, metal } = pack.specular;
   return {
     ...skyAt(pack, hour),
     lights,
     colours,
+    lightShape,
+    lightSpot,
+    lightBox,
     page: [scene.w, scene.h],
     blockSize: block ? 1 : B,
     ambient: pack.ambient,

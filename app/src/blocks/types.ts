@@ -45,6 +45,8 @@ export interface ShaderPack {
   softAir: boolean;
   levels?: number;
   reach: number;
+  /** The most a placed light may set (design_block_world §5.9.5). */
+  lightLimits: { reach: number; strength: number };
   ambient: number;
   occlusion: number;
   shadow: { strength: number; softness: number };

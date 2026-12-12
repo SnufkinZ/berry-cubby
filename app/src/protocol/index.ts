@@ -5,6 +5,7 @@
  */
 
 import type { Art } from '../blocks/types';
+import type { LightSpec } from '../blocks/lightSpec';
 
 export type NodeId = string;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -41,6 +42,8 @@ export interface RenderNode {
   artValue?: number;
   follow?: NodeId;
   depth?: 'far' | 'mid' | 'near';
+  /** How its emitting blocks light the page (block world §5.9.5). */
+  light?: LightSpec;
   cell?: Cell;
   /** In order; later siblings draw on top. */
   children?: NodeId[];

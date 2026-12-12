@@ -1,5 +1,6 @@
 /** Pure protocol transitions shared by the engine host and renderer. */
 import type { LogicMessage, NodeId, PageInstanceId, RenderNode } from './index';
+import { LIGHT_FIELDS } from '../blocks/lightSpec';
 
 export type Roots = Record<PageInstanceId, NodeId>;
 export interface ProtocolTree {
@@ -15,12 +16,15 @@ export type PatchData = Omit<Extract<LogicMessage, { type: 'patch' }>, 'type'>;
 
 function invalidBlockFields(n: RenderNode, blocks?: true): boolean {
   if (!blocks) return n.art !== undefined || n.skin !== undefined || n.artValue !== undefined ||
-    n.depth !== undefined || n.follow !== undefined || n.cell?.anchor !== undefined || n.cell?.from !== undefined || n.props.clear !== undefined;
+    n.depth !== undefined || n.light !== undefined || n.follow !== undefined || n.cell?.anchor !== undefined || n.cell?.from !== undefined || n.props.clear !== undefined;
   for (const hash of [n.art, n.skin]) {
     if (hash !== undefined && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) return true;
   }
   if (n.artValue !== undefined && !Number.isFinite(n.artValue)) return true;
   if (n.depth !== undefined && !['far', 'mid', 'near'].includes(n.depth)) return true;
+  if (n.light !== undefined && (typeof n.light !== 'object' || n.light === null ||
+    Object.entries(n.light).some(([k, v]) => k === 'shape' ? !['point', 'spot', 'area'].includes(v as string)
+      : !(LIGHT_FIELDS as readonly string[]).includes(k) || !Number.isFinite(v)))) return true;
   if (n.follow !== undefined && (typeof n.follow !== 'string' || !n.follow)) return true;
   if (n.props.clear !== undefined && (n.type !== 'page' || n.props.clear !== 'chrome')) return true;
   const c = n.cell;

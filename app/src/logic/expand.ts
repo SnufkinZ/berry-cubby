@@ -6,6 +6,7 @@
 import { unref } from '@vue/reactivity';
 
 import type { NodeId, PropValue, RenderNode, Segment } from '../protocol/index.ts';
+import { LIGHT_FIELDS, lightFromProps } from '../blocks/lightSpec.ts';
 import type { Expr, Handler, TreeNode } from '../template/ast.ts';
 import { evaluate, EvalError, isSegmentObject, toSegments, type Env } from './evaluate.ts';
 
@@ -98,6 +99,9 @@ export function expandTree(
         node.depth = depth;
       }
       delete props.depth;
+      const light = lightFromProps(props);
+      if (light) node.light = light;
+      for (const key of ['light', ...LIGHT_FIELDS.map(f => `light-${f}`)]) delete props[key];
       if (typeof props.follow === 'string' && props.follow) followers.push({ node, target: props.follow, suffix });
       delete props.follow;
     }

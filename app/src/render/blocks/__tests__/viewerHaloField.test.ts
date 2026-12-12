@@ -29,7 +29,7 @@ const scene = (kind: 'lamp' | 'window' | 'paper', tone = 190): ShaderScene => {
   return {
     w: width, h: height, rebuilt: 1, tiles: [{ x: 0, y: 0, w: width, h: height, buffers, bottom: [], emitterOwners }],
     lights: kind === 'lamp' ? [{ id: 'renamable', x: 22.5, y: 18.5, localX: 8.5, localY: 0.5,
-      z: 1, radius: 5, colour: [1, .76, .32] }] : [],
+      z: 1, radius: 5, colour: [1, .76, .32], box: { x0: 22.5, y0: 18.5, x1: 22.5, y1: 18.5 } }] : [],
   };
 };
 const field = { width, height, active: false, pixels: new Uint8Array(width * height * 4) };

@@ -213,6 +213,6 @@ export function litFindings(results: readonly LitContrast[], variant: VariantNam
         fix: 'Give it an outline, or a text colour that stands apart from what is beneath it.' }];
     return [{ ...base, severity: 'advice',
       message: `at night (${clock(c.hour)}) its ${c.colour} text is ${ratio}, below ${c.minimum}.`,
-      fix: 'Light it: put a lamp near it. Or give it an outline, set its lit, or use another text colour.' }];
+      fix: 'Light it: a light near it, a longer light-reach or larger light-core, or an area light across its row. Or give it an outline, set its lit, or use another text colour.' }];
   });
 }

@@ -87,6 +87,7 @@ export function sceneFor(
             ? '/platform/character'
             : (n.skin ?? n.art ?? (art ? pack.id + '/' + n.type : '/empty')),
         depth: n.depth,
+        ...(n.light && { light: n.light }),
         variant: { states, value: n.artValue },
         clip: box.clip,
       };
