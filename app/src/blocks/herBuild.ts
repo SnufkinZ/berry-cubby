@@ -194,3 +194,66 @@ export function layPlan(
   const lay = changed.map((i) => ({ i, at: index.get(line(i))! })).sort((a, b) => a.at - b.at || a.i - b.i);
   return { lay, keep, gone, sweeps: lines.length };
 }
+
+/** A quoted string with nothing computed in it, at the start of `s`. */
+const LITERAL = /^\s*(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\$]*)`)/;
+const literal = (s: string) => {
+  const m = LITERAL.exec(s);
+  return m ? { value: m[1] ?? m[2] ?? m[3], rest: s.slice(m[0].length) } : undefined;
+};
+
+/** The text between a call's parentheses, `from` just past its `(`. */
+function callArgs(script: string, from: number): string {
+  let depth = 1;
+  let quote = '';
+  for (let i = from; i < script.length; i++) {
+    const c = script[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === "'" || c === '"' || c === '`') quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return script.slice(from, i);
+  }
+  return script.slice(from);
+}
+
+/**
+ * The pages of a room that a link in it can open, read from its head: a
+ * `portal` on a page, and `room.push`, `room.sheet` or `room.go` to this room
+ * in its script. Her pending build on any other page can never play
+ * (§5.10.1). The script is the room's, so a page it names counts as linked
+ * wherever the call sits. A link whose target is computed could open any
+ * page: then every page counts.
+ */
+export function linkedPages(room: string, doc: Pick<RoomUi, 'pages' | 'script'>): Set<string> {
+  const all = new Set(doc.pages.map((p) => p.name));
+  const linked = new Set<string>(doc.pages.slice(0, 1).map((p) => p.name));
+  let computed = false;
+  const script = doc.script ?? '';
+  for (const call of script.matchAll(/\broom\s*\??\.\s*(push|sheet|go)\s*\(/g)) {
+    const args = callArgs(script, call.index + call[0].length);
+    const first = literal(args);
+    if (!first) computed = true;
+    else if (call[1] !== 'go') linked.add(first.value);
+    else if (first.value === room) {
+      // Without a page it opens the root; a target given whole, or spread, may name any.
+      const target = first.rest.replace(/^\s*,\s*/, '');
+      const page = /\bpage\s*:/.exec(target);
+      const name = page && literal(target.slice(page.index + page[0].length));
+      if (name) linked.add(name.value);
+      else if (page || target.includes('...') || (target && !target.startsWith('{'))) computed = true;
+    }
+  }
+  for (const page of doc.pages)
+    walk(page.tree, (n) => {
+      if (n.type !== 'portal') return;
+      if (n.bind?.room || n.bind?.page) return void (computed = true);
+      const to = n.props?.room;
+      const name = n.props?.page;
+      if (to !== undefined && to !== room) return void (typeof to !== 'string' && (computed = true));
+      if (typeof name === 'string') linked.add(name);
+      else if (name !== undefined) computed = true;
+    });
+  return computed ? all : new Set([...linked].filter((p) => all.has(p)));
+}

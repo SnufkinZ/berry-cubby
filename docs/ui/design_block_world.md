@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.6.0
+> **Version:** 0.6.1
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -1529,7 +1529,11 @@ the dock, a push or a jump, and only then. The room's dock entry, if it
 has one, shows a small mark (navigation §5.4) while any of its pages has a
 pending build. A room she builds plays its whole build on its first page's
 first open; a page she adds, on its first open. Pending builds last for the
-app session; an undo or restore of that room drops them.
+app session; an undo or restore of that room drops them. A page's pending
+build is also dropped when her change removes the page, or leaves no link
+in the room that opens it: neither a `portal` nor a `push`, `sheet` or `go`
+in the room's script names the page, and no such link computes its target.
+That page could never be shown.
 
 **Reduced motion:** no build. Her changes cross-fade as other transitions
 do (§5.10), and her body does not move.

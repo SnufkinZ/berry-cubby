@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.6.1
+> **Version:** 0.6.2
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -510,7 +510,7 @@ the platform's problem log for her (building system §12).
   changes with it.
 - A slot whose room does not exist is omitted and reported.
 - An entry whose room has a page with a pending build of hers shows a small
-  mark until each such page has been shown ([design_block_world.md](design_block_world.md) §5.10.1).
+  mark until each such page has been shown, or its build dropped ([design_block_world.md](design_block_world.md) §5.10.1).
 
 ### 5.5 Page chrome
 

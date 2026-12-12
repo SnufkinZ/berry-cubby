@@ -1,6 +1,6 @@
 /** Her build's order, timing and sweep (design_block_world §5.10.1). */
 import type { TreeNode } from '../../template/ast';
-import { BUILD, buildRanks, buildTiming, LAY_POP_MS, layPlan, touchedPages } from '../herBuild';
+import { BUILD, buildRanks, buildTiming, LAY_POP_MS, layPlan, linkedPages, touchedPages } from '../herBuild';
 import type { StructuralPatch } from '../overlay';
 
 const node = (id: string, children: TreeNode[] = [], props: TreeNode['props'] = {}): TreeNode =>
@@ -91,5 +91,37 @@ describe('laying an art', () => {
     const p = layPlan(['a', 'b'], 2, 1, { cells: ['a'], w: 1, h: 1 });
     expect(p.lay).toHaveLength(2);
     expect(p.gone).toEqual([0]);
+  });
+});
+
+describe('the pages a link reaches', () => {
+  const page = (name: string, ...children: TreeNode[]) => ({ name, tree: node(name, children) });
+  const portal = (id: string, props: TreeNode['props']) => ({ type: 'portal', id, props }) as TreeNode;
+  const doc = (script: string, ...pages: ReturnType<typeof page>[]) => ({ pages, script });
+
+  it('counts the first page and the pages her script pushes or sheets', () => {
+    const d = doc("function a() { room.push('scores',{}) }\nfunction b() { room.sheet(\"add\") }", page('main'), page('scores'), page('add'), page('old'));
+    expect([...linkedPages('snacks', d)].sort()).toEqual(['add', 'main', 'scores']);
+  });
+
+  it('drops a page once its button goes to another room instead', () => {
+    const before = doc("function openScoreboard() { room.push('scoreboard',{}) }", page('main'), page('scoreboard'));
+    const after = doc("function openScoreboard() { room.go('game-night-scoreboard',{page:'main'}) }", page('main'), page('scoreboard'));
+    expect(linkedPages('board-game-snacks', before).has('scoreboard')).toBe(true);
+    expect(linkedPages('board-game-snacks', after).has('scoreboard')).toBe(false);
+  });
+
+  it('follows a go to this room and a portal', () => {
+    const d = doc("room.go('snacks', { page: 'list' })", page('main', portal('p', { page: 'card' })), page('list'), page('card'), page('far'));
+    expect([...linkedPages('snacks', d)].sort()).toEqual(['card', 'list', 'main']);
+  });
+
+  it('keeps every page when a link names its page at run time', () => {
+    for (const script of ['room.push(which)', "room.go('snacks', target)", "room.go('snacks', { page: p })", "room.go(r, { page: 'x' })"])
+      expect(linkedPages('snacks', doc(script, page('main'), page('far'))).has('far')).toBe(true);
+  });
+
+  it('never counts a page the room no longer has', () => {
+    expect(linkedPages('snacks', doc("room.push('gone')", page('main'))).has('gone')).toBe(false);
   });
 });

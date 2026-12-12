@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.6.2
+
+- §5.4: a dock mark also clears when her build on a page is dropped because the page is gone or no link reaches it (block world §5.10.1).
+
 ## 0.6.1
 
 - §5.4: a dock entry marks a room with a pending build of hers. §5.6: her body glides beside her build, which is not a move (block world §5.10.1).

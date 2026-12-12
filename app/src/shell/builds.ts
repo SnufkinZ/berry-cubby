@@ -1,11 +1,12 @@
 /**
  * Her builds waiting to be seen (docs/ui/design_block_world.md §5.10.1):
  * kept by page for the app session, from the page as last shown to the
- * room's head, and the room's dock mark while any is waiting.
+ * room's head, and the room's dock mark while any is waiting. A page her
+ * change removes or leaves unlinked drops its build: it can never be shown.
  */
 import { useSyncExternalStore } from 'react';
 
-import { buildRanks, touchedPages } from '../blocks/herBuild';
+import { buildRanks, linkedPages, touchedPages } from '../blocks/herBuild';
 import type { RoomUi, StructuralPatch } from '../blocks/overlay';
 import { roomHistory } from './roomHistory';
 
@@ -85,6 +86,9 @@ roomHistory.onChange((room, entry) => {
       at: Date.now(),
     });
   }
+  // A page her change removed, or left no link to, can never show its build.
+  const reached = linkedPages(room, change.after);
+  for (const page of [...byPage.keys()]) if (!reached.has(page)) byPage.delete(page);
   changed();
 });
 

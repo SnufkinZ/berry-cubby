@@ -2,6 +2,11 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.6.1
+
+- §5.10.1: a page's pending build is dropped when her change removes the
+  page or leaves no link in the room that opens it.
+
 ## 0.6.0
 
 - §5.10.1 Her build: after her change is committed, its net visible
