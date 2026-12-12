@@ -10,7 +10,7 @@ import { appModelClient } from '../agent/appClient';
 import { systemClock } from '../agent/foundation/clock';
 import { keyPlace, keyHint, keyStore } from '../agent/keys';
 import { OPENAI_PROFILE } from '../agent/model/client';
-import { currentProfile, loadProfile, setModels, subscribeProfile } from '../agent/profiles';
+import { azureEndpointHint, currentProfile, loadProfile, setModels, subscribeProfile } from '../agent/profiles';
 import { testConnection, type ConnectionResult } from '../agent/model/connectionTest';
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
@@ -186,6 +186,8 @@ function ModelIds() {
   const [bad, setBad] = useState(false);
   const changed = main.trim() !== profile.main || aux.trim() !== profile.aux || baseUrl.trim() !== shown(profile.baseUrl);
   const save = async () => setBad(!(await setModels({ main, aux, baseUrl })));
+  // Checked against the field as typed, or the saved endpoint while the field is untouched.
+  const azure = azureEndpointHint(baseUrl);
   return (
     <View style={{ gap: space.s }}>
       <Input label={t('shell.model_main')} value={main} onChangeText={setMain} placeholder={OPENAI_PROFILE.main} />
@@ -200,6 +202,12 @@ function ModelIds() {
         placeholder={OPENAI_PROFILE.baseUrl}
         error={bad ? t('shell.model_endpoint_bad') : undefined}
       />
+      {azure ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, flexWrap: 'wrap' }}>
+          <Text role="caption" color="warning" style={{ flexShrink: 1 }}>{t('shell.model_endpoint_azure', { url: azure })}</Text>
+          <Button size="small" tone="soft" onPress={() => setBaseUrl(azure)}>{t('shell.model_endpoint_azure_use')}</Button>
+        </View>
+      ) : null}
       <Text role="caption" color="muted">{t('shell.model_endpoint_hint')}</Text>
       <View style={{ flexDirection: 'row', gap: space.s }}>
         <Button tone="soft" disabled={!changed} onPress={() => void save()}>{t('shell.model_ids_save')}</Button>

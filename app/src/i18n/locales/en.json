@@ -267,6 +267,8 @@
     "model_ids_save": "Save models",
     "model_endpoint": "Endpoint",
     "model_endpoint_hint": "Leave empty for OpenAI. For Azure OpenAI, paste your resource's endpoint (…/openai/v1), use its key above, and put your deployment names as the models. Azure has no moderation check, so the crisis safety net uses its rules alone there.",
+    "model_endpoint_azure": "Azure OpenAI needs the address to end in /openai/v1, or every call fails as if the network were down. Did you mean {{url}}?",
+    "model_endpoint_azure_use": "Use it",
     "model_endpoint_bad": "Use an https address, like https://api.openai.com/v1.",
     "chat_delete": "Delete message",
     "chat_delete_cancel": "Cancel",

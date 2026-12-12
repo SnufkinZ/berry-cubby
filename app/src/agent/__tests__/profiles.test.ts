@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { OPENAI_PROFILE } from '../model/client';
-import { currentProfile, normalizeBaseUrl, setModels } from '../profiles';
+import { azureEndpointHint, currentProfile, normalizeBaseUrl, setModels } from '../profiles';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const data = new Map<string, string>();
@@ -32,4 +32,14 @@ describe('model endpoint (design_agent §4.12)', () => {
     await setModels({ baseUrl: '' });
     expect(currentProfile().baseUrl).toBe(OPENAI_PROFILE.baseUrl);
   });
+});
+
+it('names the /openai/v1 address an Azure endpoint stops short of, and nothing else', () => {
+  expect(azureEndpointHint('https://res-1.openai.azure.com')).toBe('https://res-1.openai.azure.com/openai/v1');
+  expect(azureEndpointHint('https://res-1.openai.azure.com/openai/')).toBe('https://res-1.openai.azure.com/openai/v1');
+  expect(azureEndpointHint('https://res-1.openai.azure.com/openai/v1/responses')).toBeNull();
+  expect(azureEndpointHint(AZURE)).toBeNull();
+  expect(azureEndpointHint('')).toBeNull();
+  expect(azureEndpointHint('https://api.openai.com/v1')).toBeNull();
+  expect(azureEndpointHint('not a url')).toBeNull();
 });

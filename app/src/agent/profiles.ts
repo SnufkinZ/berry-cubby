@@ -45,6 +45,19 @@ export function normalizeBaseUrl(raw: string | undefined): string | null {
   return url.href.replace(/\/+$/, '').replace(/\/responses$/, '').replace(/\/+$/, '');
 }
 
+/**
+ * The address an Azure OpenAI endpoint likely meant, when it stops short of
+ * `/openai/v1`: there `/responses` answers 404 with no CORS header, which a
+ * browser reports as a network failure. Null when it is not Azure or is fine.
+ */
+export function azureEndpointHint(raw: string): string | null {
+  const url = normalizeBaseUrl(raw);
+  if (!url) return null;
+  const { origin, hostname, pathname } = new URL(url);
+  if (!hostname.endsWith('.azure.com') || pathname.replace(/\/+$/, '') === '/openai/v1') return null;
+  return `${origin}/openai/v1`;
+}
+
 /** Saves model ids and the endpoint; an empty one falls back to the shipped default. */
 export async function setModels(models: { main?: string; aux?: string; baseUrl?: string }): Promise<boolean> {
   if (normalizeBaseUrl(models.baseUrl ?? profile.baseUrl) === null) return false;

@@ -261,6 +261,8 @@
     "model_ids_save": "保存模型",
     "model_endpoint": "接口地址",
     "model_endpoint_hint": "用 OpenAI 就留空。用 Azure OpenAI 时，填资源的接口地址（…/openai/v1），上面填它的 key，模型名填你的部署名。Azure 没有内容审核接口，那里的危机保护只靠规则。",
+    "model_endpoint_azure": "Azure OpenAI 的地址要以 /openai/v1 结尾，否则每次调用都会像断网一样失败。是不是要填 {{url}}？",
+    "model_endpoint_azure_use": "用这个",
     "model_endpoint_bad": "请填 https 开头的地址，比如 https://api.openai.com/v1。",
     "chat_delete": "删除消息",
     "chat_delete_cancel": "取消",
