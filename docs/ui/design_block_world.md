@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.6.1
+> **Version:** 0.7.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -29,7 +29,7 @@ delivery and the persisted block mode. Block rooms are drawn as full pages
 on the block grid (§5.2) with the pack's default skins, arrange mode and
 the increased-contrast reveal (§5.5), window light (§5.9), moving together
 and `$sky` bindings (§5.9, §5.10), and the shell's bands with `$chrome`,
-`y-from` and `clear` (§5.8; navigation §5.10). Not yet implemented: functional blocks
+`y-from` and `clear` (§5.8; navigation §5.10). Light sources she shapes (§5.9.5) are designed and not yet built. Not yet implemented: functional blocks
 beyond the default controls, script art delivery and the page checker
 (§7.1). The starter layout (§5.7) exists in a first version whose art is
 not final.
@@ -517,6 +517,12 @@ a block (navigation §4.2): still her blocks, at the platform bands' size.
   but far, and a pot on a shelf is high but close. The shader layer reads
   planes for depth haze and light (§5.9). A plane never changes drawing
   order: stacking stays tree order.
+- **Its light.** A placed art piece whose art has emitting blocks may say
+  how it lights the page: `light="…"`, its shape, reach, bright core,
+  falloff and strength, and for a spot its aim and cone (§5.9.5). Like
+  `depth`, it belongs to the placement, not to the blocks: the same lamp
+  art can be a wide glow in one room and a narrow spot in another. Without
+  it, the piece lights as its blocks do (§4.2.1).
 - **What is one thing.** Identity is declared when she places art: the
   blocks of one art piece are one thing, and separate art pieces never join
   by touching. Bindings, patches, the room history and taps all address
@@ -1240,13 +1246,14 @@ leaves kept an idle page redrawing, and the look is not settled. A room
 switch for it is deferred (§8).
 
 **Uniforms.**
-- **Lights.** Each art piece with emitting blocks is one light: at the
-  centre of its emitting cells, raised above their surface, coloured by its
-  emitting blocks' base colour. Its reach is the largest `light` radius
-  among those blocks, scaled by the shader pack's `reach`; light falls to
-  zero at the reach. At most **4 lights** per page are computed, nearest the
-  visible area first (provisional, §7.3). Every emitter, lit or not, still
-  glows.
+- **Lights.** Each art piece with emitting blocks is one light, coloured
+  by its emitting blocks' base colour and raised above their surface. Its
+  shape, reach, core, falloff and strength come from the piece's `light`
+  (§5.9.5); without one it is a point at the centre of its emitting cells
+  whose reach is the largest `light` radius among those blocks, scaled by
+  the shader pack's `reach`. At most **4 lights** per page are computed,
+  nearest the visible area first; an area light is one of them
+  (provisional, §7.3). Every emitter, lit or not, still glows.
 - **Sky.** Sun direction, sunlight colour, sky colour and daylight, from
   the device's local time through the shader pack's keyframes: the sun's
   direction from the sun's path, its colour and strength from `exterior`,
@@ -1306,6 +1313,7 @@ interface ShaderPack {
   softAir: boolean                   // block sampling: bloom and haze stay smooth
   levels?: number                    // block sampling: 3–8 light levels; absent = smooth
   reach: number                      // scales every light's radius
+  lightLimits: { reach: number; strength: number }   // the most a placed light may set (§5.9.5); Warm Cabin: 96 blocks, 1.5
   ambient: number                    // ambient strength
   occlusion: number                  // contact darkening strength
   shadow: { strength: number; softness: number }
@@ -1357,6 +1365,67 @@ interface ShaderPack {
   turns it off under low-power mode and below a measured device tier. Then
   the fallback draws the page, painted light marks included.
 - The checker judges both layers (§7.1); the visual review looks at both.
+
+#### 5.9.5 Light sources
+
+A light comes from blocks she places (§5.9, "Why light may be smoother
+than blocks"): where its emitting blocks are, and their colour. How it
+spreads is hers to set on the piece, as a game engine sets its lights:
+
+```ts
+interface LightSpec {               // the `light` of a placed piece (§4.5)
+  shape?: 'point' | 'spot' | 'area' // default 'point'
+  reach?: number                    // blocks; default: the blocks' own radius × pack.reach
+  core?: number                     // 0–0.9 of the reach at full strength; default 0
+  falloff?: number                  // 0.5–4, how fast it fades past the core; default 2
+  strength?: number                 // 0.25 up to pack.lightLimits.strength; default 1
+  aim?: number                      // spot: degrees, 0 = toward the page's right, 90 = down, never mirrored; default 90
+  cone?: number                     // spot: the cone's full angle, 10–150°; default 60
+  edge?: number                     // spot: 0–1, how soft the cone's edge is; default 0.3
+}
+```
+
+- **Shapes.**
+  - `point`: from the centre of the emitting cells, in every direction. A
+    table lamp, a candle.
+  - `spot`: from the same centre, only inside the cone around `aim`,
+    fading over its `edge`. A lamp over a sign, a beam onto a desk. The
+    cone is in the page's plane; light still rises from the emitter's
+    height, so a spot casts the same height-map shadows as a point.
+  - `area`: from the whole box of the emitting cells. Distance is
+    measured to the nearest point of that box, and light arrives from that
+    point, so a strip of glow blocks across the top of a room lights the
+    whole row beneath it, and a lit panel lights the wall in front of it.
+    An emitter that is not a box is lit as its box. An area light costs one
+    of the 4.
+- **Fading.** Within `core × reach` a light is at full strength; past it,
+  it fades as `(1 − smoothstep(core·reach, reach, d))^falloff` and is
+  zero at `reach`. The defaults (`core` 0, `falloff` 2) are the light of
+  0.6.1, so a piece without `light` looks as it did.
+- **Limits are the pack's, not hers to pass.** `ShaderPack.lightLimits`
+  gives the largest `reach` and `strength` (Warm Cabin: 96 blocks, 1.5). A
+  value past a limit, or outside a range above, is clamped, and the checker
+  warns (§7.1). Night stays night: lights add to the sky's floor, they
+  never lift the whole page by themselves.
+- **What is not hers.** The colour of a light is its blocks' colour, from
+  the pack (ADR-0004); a light needs emitting blocks, so there is no light
+  without a lamp; the sun, the windows and the page window stay the
+  platform's (§5.9.1). Switching a lamp on and off stays as it is: art with
+  an off and an on step, bound to `$sky` or to her data (§5.9.4).
+- **She can see it** (PRINCIPLES §2.5). Her view lists each light with its
+  shape and values, and says which lights the page computes and which,
+  past the 4, only glow (design_her_view §4.2). A picture at an `hour` shows
+  what they light (design_her_view §4.3.1).
+- **The fallback** (stage B, §5.1) applies the same shape, reach, core,
+  falloff and cone, in its quantized light steps, to every emitter; it has
+  no limit of 4.
+- **Bindings.** Every field may be bound, like any prop, so a spot can
+  follow the score's leader or a lamp can grow at dusk; a change is a
+  uniform update, not a rebuild of the buffers.
+- **The checker.** Text under the light is measured as before (§7.1). The
+  night advice names light first and, now that she can shape it, says how:
+  a light near the text, a longer reach or a larger core, or an area light
+  for a wide row (design_her_view §4.4).
 
 ### 5.10 Effects and transitions
 
@@ -1669,6 +1738,7 @@ measured.
 | Script-art redraws per page | 10 per second, each at most 40×40 blocks | 10 Hz updates all visible: P95 about 48 ms standard, 19 ms low-spec. 20 Hz at 40×40 dropped slots |
 | Data steps per literal art | 12 | Not a performance limit |
 | Art frame rates | 4, 6, 8 or 12 fps | 8 fps measured; 12 fps not yet measured |
+| Lights computed per page | 4, an area or spot light counting as one | Not yet measured with spot and area lights; measure on a physical phone before raising it |
 | Recompositing after a move | Only tiles the moved piece can reach | Desktop: median 0.6 ms for the 106×96 demo; not yet measured on a device |
 | Shader layer | All passes on, every frame | Production canvas, 106×96 dusk room, 2026-11-25: desktop Chrome 60 fps in both modes; standard emulator 40.8 continuous, 35.5 block (the spike measured 37.9 in the same session); low-spec emulator 53.0 continuous, 60.0 block. Drag to changed pixel, median of five: 7 / 26 / 46 ms; the light follows the finger on the UI thread while JS is busy. Not yet measured on a physical phone |
 | Lights computed per page | 4 | The spike's limit; more lights not yet measured |

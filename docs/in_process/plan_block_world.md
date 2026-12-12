@@ -1110,3 +1110,10 @@ engine 0.1.8, patch log 0.3.2, i18n 0.2.7, visual system 0.3.3.
 2. On a phone: the native status bar, the bar variants, and whether the
    band should let drags through.
 3. The design of her mind and memory, then the MVP loop end to end.
+---
+### Light sources she shapes
+**Date:** 2026-12-11
+**Author:** Claude
+**Change:** Before re-recording the demo's night, the author asked what lights exist. Only point lights from `glow` (radius 6) and `fire` (radius 4), scaled by Warm Cabin's `reach` of 7, at most 4 a page, each one point at its emitting cells' centre, fading as `(1 − smoothstep)²`: brightly lit only about 10 blocks around it. Windows give no light after sunset. A tall page cannot be lit, so the new night advice (plan_agent Track, 2026-12-10) could send her adding lamps that do not help. The author asked for engine-style lights she adjusts: shape, reach, bright core, falloff. Drafted design_block_world §5.9.5: a `light` on the placed piece, like `depth` (block properties stay the type's, §4.2.1); `point`, `spot` and `area`; pack limits on reach and strength; colour, the sun and windows stay as they are; defaults reproduce 0.6.1.
+**Result:** Approved by the author; design_block_world 0.7.0.
+**Next:** The author reviews §5.9.5; then the shader, the fallback, her view, her manual and the advice wording; then the demo is recorded again.

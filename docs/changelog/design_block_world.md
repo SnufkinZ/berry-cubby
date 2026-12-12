@@ -2,6 +2,16 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.7.0
+
+- §5.9.5 Light sources (designed, not built): a placed piece's `light`
+  sets its shape (`point`, `spot`, `area`), reach, bright core, falloff
+  and strength, and a spot's aim, cone and edge. The defaults reproduce
+  0.6.1. §4.5: the light belongs to the placement, like `depth`. §5.9.1:
+  lights take their shape from it; an area or spot light is one of the 4.
+  §5.9.3: `ShaderPack.lightLimits` (Warm Cabin: reach 96, strength 1.5).
+  §7.3: the light count is provisional for the new shapes.
+
 ## 0.6.1
 
 - §5.10.1: a page's pending build is dropped when her change removes the
