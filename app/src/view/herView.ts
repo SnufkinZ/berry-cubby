@@ -253,7 +253,7 @@ function relations(c: Ctx): string {
     const parent = c.parents.get(n.id);
     lines.push(`${parent ?? n.id} grows with ${exprText(n.for.in)} (${copies(r, n.id).length} items now)`);
   }
-  lines.push(...lightLines(r.pieces, id => r.nodes.get(id)?.light, r.screenRows ?? page.h));
+  lines.push(...lightLines(r.pieces, id => r.nodes.get(id)?.light, page.w, r.screenRows ?? page.h));
   for (const w of c.src.warnings?.(c.room, c.document) ?? []) lines.push(w);
   return lines.join('\n') || 'nothing on the page';
 }

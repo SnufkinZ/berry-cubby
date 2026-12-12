@@ -1,5 +1,5 @@
 import { WARM_CABIN_SHADER } from '../packs/warmCabinShader';
-import { coneFactor, lightFalloff, lightFromProps, lightOrigin, outOfRange, resolveLight } from '../lightSpec';
+import { coneFactor, lightFalloff, lightFromProps, lightOrigin, outOfRange, pickLights, resolveLight } from '../lightSpec';
 
 const pack = WARM_CABIN_SHADER;
 
@@ -51,4 +51,10 @@ it('reads a light from her props, and none when she sets none', () => {
   expect(lightFromProps({ light: 'spot', 'light-reach': 40, 'light-aim': 90, depth: 'near' })).toEqual({ shape: 'spot', reach: 40, aim: 90 });
   expect(lightFromProps({ light: 'beam', 'light-reach': 'far' })).toBeUndefined();
   expect(lightFromProps({ art: 'lamp' })).toBeUndefined();
+});
+
+it('picks the four lights nearest the screen by their emitting cells, in a stable order', () => {
+  const at = (id: string, y0: number, y1 = y0) => ({ id, box: { x0: 0, y0, x1: 0, y1 } });
+  const lights = [at('far', 500), at('a', 260), at('strip', 240, 600), at('b', 270), at('c', 280)];
+  expect(pickLights(lights, { x: 0, y: 0, w: 100, h: 250 }).map(l => l.id)).toEqual(['strip', 'a', 'b', 'c']);
 });

@@ -87,3 +87,44 @@ describe('stage B', () => {
     expect(run()).toEqual(run());
   });
 });
+
+describe('stage B, light she shapes (§5.9.5)', () => {
+  const W = 40, H = 30;
+  const wall = resolveArt(fill('paint:cream', W, H), P);
+  const lift = (s: ReturnType<typeof composite>, x: number, y: number) => (s.colour[y * W + x] !== wall.cells[y * W + x]!.colour ? 1 : 0);
+  const litCells = (s: ReturnType<typeof composite>) => {
+    let n = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) n += lift(s, x, y);
+    return n;
+  };
+  // An L of glow: a row along the top and a column down the left.
+  const L: Art = { grain: 'block', base: [{ w: 12, h: 12, legend: { a: 'glow:honey' },
+    rows: ['a'.repeat(12), ...Array(11).fill('a' + '.'.repeat(11))] }] };
+  const lamp = resolveArt(L, P);
+  const scene = (light?: object) => composite([{ raster: wall, x: 0, y: 0 }, { raster: lamp, x: 4, y: 4, ...(light && { light }) }], W, H, P);
+
+  it('lights a shaped piece as one light: an area from its cells, a point from their centre', () => {
+    const area = scene({ shape: 'area', reach: 6 });
+    const point = scene({ shape: 'point', reach: 6 });
+    // Below the far end of the top row: an area light reaches it, a point at the centre does not.
+    expect(lift(area, 15, 7)).toBe(1);
+    expect(lift(point, 15, 7)).toBe(0);
+    expect(litCells(area)).toBeGreaterThan(litCells(point));
+  });
+
+  it('casts one cone for a spot of many blocks, not one per block', () => {
+    const spot = scene({ shape: 'spot', reach: 20, aim: 90, cone: 30, edge: 0 });
+    // The centre of the L's cells is near (6.6, 6.6) on the page; straight below it is lit,
+    // well to the side at the same depth is outside the cone.
+    expect(lift(spot, 7, 22)).toBe(1);
+    expect(lift(spot, 20, 22)).toBe(0);
+  });
+
+  it('keeps the light of 0.6.1 for a piece with no shape: each block lights around itself', () => {
+    const plain = scene();
+    // Beside both far ends of the L, within a block's own radius (6) of them, and not between.
+    expect(lift(plain, 20, 5)).toBe(1);
+    expect(lift(plain, 5, 20)).toBe(1);
+    expect(lift(plain, 18, 18)).toBe(0);
+  });
+});

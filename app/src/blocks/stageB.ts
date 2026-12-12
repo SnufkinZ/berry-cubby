@@ -7,11 +7,11 @@
  * block, computed only from pack data.
  */
 import { resolveRef } from './catalog.ts';
-import { mix } from './colour.ts';
+import { format, mix, parse } from './colour.ts';
 import type { Raster } from './stageA.ts';
 import type { BlockRef, PackColour, RGB, StylePack, Surface } from './types.ts';
 import type { LightSpec } from './lightSpec.ts';
-import { coneFactor, FALLBACK_LIGHT, lightFalloff, resolveLight } from './lightSpec.ts';
+import { coneFactor, FALLBACK_LIGHT, lightFalloff, lightOrigin, resolveLight } from './lightSpec.ts';
 
 export interface Placed {
   raster: Raster;
@@ -187,28 +187,59 @@ export function composite(
   const levels = pack.light.levels;
   const lit = new Array<number>(n).fill(0);
   const tint: (RGB | null)[] = new Array(n).fill(null);
+  const light1 = (j: number, s: number, emit: RGB) => {
+    if (s > lit[j]) {
+      lit[j] = s;
+      tint[j] = emit;
+    }
+  };
+  // Blocks of a piece she gave no light shape each light around themselves, as before.
   for (let i = 0; i < n; i++) {
-    if (!light[i] || !ref[i]) continue;
+    if (!light[i] || !ref[i] || placed[owner[i]]?.light) continue;
     const emit = packColour(pack, ref[i]!)?.base;
     if (!emit) continue;
-    // Her shape for the piece, if she gave one; each emitting block lights by it (§5.9.5).
-    const spec = placed[owner[i]]?.light;
-    const shaped = spec ? resolveLight(spec, light[i], FALLBACK_LIGHT) : undefined;
-    const radius = shaped ? Math.ceil(shaped.reach) : light[i];
+    const radius = light[i];
     const ex = i % w;
     const ey = (i - ex) / w;
     for (let y = Math.max(0, ey - radius); y <= Math.min(h - 1, ey + radius); y++)
       for (let x = Math.max(0, ex - radius); x <= Math.min(w - 1, ex + radius); x++) {
         const j = y * w + x;
         if (j === i || mirrored[j] === null || light[j]) continue;
-        const d = Math.hypot(x - ex, y - ey);
-        const s = shaped
-          ? Math.ceil(Math.min(1, shaped.strength * lightFalloff(d, shaped) * coneFactor(x - ex, y - ey, shaped)) * levels - 1e-9) / levels
-          : lightStrength(d, radius, levels);
-        if (s > lit[j]) {
-          lit[j] = s;
-          tint[j] = emit;
-        }
+        light1(j, lightStrength(Math.hypot(x - ex, y - ey), radius, levels), emit);
+      }
+  }
+  // A piece she shaped is one light, as in the shader (§5.9.5): a point or spot from
+  // its emitting cells' centre, an area from their box, in the colour of its blocks.
+  // Both come from the whole raster, so every tile of the page agrees.
+  for (const p of placed) {
+    if (!p.light) continue;
+    const r = p.raster;
+    const ox = p.x + r.offset.x, oy = p.y + r.offset.y;
+    let sx = 0, sy = 0, count = 0, radius = 0;
+    const sum = [0, 0, 0];
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    r.cells.forEach((c, k) => {
+      const base = c?.light ? packColour(pack, c.ref)?.base : undefined;
+      if (!c || !base) return;
+      const cx = ox + (k % r.w), cy = oy + Math.floor(k / r.w);
+      sx += cx; sy += cy; count++;
+      box.x0 = Math.min(box.x0, cx); box.y0 = Math.min(box.y0, cy);
+      box.x1 = Math.max(box.x1, cx); box.y1 = Math.max(box.y1, cy);
+      radius = Math.max(radius, c.light);
+      parse(base).forEach((v, i) => (sum[i] += v));
+    });
+    if (!count) continue;
+    const shaped = resolveLight(p.light, radius, FALLBACK_LIGHT);
+    const source = { shape: shaped.shape, x: sx / count, y: sy / count, box };
+    const emit = format(sum.map(v => Math.round(v / count)) as [number, number, number]);
+    const reach = Math.ceil(shaped.reach);
+    for (let y = Math.max(0, Math.floor(box.y0) - reach); y <= Math.min(h - 1, Math.ceil(box.y1) + reach); y++)
+      for (let x = Math.max(0, Math.floor(box.x0) - reach); x <= Math.min(w - 1, Math.ceil(box.x1) + reach); x++) {
+        const j = y * w + x;
+        if (mirrored[j] === null || light[j]) continue;
+        const o = lightOrigin(x, y, source);
+        const f = shaped.strength * lightFalloff(Math.hypot(x - o.x, y - o.y), shaped) * coneFactor(x - source.x, y - source.y, shaped);
+        if (f > 0) light1(j, Math.ceil(Math.min(1, f) * levels - 1e-9) / levels, emit);
       }
   }
   for (let i = 0; i < n; i++) {

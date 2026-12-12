@@ -43,10 +43,16 @@ export const LIGHT_RANGES = {
   reach: [1, Infinity], core: [0, 0.9], falloff: [0.5, 4], strength: [0.25, Infinity], aim: [-Infinity, Infinity], cone: [10, 150], edge: [0, 1],
 } as const satisfies Record<Exclude<keyof LightSpec, 'shape'>, readonly [number, number]>;
 
-const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
+function clamp(v: number, [lo, hi]: readonly [number, number]) {
+  'worklet';
+  return Math.min(hi, Math.max(lo, v));
+}
+
+// These run on the UI thread too, inside centreLighting's worklet (CanvasEffects), so each is a worklet.
 
 /** Her spec, with its blocks' own radius as the default reach, inside every range and the pack's limits. */
 export function resolveLight(spec: LightSpec | undefined, blockRadius: number, pack: Pick<ShaderPack, 'reach' | 'lightLimits'>): Resolved {
+  'worklet';
   const s = spec ?? {};
   const num = (v: number | undefined, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
   return {
@@ -81,20 +87,23 @@ export function outOfRange(spec: LightSpec, pack: Pick<ShaderPack, 'lightLimits'
   return out;
 }
 
-const smoothstep = (a: number, b: number, x: number) => {
+function smoothstep(a: number, b: number, x: number) {
+  'worklet';
   if (b <= a) return x < a ? 0 : 1;
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
-};
+}
 
 /** Full strength within the core, then `(1 − smoothstep(core·reach, reach, d))^falloff`, zero at the reach. */
 export function lightFalloff(d: number, l: Pick<Resolved, 'reach' | 'core' | 'falloff'>): number {
+  'worklet';
   if (d >= l.reach) return 0;
   return (1 - smoothstep(l.core * l.reach, l.reach, d)) ** l.falloff;
 }
 
 /** A spot's cone: 1 inside, 0 outside, softened over its edge; 1 for other shapes. */
 export function coneFactor(dx: number, dy: number, l: Pick<Resolved, 'shape' | 'aim' | 'cone' | 'edge'>): number {
+  'worklet';
   if (l.shape !== 'spot' || (dx === 0 && dy === 0)) return 1;
   const toward = (Math.atan2(dy, dx) * 180) / Math.PI;
   const off = Math.abs(((toward - l.aim + 540) % 360) - 180);
@@ -104,6 +113,26 @@ export function coneFactor(dx: number, dy: number, l: Pick<Resolved, 'shape' | '
 
 /** Where light reaches a point from: the emitter's centre, or for an area the nearest point of its box. */
 export function lightOrigin(px: number, py: number, l: { shape: LightShape; x: number; y: number; box?: { x0: number; y0: number; x1: number; y1: number } }) {
+  'worklet';
   if (l.shape !== 'area' || !l.box) return { x: l.x, y: l.y };
   return { x: Math.min(l.box.x1, Math.max(l.box.x0, px)), y: Math.min(l.box.y1, Math.max(l.box.y0, py)) };
+}
+
+/** The lights the shader computes per page (§5.9.1); the rest only glow. */
+export const COMPUTED_LIGHTS = 4;
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/**
+ * The lights a page computes: nearest the visible area first, measured from
+ * each light's emitting cells, so a strip that reaches onto the screen counts
+ * as on it. The shader and her view both pick with this.
+ */
+export function pickLights<T extends { box: Box }>(lights: readonly T[], viewport: { x: number; y: number; w: number; h: number }): T[] {
+  const gap = (b: Box) => Math.hypot(
+    Math.max(viewport.x - b.x1, 0, b.x0 - (viewport.x + viewport.w)),
+    Math.max(viewport.y - b.y1, 0, b.y0 - (viewport.y + viewport.h)),
+  );
+  return lights.map((l, i) => ({ l, i, d: gap(l.box) })).sort((a, b) => a.d - b.d || a.i - b.i)
+    .slice(0, COMPUTED_LIGHTS).map(x => x.l);
 }

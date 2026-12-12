@@ -2,7 +2,7 @@ import { resolveRef } from './catalog.ts';
 import { makeSceneBuilder, TILE, type Piece, type Tick } from './playback.ts';
 import type { Raster } from './stageA';
 import type { DepthPlane, RGB, ShaderPack, StylePack } from './types';
-import type { LightSpec } from './lightSpec.ts';
+import { pickLights, type LightSpec } from './lightSpec.ts';
 import { blendRgb, hourInterval, windowSkyAt } from './windowLightSky.ts';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -236,11 +236,6 @@ export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
           }
           scene.tiles.push(tile);
         }
-      const distance = (l: Light) =>
-        Math.hypot(
-          Math.max(viewport.x - l.x, 0, l.x - viewport.x - viewport.w),
-          Math.max(viewport.y - l.y, 0, l.y - viewport.y - viewport.h),
-        );
       for (const e of entries) {
         const light = emitter(e.raster);
         if (!light) continue;
@@ -259,8 +254,7 @@ export function makeShaderBuilder(pack: StylePack, reuseRasters = false) {
           localY: y - e.piece.y,
         });
       }
-      scene.lights.sort((a, b) => distance(a) - distance(b));
-      scene.lights.length = Math.min(scene.lights.length, 4);
+      scene.lights = pickLights(scene.lights, viewport);
       return scene;
     },
   };
