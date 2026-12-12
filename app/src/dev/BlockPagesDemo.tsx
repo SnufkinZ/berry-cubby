@@ -8,10 +8,19 @@ import { platform } from '../engine/platform';
 import { setDevOverrides, setLanguagePreference } from '../i18n';
 import { PageSettings } from '../render/blocks/pageSettings';
 import { RoomView } from '../render/RoomView';
-import { roomSource } from '../shell/roomHistory';
+import { openBlueprint } from '../history/packages';
+import type { RoomPackageSource } from '../engine/host/layer';
+import { roomHistory } from '../shell/roomHistory';
 import { rooms } from './rooms/generated';
 
-const logic = createEngine(platform, rooms, undefined, deviceStore, roomSource);
+// Development rooms are not in the room catalog, so they open from their blueprints here,
+// with their art kept in the room history as any blueprint's is.
+const devSource: RoomPackageSource = {
+  readArt: hash => roomHistory.readArt(hash),
+  resolve: blueprint => openBlueprint(roomHistory, blueprint, true),
+  subscribe: (room, changed) => roomHistory.onChange((id, entry) => { if (id === room && entry.kind !== 'create') changed(); }),
+};
+const logic = createEngine(platform, rooms, undefined, deviceStore, devSource);
 function previewClock() {
   let hour = 12;
   const listeners = new Set<() => void>();
@@ -23,7 +32,7 @@ function previewClock() {
     },
   };
   return {
-    logic: createEngine(platform, rooms, undefined, deviceStore, roomSource, clock),
+    logic: createEngine(platform, rooms, undefined, deviceStore, devSource, clock),
     change(next: number) {
       hour = next;
       listeners.forEach(listener => listener());
@@ -38,6 +47,7 @@ export function BlockPagesDemo() {
   const [outlined, setOutlined] = useState(false);
   const [sample, setSample] = useState('practice-board');
   const [zoom, setZoom] = useState(1);
+  const [shader, setShader] = useState(true);
   const [problem, setProblem] = useState('');
   function choice(name: string, select: () => void) {
     return (
@@ -55,6 +65,8 @@ export function BlockPagesDemo() {
         {choice('Chalk', () => setSample('today-chalk'))}
         {choice('Home', () => setSample('today-home'))}
         {choice('Sky lamp', () => setSample('sky-lamp'))}
+        {choice('Lights', () => setSample('lights'))}
+        {choice(shader ? 'Shader off' : 'Shader on', () => setShader(!shader))}
         {choice('Day', () => setTime(12))}
         {choice('Dusk', () => setTime(18))}
         {choice('Night', () => setTime(0))}
@@ -79,13 +91,13 @@ export function BlockPagesDemo() {
       </View>
       {!!problem && <Text>{problem}</Text>}
       <View style={{ flex: 1, width: 320, maxWidth: '100%' }}>
-        <PageSettings.Provider value={{ pack: WARM_CABIN, hour, zoom }}>
+        <PageSettings.Provider value={{ pack: WARM_CABIN, hour, zoom, shader }}>
           <RoomView
-            key={sample + String(outlined)}
+            key={sample + String(outlined) + String(shader)}
             room={{ id: sample === 'practice-board' && outlined ? 'practice-board-outline' : sample }}
             kind="app"
-            logic={sample === 'sky-lamp' ? preview.logic : logic}
-            onProblem={(p) => setProblem(p.code + ' ' + p.detail)}
+            logic={sample === 'sky-lamp' || sample === 'lights' ? preview.logic : logic}
+            onProblem={(p) => setProblem(prev => (prev ? prev + '\n' : '') + p.code + ' ' + p.detail)}
           />
         </PageSettings.Provider>
       </View>
