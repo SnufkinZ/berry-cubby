@@ -39,6 +39,12 @@ export default function Dev() {
             </Pressable>
           ))
           : null}
+        {Platform.OS === 'web' ? (
+          // Lines 1 to 3 play from the shipped recording; line 4 on is taken live.
+          <Pressable onPress={() => recordDemo('en', 3)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}>
+            <Text>{t('demo.record_en_from', { line: 4 })}</Text>
+          </Pressable>
+        ) : null}
         <Link href="/block-canvas-spike" style={{ paddingHorizontal: 12, paddingVertical: 6 }}>Canvas benchmark</Link>
       </View>
       {tab === 'gallery' ? <Gallery /> : tab === 'blocks' ? <BlocksDemoLoader /> : tab === 'pages' ? <BlockPagesDemo /> : tab === 'shader' ? <ShaderSpikeLoader /> : <TraceView />}

@@ -50,26 +50,33 @@ interface Saved {
   taken?: DemoRecording;
   /** The line being played, until it ends: a reload in between cuts it. */
   started?: number;
+  /** Recording: the first line taken live; the lines before it are the shipped recording's. */
+  liveFrom?: number;
 }
 
-/** Development only: the language the author is recording, set before entering the demo. */
-function recordingLanguage(): DemoLanguage | null {
+/** Development only: the language the author is recording and its first live line, set before entering the demo. */
+function recordingFlag(): { language: DemoLanguage; from: number } | null {
   if (!__DEV__ || Platform.OS !== 'web') return null;
   try {
-    const value = globalThis.sessionStorage?.getItem(RECORD_FLAG);
-    return value === 'en' || value === 'zh' ? value : null;
+    const [language, from] = (globalThis.sessionStorage?.getItem(RECORD_FLAG) ?? '').split('@');
+    return language === 'en' || language === 'zh' ? { language, from: Number(from) || 0 } : null;
   } catch {
     return null;
   }
 }
 
-/** Starts a fresh demo that records the author's run (development, web). */
-export function recordDemo(language: DemoLanguage) {
-  globalThis.sessionStorage?.setItem(RECORD_FLAG, language);
+/**
+ * Starts a fresh demo that records the author's run (development, web). From
+ * a later line, the lines before it play from the shipped recording, with its
+ * character and date, and are kept as they are.
+ */
+export function recordDemo(language: DemoLanguage, from = 0) {
+  globalThis.sessionStorage?.setItem(RECORD_FLAG, from > 0 ? `${language}@${from}` : language);
   enterDemo();
 }
 
-const recordingIn = DEMO ? recordingLanguage() : null;
+const recordFlag = DEMO ? recordingFlag() : null;
+const recordingIn = recordFlag?.language ?? null;
 let saved: Saved | null = null;
 let player: DemoPlayer | null = null;
 let builtFor: DemoLanguage | null = null;
@@ -118,7 +125,7 @@ function build() {
   }
   player = new DemoPlayer({
     recording: r,
-    ...(recordingIn && { live: innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile), keepThought) : appModelClient(currentProfile) }),
+    ...(recordingIn && { live: innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile), keepThought) : appModelClient(currentProfile), liveFrom: saved.liveFrom }),
     total: saved.taken ? DEMO_SCRIPT[saved.taken.language].length : r.lines.length,
     line: saved.line,
     cut: saved.started !== undefined && saved.started >= saved.line,
@@ -155,7 +162,12 @@ async function load() {
   saved = raw ? (JSON.parse(raw) as Saved) : { line: 0 };
   if (recordingIn && !saved.taken) {
     saved.language = recordingIn;
-    saved.taken = { v: DEMO_RECORDING_VERSION, language: recordingIn, character: '', date: today(), lines: [] };
+    const shipped = RECORDINGS[recordingIn];
+    const from = Math.min(recordFlag?.from ?? 0, shipped?.lines.length ?? 0);
+    saved.taken = from > 0 && shipped
+      ? { ...shipped, lines: JSON.parse(JSON.stringify(shipped.lines.slice(0, from))) as DemoRecording['lines'] }
+      : { v: DEMO_RECORDING_VERSION, language: recordingIn, character: '', date: today(), lines: [] };
+    if (from > 0) saved.liveFrom = from;
     persist();
   }
   build();
@@ -167,9 +179,9 @@ async function load() {
 
 if (DEMO) void load();
 
-/** The character the recording was made with, to choose at start; none while recording. */
+/** The character the recording was made with, to choose at start; none while recording from the first line. */
 export function demoCharacter(): string | null {
-  if (!saved || saved.taken) return null;
+  if (!saved || (saved.taken && !saved.liveFrom)) return null;
   return planned()?.character || null;
 }
 
@@ -249,7 +261,7 @@ export function demoClient(): ModelAdapter {
 
 /** Development: the finished recording, with the character it was made with. */
 export function takenRecording(character: string): DemoRecording | null {
-  return saved?.taken ? { ...saved.taken, character } : null;
+  return saved?.taken ? { ...saved.taken, character: saved.taken.character || character } : null;
 }
 
 export function subscribeDemo(listener: () => void) {

@@ -50,6 +50,8 @@ export interface PlayerOptions {
   recording: DemoRecording;
   /** Recording: the real model. */
   live?: ModelAdapter;
+  /** Recording: the first line taken live; the lines before it play as recorded. */
+  liveFrom?: number;
   /** The app's own notice, never her words (PRINCIPLES §2.2): a typed message, or the demo stopping. */
   note: (what: DemoNote) => void;
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -83,7 +85,12 @@ export class DemoPlayer {
     this.line = o.line ?? 0;
     this.phase = o.cut ? 'off' : this.line >= o.total ? 'done' : 'ready';
     // Recording, after a reload: the author may still write more for the last line.
-    if (o.live && !o.cut && this.line > 0) this.current = this.line - 1;
+    if (this.liveAt(this.line - 1) && !o.cut) this.current = this.line - 1;
+  }
+
+  /** Recording: whether a line is taken from the real model rather than played. */
+  private liveAt(line: number | null): boolean {
+    return !!this.o.live && line !== null && line >= 0 && line >= (this.o.liveFrom ?? 0);
   }
 
   get recording() {
@@ -107,7 +114,7 @@ export class DemoPlayer {
   /** The line is being sent now; its turn's first call belongs to it. */
   begin(line: number, words: ScriptLine) {
     this.pending = line;
-    if (this.o.live) this.o.recording.lines[line] = { ...words, calls: [] };
+    if (this.liveAt(line)) this.o.recording.lines[line] = { ...words, calls: [] };
     this.set('playing');
   }
 
@@ -129,10 +136,10 @@ export class DemoPlayer {
     if (start === 'user' && this.following) {
       // The follow-up the app sent: the line goes on.
       this.following = false;
-    } else if (start === 'user' && this.pending === null && this.o.live && this.current !== null) {
+    } else if (start === 'user' && this.pending === null && this.liveAt(this.current)) {
       // Recording: the author wrote more after the line; it belongs to the line.
       this.said = lastWords(req);
-      this.line = this.current;
+      this.line = this.current!;
       this.set('playing');
     } else if (start === 'user') {
       if (this.pending === null) {
@@ -150,7 +157,7 @@ export class DemoPlayer {
       return;
     }
     if (start === 'allowed' || start === 'declined') this.set('playing');
-    if (this.o.live) yield* this.record(this.o.live, req, start, signal);
+    if (this.liveAt(this.current)) yield* this.record(this.o.live!, req, start, signal);
     else yield* this.play(req, start, signal);
   }
 

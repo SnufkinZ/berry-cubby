@@ -219,3 +219,29 @@ it('still takes a follow-up for the last line after a reload while recording', a
   expect(notes).toEqual([]);
   expect(taken.lines[0].calls.at(-1)?.said).toBe('more');
 });
+
+it('records from a later line: the lines before it play as recorded, the rest are taken live', async () => {
+  const taken: DemoRecording = { ...RECORDING, lines: RECORDING.lines.slice(0, 3) };
+  let asked = 0;
+  const live: ModelAdapter = { kind: 'openai-responses', async *stream() { asked++; yield { kind: 'message', text: 'new lamps' }; yield { kind: 'done', stop: 'end' }; } };
+  const p = makePlayer({ recording: taken, live, liveFrom: 3 });
+  p.begin(0, RECORDING.lines[0]);
+  expect(words(await run(p, req(user('one'))))).toEqual(['noted']);
+  // A message typed during a played line is not a follow-up to record.
+  await run(p, req(user('one'), user('more')));
+  expect(notes).toEqual(['not_the_line']);
+  p.begin(1, RECORDING.lines[1]);
+  await run(p, req(user('two')));
+  await run(p, req(user('two'), call('a'), output('a', true)));
+  p.begin(2, RECORDING.lines[2]);
+  await run(p, req(user('three')));
+  await run(p, req(user('three'), call('b'), output('b', true, 'waiting for consent: c1')));
+  await run(p, req(system('[They allowed what you asked: x]')));
+  expect([p.phase, p.line, asked]).toEqual(['ready', 3, 0]);
+  p.begin(3, RECORDING.lines[3]);
+  expect(words(await run(p, req(user('four'))))).toEqual(['new lamps']);
+  await run(p, req(user('four'), user('brighter')));
+  expect(asked).toBe(2);
+  expect(taken.lines.slice(0, 3)).toEqual(RECORDING.lines.slice(0, 3));
+  expect(taken.lines[3].calls.map((c) => c.said ?? null)).toEqual([null, 'brighter']);
+});

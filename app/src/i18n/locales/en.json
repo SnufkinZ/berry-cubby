@@ -403,6 +403,7 @@
     "try_note": "Watch {{name}} set up a game night, with no key. Nothing of yours is touched.",
     "record_en": "Record the demo (English)",
     "record_zh": "Record the demo (Chinese)",
+    "record_en_from": "Record the demo (English) from line {{line}}",
     "to_line": "Next line",
     "open_room": "Open",
     "hint_start": "Tap the line below to begin. To see the whole demo, let {{name}}'s changes stand: undoing or declining one ends it.",
