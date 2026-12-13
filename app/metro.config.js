@@ -42,7 +42,7 @@ if (!writeHead.isolated) {
   http.ServerResponse.prototype.writeHead = function (...args) {
     if (!this.headersSent) {
       if (!this.hasHeader('Cross-Origin-Opener-Policy')) this.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-      if (!this.hasHeader('Cross-Origin-Embedder-Policy')) this.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+      if (!this.hasHeader('Cross-Origin-Embedder-Policy')) this.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     }
     return writeHead.apply(this, args);
   };

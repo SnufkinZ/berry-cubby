@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.8.1
+> **Version:** 0.8.2
 > **Status:** Partially built (everything but the Anthropic, Gemini and OpenAI-chat adapters)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -798,8 +798,11 @@ so the demo replays the recording's world:
 **The public site.** A web export of the app, served by a static host that can
 set headers, since the engine needs cross-origin isolation
 (`Cross-Origin-Opener-Policy: same-origin`,
-`Cross-Origin-Embedder-Policy: credentialless`, as `metro.config.js` sets in
-development); GitHub Pages cannot. A build flag marks the export as the site,
+`Cross-Origin-Embedder-Policy: require-corp`, as `metro.config.js` sets in
+development); GitHub Pages cannot. `credentialless` is not used: Safari does
+not isolate a page with it, so the engine cannot run there. With
+`require-corp` everything the page loads comes from its own origin, or from a
+host that allows embedding. A build flag marks the export as the site,
 so a first visit opens the demo. The host and its account are the author's.
 
 **Not in W9:** the window that types her code as she writes it; recordings
