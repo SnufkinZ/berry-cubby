@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.6.2
+> **Version:** 0.6.3
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -631,6 +631,8 @@ this section uses: peeking, standing, walking, being dragged and pinned;
   user's: `action-primary` with `ink-on-accent`), so readability does not
   depend on the room underneath.
 - The input is not focused on open, so the history is visible first.
+- In the demo, the input row carries the demo's bar and next line, as
+  Chat's does (design_agent §4.10).
 - **Close:** tap the scrim above the history, swipe down, or back.
 - **"Open Chat"** closes the dialog and **pushes** Chat above the current
   page, at the same point in the conversation; back returns to that page.

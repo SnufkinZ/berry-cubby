@@ -1,7 +1,7 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.2.8
+> **Version:** 0.2.9
 > **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
@@ -62,6 +62,7 @@ translation keys, her content does not.
 | Bundled Today and her room | `rooms.today.*` and `rooms.me.*` in the locale files; room titles use the shell configuration |
 | Navigation chrome and accessibility labels, including the profile menu's `shell.arrange_page` and `shell.arrange_done`, and the development setting `shell.navigation_bar` with `shell.navigation_pack`, `shell.navigation_pixel` and `shell.navigation_smooth` | `shell.*`; interpolate her display name where required. Until the meeting flow supplies a name, use `companion.placeholder_name` |
 | Body movement and pinning | `shell.body_*` supplies movement actions, the pin menu, the pinned announcement with her name, and input hints for touch and keyboard users |
+| The demo's bar, hints and notices (design_agent §4.10) | `demo.*`, interpolating her name and a room's title; the script's lines are the recording's, not keys |
 | Fixed text in development sample rooms (`app/src/dev/rooms/`) | Translation keys under the `rooms.` namespace, like system text |
 | Typography per script, text layout, font scaling | The visual system ([design_visual_system.md](design_visual_system.md)), reading the current script from this module |
 | Layout direction (LTR/RTL) | This module decides it; components use start/end, never left/right |

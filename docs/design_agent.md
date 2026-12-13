@@ -1,11 +1,11 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.8.0
-> **Status:** Partially built (everything but the demo mode and the Anthropic, Gemini and OpenAI-chat adapters)
+> **Version:** 0.8.1
+> **Status:** Partially built (everything but the Anthropic, Gemini and OpenAI-chat adapters)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
-> **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`
+> **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`, `app/src/demo/**`, `app/src/profile/**`
 
 The binding that replaces the placeholder reply in the interim conversation
 store (design_navigation §4.7) belongs to this doc.
@@ -373,7 +373,7 @@ prefix cache covers as much as possible:
 
 | # | Layer | Role | Changes when |
 |---|---|---|---|
-| 1 | **Constitution**: what she is, her world (rooms, blocks, records), how she speaks (plain chat, no markdown headings), the service floors (SPEC §7), the safety floors (SPEC §8), how to use tools and when to ask | instructions | app update |
+| 1 | **Constitution**: what she is, her world (rooms, blocks, records), what she can do for people (notebook, planner, reminders, rooms, music) and that she acts on it, how she speaks (plain chat, briefly, no markdown headings, no lectures, disclaimers or narrated app steps), the service floors (SPEC §7), the safety floors (SPEC §8), how to use tools and when to ask | instructions | app update |
 | 2 | **Persona**: the character card. Name, sex, temperament, voice, a few example exchanges | developer | the character changes |
 | 3 | **Manual index**: one line per manual chapter (building system §15), read with `manual.read` | developer | app update |
 | 4 | **What I know**: `memory/summary.md` (§4.8), at most 8 KB | developer | consolidation runs (§5.6) |
@@ -398,6 +398,10 @@ prefix cache covers as much as possible:
   last one carries the moment block.
 - The prompts are written in English. She answers in the user's language
   (SPEC: the design must work for any language).
+- The manual's `helping` chapter maps what people ask to what her tools can
+  meet: remembering, their planner, reminders, lists, games, a room for the
+  evening. A room is a place with a look of its own, built, looked at and
+  fixed over a few rounds; a room in use goes in the dock.
 
 ### 4.5 Tools
 
@@ -533,7 +537,7 @@ shows her exactly what she placed.
 - A `room.change` that returns `needs-consent` becomes a consent request.
   `stale` returns the new head, and she views again before retrying.
   `pinned` names the pinned nodes.
-- After 3 failing `room.change` calls on the same room in one turn, the tool
+- After 6 failing `room.change` calls on the same room in one turn, the tool
   refuses further changes to that room for the rest of the turn. It tells her
   to stop and write down what she learned in `notebook/` (building system
   §12, "she abandons the change").
@@ -679,16 +683,16 @@ music and the whole home at once:
 
 | # | Time | The user's line (English / Chinese) | What it shows |
 |---|---|---|---|
-| 1 | 15:00 | "Friends are coming over Saturday for board games. Oh, Jay is allergic to peanuts." / "周六朋友来家里玩桌游。对了，阿杰花生过敏。" | She remembers; Saturday goes into Today |
-| 2 | 16:30 | "Make me a snack list, budget 300." / "帮我列个零食清单，预算 300 块。" | A list with prices and a running total; she leaves out peanuts and says why; buying it becomes a task with a Saturday-morning reminder |
-| 3 | 18:00 | "And a scoreboard. Whoever wins gets their own victory tune." / "再做个积分榜，谁赢了要有专属胜利音乐。" | A game room: pixel faces, a crown for the leader, a tune she composes, played when the lead changes |
-| 4 | 18:40 | "It's getting dark. Turn the place into a game night, and light some lamps." / "天快黑了，把家里布置成桌游夜，点上灯。" | A room redone for the evening, lit by her lamps, with a background piece that plays across rooms |
+| 1 | 15:00 | "Friends are coming over Saturday for board games. Oh, Jay is allergic to peanuts." / "周六朋友来家里玩桌游。对了，阿杰花生过敏。" | She remembers the allergy; Saturday goes into Today |
+| 2 | 16:30 | "Make me a snack list, budget 300." / "帮我列个零食清单，预算 300 块。" | A tickable list with prices and a running total; she leaves out peanuts and says why; dressed as a gingham snack table |
+| 3 | 18:00 | "And a scoreboard. Whoever wins gets their own victory tune." / "再做个积分榜，谁赢了要有专属胜利音乐。" | A scoreboard in the dock: pixel faces, a crown for the leader, a tune she composes for each player, played for the winner |
+| 4 | 18:40 | "It's getting dark. Turn the place into a game night, and light some lamps." / "天快黑了，把家里布置成桌游夜，点上灯。" | The rooms redone for the evening, lit by lights she shapes, brightening as it gets dark |
 | 5 | 20:00 | "Perfect, thank you!" / "完美，谢谢你！" | Her closing words, at night under the lamps |
 
 The times are the demo's local clock (below). The day moves from afternoon
 through dusk (lines 3 and 4, the longest builds) into night, so the sky and
-her lamps show. Which room line 4 redoes, and its words, are settled in the
-rehearsal with the real model.
+her lamps show. The table's last column is what the English recording shows;
+her words and rooms are the model's, so another recording may differ.
 
 Between lines the viewer may use what she built: tick a snack, tap a winner.
 A record the viewer changes has a new `updatedAt`, so a later recorded write
@@ -725,41 +729,68 @@ so the demo replays the recording's world:
   source, so they cannot shift hers.
 
 **Recordings.**
-- One per language: English and Chinese; other languages play English.
-- A recording holds the start time, the character, the script's lines and,
+- One recording, in English: the demo is for English-speaking viewers, and
+  every language plays it. The script keeps its Chinese lines, so a Chinese
+  recording can be added later without changing the player.
+- A recording holds the start date, the character, the script's lines and,
   per model call, its events with their times (milliseconds from the call's
-  start) and whether each tool output the call was given succeeded. It holds
-  no requests, so no prompt and nothing but the script's words. Reasoning
-  items are left out: a replay never sends them back.
+  start), whether each tool output the call was given succeeded, and what
+  started the call (the line, a consent answer, or nothing for a call after
+  tool outputs). It holds no requests, so no prompt and nothing but the
+  script's words. Reasoning items are left out: a replay never sends them
+  back.
 - A development page makes them: a fresh demo profile with the author's key
-  and the recorder on; it shows the next line to send and saves the file at
-  the end. Each line must finish within the turn caps (§5.2); a line that
-  does not is rephrased or split, the caps stay.
+  and the recorder on; the bar shows the next line to send and saves the
+  file at the end. Each line must finish within the turn caps (§5.2); a line
+  that does not is rephrased or split, the caps stay.
+- **Follow-ups.** What the author writes after a line, before sending the
+  next, belongs to that line: it is kept with the call it starts. A replay
+  sends it by itself once her words before it have arrived, and the bar
+  says it comes from the recording.
+- **From a later line.** The page can also record from a given line on: the
+  lines before it play from the shipped recording, with its character and
+  date, and are kept as they are; the rest are taken live. So a late line can
+  be taken again without retaking the ones before it.
 - They are made on the web, where her scripts are on (plan_her_scripts §10).
   Where her scripts are off, the demo is not offered.
 
 **Playing.**
+- Entering opens the demo on Chat, where the first line waits.
 - A thin bar shows the demo's place and ways out: "Demo · 2/5 · Start again ·
-  Use your own key".
-- The next line is offered above the input; a tap sends it. That tap also
-  starts the audio context, since the browser allows sound only after a tap. A typed message
-  that is not the next line gets a fixed localized reply: this is a recorded
-  demo; finish it, or use your own key.
-- A replay model client plays the recorded calls in order, at their recorded
-  pace with two limits: the wait before a call's first event is at most
-  1.2 s, and text arrives at least as fast as 40 characters a second. Tools
-  run at their own pace, so her builds play as usual (design_block_world
-  §5.10.1).
+  Use your own key". The count includes the line playing or waiting on a
+  consent.
+- The bar sits in the input when the input is on screen (Chat, or her
+  dialog), with the next line offered above the input; a tap sends it. On
+  other pages it floats above the dock, or at the bottom where there is no
+  dock, with a "Next line" button that opens Chat when the line is ready.
+  The viewer can drag it anywhere. The tap that sends a line also starts the
+  audio context, since the browser allows sound only after a tap.
+- **Hints** under the bar, one or two at a time: before the first line, that
+  undoing or declining her changes ends the demo (worded for Chat or for
+  elsewhere); while a recorded follow-up plays, that it comes from the
+  recording; when she finishes a build in a room the viewer has not opened
+  since, which room, with a button that opens it.
+- A typed message that is not the next line gets the app's fixed localized
+  notice under the bar, never her words: this is a recorded demo; tap the
+  next line, or use your own key. She stays quiet and the script goes on.
+- A replay model client plays the recorded calls in order, at their
+  recorded pace with two limits: the wait before an event that is not text
+  is at most 150 ms, and text arrives at least as fast as 40 characters a
+  second. Tools run at their own pace, so her builds play as usual
+  (design_block_world §5.10.1). The demo's checks wait up to 120 s, so a
+  slower device gives the recorded result instead of a timeout.
 - A build on a page that is not on screen waits, as anywhere, and plays when
   the viewer opens that page; the dock marks the room (design_block_world
-  §5.10.1). The demo does not move the viewer.
-- Consent asks as usual. Before each recorded call is played, the tool
-  outputs the live turn has produced are compared, in order, with the
-  recorded ones (succeeded or not). If they differ, as when the viewer
-  declines what the recording allowed or undoes her room before the next
-  line, the demo stops there: she says a fixed localized line that the demo
-  went off script, offering to start again or to use your own key. What
-  changed stays, and Undo still works.
+  §5.10.1). The demo does not move the viewer; the hint above names the
+  room.
+- Consent asks as usual. Before each recorded call is played, what started
+  it and the tool outputs the live turn has produced are compared, in order,
+  with the recorded ones (succeeded or not). If they differ, as when the
+  viewer declines what the recording allowed or undoes her room before the
+  next line, the demo stops there, with the app's fixed localized notice that
+  the demo went off script, offering to start again or to use your own key.
+  What changed stays, and Undo still works. A reload in the middle of a line
+  stops it the same way.
 - **After the last line** the same two choices show: start again, or use
   your own key. Using your own key leaves the demo and opens the settings at
   the key field; from there it is the ordinary app.
@@ -844,7 +875,7 @@ A **model profile** names an adapter, a base URL, a key and two models:
 
 | Purpose | Model | Effort |
 |---|---|---|
-| Chat and work turns, message, consent and wake turns | `main` | `low`; raised by the work level, below |
+| Chat and work turns, message, consent and wake turns | `main` | `medium` for a turn the user's message starts, else `low`; raised by the work level, below |
 | The first-open-of-the-day greeting | `aux` | `low` |
 | Compaction (§5.4) | `aux` | `low` |
 | Memory phase 1 (§5.6) | `aux` | `low` |
@@ -854,11 +885,12 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 `aux = gpt-6.1-terra`. Other providers ship as unverified profile templates
 (§4.3.2), and the user fills in the key and model ids.
 
-- **Work level.** A turn starts at `low`. After her first `room.view`,
-  `room.change` or `manual.read` in a turn, the rest of that turn's requests
-  use `medium`. After a `room.change` the checker refuses, they use `high`.
-  The level never goes down within a turn. It changes only the request's
-  effort, so the prompt prefix and its cache are unaffected.
+- **Work level.** A turn starts at the level in the table. A tool may raise
+  it for the rest of the turn: `room.view` and `manual.read` to `medium`;
+  building or drafting a room (`room.change`, `room.create`), or a change
+  the checker refuses, to `high`. The level never goes down within a turn.
+  It changes only the request's effort and output budget (4,096 tokens at
+  `low`, 16,000 above), so the prompt prefix and its cache are unaffected.
 - `gpt-6.2-sol` does not accept effort `none`; `low` is its floor. A model
   without effort levels ignores the work level.
 - **Greeting.** On the first `app-opened` of a local day, a greeting turn
@@ -876,7 +908,9 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
   names as the model ids; its v1 API takes the same Responses requests and
   the same `Bearer` key. A base URL must be `https`. It has no moderation
   endpoint, so the crisis floor runs on its rules alone there (§5.8); the
-  setting says so.
+  setting says so. An Azure base URL that stops short of `/openai/v1` fails
+  every call as if the network were down (its 404 has no CORS header on the
+  web), so the setting names the full address and offers to use it.
 
 ### 4.13 There is one of her
 
@@ -928,7 +962,7 @@ place at a time, does one thing at a time, and moves between places.
 6. Sample (§4.3). Stream the text out.
 7. If the response holds tool calls, run them one by one in order, append
    each output, and go to 5. If it holds none, the turn is `done`.
-8. **Caps.** A turn may make at most 12 sampling requests and 24 tool calls.
+8. **Caps.** A turn may make at most 40 sampling requests and 80 tool calls.
    When either is reached, one last request runs with `tool_choice: "none"`,
    so she can tell the user where she got to. The turn then ends with
    `step-cap`.
@@ -1210,9 +1244,13 @@ build. No classifier is used (§8).
   own design.
 - **Her view, the checker and its size classifier** are specified in
   [design_her_view.md](design_her_view.md), which `room.view` and
-  `room.change` depend on. It has no code yet.
+  `room.change` depend on.
 - **More of her building.** Source patches and data-schema patches, her undo
   of her own changes, and blueprints.
+- **An inner voice.** A development spike, off by default, web only: she
+  speaks through a `say` tool whose thought comes before her words and is
+  never shown, kept in history or recorded. Whether it ships waits on its own
+  design.
 - **Live verification of the non-OpenAI adapters.** Until then they are
   fixture-tested only (§4.3.2).
 - Web search; images in chat.

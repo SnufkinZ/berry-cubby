@@ -1,13 +1,11 @@
 # Her View, the Checker and the Size Classifier
 
 > **Scope:** The on-device machinery between her and a room. It covers: the trial render that lays a room out without showing it; her view of a room, as text; the checker that every structural patch (hers, and the user's from arrange mode) passes before it is committed, in three layers (structure, vocabulary and art, rendered layout); the findings she reads back; and the size classifier that decides whether her change is small or major.
-> **Version:** 0.2.1
-> **Status:** Approved for implementation
+> **Version:** 0.3.0
+> **Status:** Built, but the optional visual review (§4.7)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [design_building_system.md](design_building_system.md) §11–§15; [design_block_world.md](ui/design_block_world.md) §4.10, §7.1, §7.2; [design_renderer.md](ui/design_renderer.md) §4.1, §4.4, §5.3; [design_patch_log.md](design_patch_log.md) §4.4, §4.6, §5.2; [design_data_layer.md](design_data_layer.md) §4.1, §4.4; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.3; [design_agent.md](design_agent.md) §4.5, §4.6; [PRINCIPLES.md](PRINCIPLES.md) §2, §2.5
 > **Location:** `docs/design_her_view.md`
-
-No code exists yet. When built, this doc will claim the view and checker
-code (`app/src/view/` and `app/src/checker/`).
+> **Code:** `app/src/view/**`, `app/src/checker/**`
 
 ---
 
@@ -218,6 +216,11 @@ when empty, and `me` for her figure.
 - the free space below and beside each top-level node, in blocks;
 - overlaps, and which node draws on top;
 - lists whose height follows their data;
+- the page's lights (block world §5.9.5): one line per piece that gives
+  light, with where it is, its shape and values as the shader resolves them
+  (pack limits applied), whether they are the blocks' own or set on the
+  piece, and whether it lights the page or only glows because the page
+  computes only its nearest lights;
 - the warnings from the head's last check.
 
 **`data`**: for each record type in the room's manifest (data layer §4.4),
@@ -290,6 +293,7 @@ interface CheckResult {
   ok: boolean                 // no errors in any layer
   errors: Finding[]
   warnings: Finding[]
+  advice: Finding[]           // never blocks; read after the warnings (§4.5)
   size: Size                  // §4.6; 'small' when actor is 'user'
   sizeReasons: string[]
   checked: Variant[]          // the variants layer 3 ran in
@@ -334,6 +338,7 @@ If layer 1 fails, layers 2 and 3 do not run.
 | `depth` | At most the depth cap per cell (block world §7.3) | error |
 | `data-steps` | Neighbouring steps differ by at least 12 blocks | warning |
 | `pairing` | The text colour is recommended on the block beneath it (`allowedText`) | warning |
+| `light-range` | A light's values set on a piece are within the pack's ranges and limits (block world §5.9.5); the finding names the value used instead | warning |
 | `one-me` | At most one `me` per page | error |
 | `icon-colours` | The room's icon, when the change sets it or changes its art, uses one block type and colour, as the official dock icons are one ink (navigation §4.2). The finding names the blocks it uses | warning |
 
@@ -377,21 +382,24 @@ variants, for every page the patch touches.
 | `containment` | A child's art stays inside its container unless the container allows overflow | error |
 | `text-covered` | Later art covers a glyph of a text frame | warning |
 | `contrast` | Text against the worst composited colour beneath it (stage B, daylight): at least 4.5:1, or 3:1 for large text | warning |
+| `contrast` (lit) | The same minimum under the room's light (block world §7.1), with her lights counted: at the brightest light a warning, unless the daylight check already named that text; at the darkest light advice, whose fix names light first (a light near it, a longer reach or larger core, an area light across its row), then an outline, `lit`, or another text colour. Current variant only; where the shader layer cannot run, it is skipped | warning / advice |
 | `canvas-width` | Canvas content stays within the narrowest column from its anchor | warning |
 
-Errors block the commit and warnings do not, as block world §7.1 sets out
-for her pages. She may keep a warning on purpose (building system §13).
+Errors block the commit; warnings and advice do not, as block world §7.1
+sets out for her pages. She may keep a warning on purpose (building system §13).
 
 ### 4.5 How findings read
 
 Findings come back to her as lines in the tool output: errors first, then
-warnings, at most 20 lines, with the rest counted.
+warnings, at most 20 lines, with the rest counted. Advice follows, marked
+`·`, at most 5 lines of its own, so it never takes the place of a warning.
 
 ```
 ✗ [2] n1 art "jar" sheet 1 row 3: wool has no colour "teal". Nearest: wool:cyan, wool:sky, wool:aqua.
 ✗ [3] b2 (narrow): the label "Add a new task" overflows its frame by 2 blocks. Widen b2 to 18 or shorten the label.
 ✗ [3] art "ribbon" covers the label of button b1 at 12,8. Move "ribbon" right by 3, or behind b1.
 ⚠ [3] t1 (current): ink on paint:plum is 3.1:1, below 4.5. Readable here: paper, honey.
+· [3] t4 (current): at night (22:00) its ink text is 2.2:1, below 4.5. Light it: a light near it, a longer light-reach or larger light-core, or an area light across its row. Or give it an outline, set its lit, or use another text colour.
 ```
 
 Each line has the layer, the node or art, the variant when it matters, the

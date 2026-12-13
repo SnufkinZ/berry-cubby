@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.10
+
+- §4.3: block nodes may carry `light`, folded by expansion from a piece's `light` props and validated by shape and numeric fields.
+
 ## 0.3.9
 
 - §4.3: on block pages `pages` carries each instance's `chrome`; block

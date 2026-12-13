@@ -2,6 +2,10 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.7.1
+
+- §5.9.5 built. She writes a light as flat props on the piece (`light`, `light-reach`, …), each bindable; the node carries one `light`. The 4 lights are picked by their box's distance to the visible area, the same in the shader, her view and the checker. In the fallback, a piece with `light` is one source from its whole art in its average colour; a piece without lights per cell as before.
+
 ## 0.7.0
 
 - §5.9.5 Light sources (designed, not built): a placed piece's `light`

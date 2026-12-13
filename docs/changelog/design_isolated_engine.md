@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.9
+
+- §3: what expansion adds to a node, such as a block piece's `light`, reaches the renderer from the guest bundle, which is rebuilt when evaluation or expansion changes.
+
 ## 0.1.8
 
 - §5.2: `pages` is always answered with a patch; each block page instance's

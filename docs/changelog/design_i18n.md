@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.9
+
+- §3: `demo.*` holds the demo's bar, hints and notices; the script's lines are not keys.
+
 ## 0.2.8
 
 - The language preference is stored under `berrycubby.languagePreference`,

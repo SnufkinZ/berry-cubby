@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.6.3
+
+- §5.7: in the demo the dialog's input row carries the demo's bar and next line.
+
 ## 0.6.2
 
 - §5.4: a dock mark also clears when her build on a page is dropped because the page is gone or no link reaches it (block world §5.10.1).

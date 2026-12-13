@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.9
+> **Version:** 0.3.10
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -226,8 +226,10 @@ interface Problem { node?: NodeId; code: string; detail: string }
   (§5.2) survives a resync.
 - **Block rooms** extend protocol v0 as
   [design_block_world.md](design_block_world.md) §4.9 defines: a snapshot
-  carries `blocks: true`; nodes carry `skin`, `art`, `artValue`, `depth`
-  and `follow`; canvas `cell` boxes are in blocks with an `anchor` and a
+  carries `blocks: true`; nodes carry `skin`, `art`, `artValue`, `depth`,
+  `follow` and `light` (block world §5.9.5: expansion folds a piece's
+  `light` and `light-…` props into one spec; validation accepts a known
+  shape and numeric fields only); canvas `cell` boxes are in blocks with an `anchor` and a
   `from` (`page` or `chrome`, only on a canvas child); a page may carry
   `clear: 'chrome'`, and nothing else may; and a logic
   message `{ type: 'art'; arts }` delivers art by content hash before the

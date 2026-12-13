@@ -2,6 +2,13 @@
 
 Source: [design_her_view.md](../design_her_view.md)
 
+## 0.3.0
+
+- Status: built, but the optional visual review. Code: `app/src/view/**`, `app/src/checker/**`.
+- §4.3: `relations` lists the page's lights as the shader resolves and picks them.
+- §4.4: `CheckResult.advice`; layer 2 `light-range`; layer 3 measures contrast under the room's light too, a warning at the brightest light and advice at the darkest, whose fix names light first.
+- §4.5: advice lines follow the warnings, marked `·`, at most 5 of their own.
+
 ## 0.2.1
 
 - Approved for implementation by the author (2026-11-28).

@@ -2,6 +2,15 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.8.1
+
+- Status: the demo mode is built. Code: `app/src/demo/**`, `app/src/profile/**`.
+- §4.4: the constitution says what she can do for people and to act on it briefly, without lectures, disclaimers or narrated app steps; the manual's `helping` chapter.
+- §4.5: 6 failing changes to a room in a turn, not 3. §5.2: caps of 40 samples and 80 tool calls a turn.
+- §4.12: a turn the user's message starts begins at `medium`; `room.view` and `manual.read` raise the level to `medium`, building or drafting a room to `high`; the output budget follows the level. An Azure endpoint short of `/openai/v1` is pointed out in the setting.
+- §4.10: one English recording for every language; follow-ups and recording from a later line; the demo opens on Chat; the bar sits in the input or floats above the dock, can be dragged and counts the line in play; hints before the first line, during a follow-up and after a build elsewhere; typed and off-script notices are the app's, not hers; a 150 ms limit before an event that is not text; checks wait up to 120 s; the table shows what the English recording shows.
+- §8: the inner voice, a development spike.
+
 ## 0.8.0
 
 - Status: everything is built but the demo mode and the Anthropic, Gemini and OpenAI-chat adapters.

@@ -1124,3 +1124,10 @@ engine 0.1.8, patch log 0.3.2, i18n 0.2.7, visual system 0.3.3.
 **Change:** Built §5.9.5. Template props have no object kind, so she writes the light as flat props on the piece, `light="spot"` with `light-reach`, `light-core`, `light-falloff`, `light-strength`, `light-aim`, `light-cone` and `light-edge`, each bindable; the node carries them as one `light` spec. `blocks/lightSpec.ts` resolves and clamps it and holds the falloff, cone and area origin that the shader, the CPU sampler and stage B share. Her view's relations list each light as resolved and whether it lights or only glows; a value past its range is a `light-range` warning; the night advice now says how to shape light. The components chapter of her manual lists the props every component takes once, as the light props pushed it past 4 KB.
 **Result:** Tests pass. In the browser, a lamp set as a spot casts a cone, and a reach of 96 with a large core lights the top of Today; with no light set it looks as before.
 **Next:** Record the demo again; the docs (design_block_world §5.9.5 syntax and status, design_her_view §4.2 and §4.4) on command.
+---
+### Light sources documented
+**Date:** 2026-12-12
+**Author:** Claude
+**Change:** After review fixes (worklet helpers, one light pick shared by the shader and her view, the fallback's shaped light from the whole piece), the demo's night was recorded with area lights.
+**Result:** design_block_world 0.7.1 (§5.9.5 built, its syntax, the pick and the fallback), design_renderer 0.3.10 and design_isolated_engine 0.1.9.
+**Next:** The light worklets on a phone, in the WD pass.

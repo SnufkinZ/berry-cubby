@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.8
+> **Version:** 0.1.9
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -97,7 +97,10 @@ above protocol v0 learns that a box exists.
 The host and renderer both validate snapshot and patch transitions through
 `protocol/tree.ts`. Each holds its own tree and publishes a transition only
 after validation succeeds. Draft text and subscriptions belong to the renderer.
-The engine runs `evaluate.ts` and `expand.ts` in the guest. The former interim
+The engine runs `evaluate.ts` and `expand.ts` in the guest, so what
+expansion adds to a node, such as a block piece's `light` (renderer §4.3),
+reaches the renderer from the guest bundle; a change to either means a
+rebuilt bundle. The former interim
 connection lives only in `app/src/logic/__tests__/fixtures/` as a reference for
 parity tests. The suspended-room control calls `LogicConnection.retry?()` on
 the existing host connection. Duplicate calls during recovery coalesce. This

@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.7.0
+> **Version:** 0.7.1
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -29,7 +29,7 @@ delivery and the persisted block mode. Block rooms are drawn as full pages
 on the block grid (§5.2) with the pack's default skins, arrange mode and
 the increased-contrast reveal (§5.5), window light (§5.9), moving together
 and `$sky` bindings (§5.9, §5.10), and the shell's bands with `$chrome`,
-`y-from` and `clear` (§5.8; navigation §5.10). Light sources she shapes (§5.9.5) are designed and not yet built. Not yet implemented: functional blocks
+`y-from` and `clear` (§5.8; navigation §5.10), and light sources she shapes (§5.9.5). Not yet implemented: functional blocks
 beyond the default controls, script art delivery and the page checker
 (§7.1). The starter layout (§5.7) exists in a first version whose art is
 not final.
@@ -518,7 +518,7 @@ a block (navigation §4.2): still her blocks, at the platform bands' size.
   planes for depth haze and light (§5.9). A plane never changes drawing
   order: stacking stays tree order.
 - **Its light.** A placed art piece whose art has emitting blocks may say
-  how it lights the page: `light="…"`, its shape, reach, bright core,
+  how it lights the page: `light="spot"` and the `light-…` props, its shape, reach, bright core,
   falloff and strength, and for a spot its aim and cone (§5.9.5). Like
   `depth`, it belongs to the placement, not to the blocks: the same lamp
   art can be a wide glow in one room and a narrow spot in another. Without
@@ -1385,6 +1385,19 @@ interface LightSpec {               // the `light` of a placed piece (§4.5)
 }
 ```
 
+- **How she writes it.** Template props have no object kind, so the light
+  is written as flat props on the placed piece, each bindable like any
+  prop; the render node carries them as one `light` (renderer §4.3):
+
+  ```html
+  <stack id="lamp" art="lamp" light="spot" :light-aim="leader === 'jay' ? 60 : 120"
+         light-reach="40" light-core="0.3" light-cone="50" x="47" y="28" w="6" h="2" />
+  ```
+
+  `light` is the shape; the fields are `light-reach`, `light-core`,
+  `light-falloff`, `light-strength`, `light-aim`, `light-cone` and
+  `light-edge`. A field without `light` makes the piece a `point`.
+
 - **Shapes.**
   - `point`: from the centre of the emitting cells, in every direction. A
     table lamp, a candle.
@@ -1414,11 +1427,19 @@ interface LightSpec {               // the `light` of a placed piece (§4.5)
   an off and an on step, bound to `$sky` or to her data (§5.9.4).
 - **She can see it** (PRINCIPLES §2.5). Her view lists each light with its
   shape and values, and says which lights the page computes and which,
-  past the 4, only glow (design_her_view §4.2). A picture at an `hour` shows
+  past the 4, only glow (design_her_view §4.3). A picture at an `hour` shows
   what they light (design_her_view §4.3.1).
-- **The fallback** (stage B, §5.1) applies the same shape, reach, core,
-  falloff and cone, in its quantized light steps, to every emitter; it has
-  no limit of 4.
+- **Which 4.** The lights nearest the visible area, measured from each
+  light's box of emitting cells, so a long strip whose centre is off screen
+  but which reaches into it is still picked. The shader, her view and the
+  checker pick the same way.
+- **The fallback** (stage B, §5.1) has no limit of 4 and keeps its
+  quantized light steps. A piece without `light` lights from each emitting
+  cell, as before. A piece with `light` is one source, computed from its
+  whole art, not tile by tile: a point or spot from the centre of its
+  emitting cells, an area from their box, in their average colour, with
+  the same reach, core, falloff and cone, so the shape matches the shader's
+  and does not break at tile edges.
 - **Bindings.** Every field may be bound, like any prop, so a spot can
   follow the score's leader or a lamp can grow at dusk; a change is a
   uniform update, not a rebuild of the buffers.
