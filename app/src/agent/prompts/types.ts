@@ -3,6 +3,9 @@ export interface Pacing {
   charsPerSecond: number;
   /** Pause between bubbles. */
   pauseMs: number;
+  /** Bounds on one bubble's typing time; 600 and 6000 ms when absent. */
+  minMs?: number;
+  maxMs?: number;
 }
 
 /** A shipped character (design_agent §5.7). */

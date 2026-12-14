@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.8.2
+> **Version:** 0.8.3
 > **Status:** Partially built (everything but the Anthropic, Gemini and OpenAI-chat adapters)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -779,6 +779,9 @@ so the demo replays the recording's world:
   second. Tools run at their own pace, so her builds play as usual
   (design_block_world §5.10.1). The demo's checks wait up to 120 s, so a
   slower device gives the recorded result instead of a timeout.
+- Her bubbles are typed three times as fast as her persona's pace, each in
+  0.3–2 s, with 0.4 s between them (design_navigation §4.7), so a line's
+  replies do not drag; her builds keep their pace.
 - A build on a page that is not on screen waits, as anywhere, and plays when
   the viewer opens that page; the dock marks the room (design_block_world
   §5.10.1). The demo does not move the viewer; the hint above names the

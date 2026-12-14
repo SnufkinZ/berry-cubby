@@ -99,7 +99,7 @@ const realTimers: Timers = {
 
 /** How long a bubble "is being typed" (navigation §4.7). */
 export function typingMs(text: string, pacing: Pacing): number {
-  return Math.min(6000, Math.max(600, (Array.from(text).length / pacing.charsPerSecond) * 1000));
+  return Math.min(pacing.maxMs ?? 6000, Math.max(pacing.minMs ?? 600, (Array.from(text).length / pacing.charsPerSecond) * 1000));
 }
 
 interface Queued {

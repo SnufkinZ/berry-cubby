@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.6.4
+
+- §4.7: in the demo bubbles are typed three times as fast, each in 0.3–2 s, with 0.4 s between them.
+
 ## 0.6.3
 
 - §5.7: in the demo the dialog's input row carries the demo's bar and next line.

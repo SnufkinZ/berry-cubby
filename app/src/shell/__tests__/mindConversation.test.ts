@@ -1,5 +1,6 @@
 import type { LoggedMessage } from '../../agent/log/sessionLog';
 import type { Deed, MindEvent, MindStatus, Perception } from '../../agent/mind';
+import { demoPacing } from '../../demo/recording';
 import { createMindConversation, typingMs, type MindBinding, type Timers } from '../conversation';
 
 function fakeMind(restored: LoggedMessage[] = []) {
@@ -87,6 +88,14 @@ describe('mind conversation', () => {
   it('clamps typing time between 0.6 and 6 seconds', () => {
     expect(typingMs('ok', pacing)).toBe(600);
     expect(typingMs('x'.repeat(500), pacing)).toBe(6000);
+  });
+
+  it('types three times as fast in the demo, each bubble 0.3 to 2 seconds', () => {
+    const demo = demoPacing({ charsPerSecond: 16, pauseMs: 1200 });
+    expect(demo.pauseMs).toBe(400);
+    expect(typingMs('x'.repeat(48), demo)).toBe(1000);
+    expect(typingMs('ok', demo)).toBe(300);
+    expect(typingMs('x'.repeat(500), demo)).toBe(2000);
   });
 
   it('withdraws queued bubbles when the user writes, and passes them to her', async () => {

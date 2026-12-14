@@ -5,12 +5,18 @@
  * never sends it back.
  */
 import type { ModelEvent, ModelRequest } from '../agent/model/types';
+import type { Pacing } from '../agent/prompts';
 import type { DemoLanguage, ScriptLine } from './script';
 
 export const DEMO_RECORDING_VERSION = 1;
 
 /** Pace (design_agent §4.10). */
 export const PACE = { maxWait: 150, charsPerSecond: 40, timeLapse: 3000 };
+
+/** In the demo she types three times as fast, so a line does not drag. */
+export function demoPacing(pacing: Pacing): Pacing {
+  return { charsPerSecond: pacing.charsPerSecond * 3, pauseMs: 400, minMs: 300, maxMs: 2000 };
+}
 
 /** How long to wait before an event: as recorded, but never long. */
 export function delayBefore(event: ModelEvent, gap: number): number {

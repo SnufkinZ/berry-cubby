@@ -36,6 +36,7 @@ import { takeCalledOver } from './oneHome';
 import { setPresence } from '../agent/tools/presence';
 import { logic } from './engine';
 import { loadMusicSwitch, musicState, playMusic, scoreChanged, showScore, stopMusic } from '../music/music';
+import { demoPacing } from '../demo/recording';
 import { demoCharacter, subscribeDemo } from '../demo/session';
 import { DEMO, OPEN_KEY_FIELD } from '../profile/profile';
 import { clearOldDemoKeys } from '../profile/storage';
@@ -158,7 +159,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     const locale = () => getI18nState().locale.tag;
     return createMindConversation({
       mind: mindFor(character, locale),
-      pacing: () => pacingFor(character, locale()),
+      pacing: () => (DEMO ? demoPacing(pacingFor(character, locale())) : pacingFor(character, locale())),
       newId: newMessageId,
       notifications: { onOffer: onNotificationOffer, allow: allowNotifications },
     });

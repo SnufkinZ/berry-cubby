@@ -2,6 +2,10 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.8.3
+
+- §4.10: in the demo her bubbles are typed three times as fast as her persona's pace; builds keep theirs.
+
 ## 0.8.2
 
 - §4.10: the site and development serve `Cross-Origin-Embedder-Policy: require-corp`, not `credentialless`, which Safari does not isolate a page with.
