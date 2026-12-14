@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.1.4
+
+- The web store isolates with `require-corp`, since Safari does not isolate with `credentialless`. On opening, it keeps 16 MB of free pages in the file before any synchronous call, because a synchronous write that grows the file stalls in Safari. Web backups copy the database without that room.
+
 ## 0.1.3
 
 - Migration 3 adds the room history's tables on the store's connection, with `read` and `write` helpers. History limits join the shared limits.

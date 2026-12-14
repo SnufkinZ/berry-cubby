@@ -1,7 +1,7 @@
 # On-Device Data Layer (Records, Room State and the `db` Socket)
 
 > **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup.
-> **Version:** 0.1.3
+> **Version:** 0.1.4
 > **Status:** Partially built
 > **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
 > **Location:** `docs/design_data_layer.md`
@@ -348,6 +348,16 @@ turn's effects budget (engine §5.5).
   `expo-sqlite` version before patching the synchronous worker. On a version
   mismatch installation fails with instructions to review the worker and
   rerun the Chrome 501-task acceptance case.
+- The isolation is `Cross-Origin-Opener-Policy: same-origin` with
+  `Cross-Origin-Embedder-Policy: require-corp` (`metro.config.js` in
+  development). Safari does not isolate a page with `credentialless`.
+- **Free room on the web.** Synchronous calls go to a worker that the page
+  waits for. In Safari, a synchronous write that grows the file stalls until
+  that wait times out; the same growth made with an asynchronous call does
+  not. So on opening, before any synchronous call, the store keeps at least
+  16 MB of free pages in the file, filled and freed with one asynchronous
+  write. A session that grows the file by more than that may stall again
+  until the next start.
 
 ### 5.2 Persisted room state
 
@@ -571,6 +581,7 @@ her care: neither can reach what this section stores.
   week (8) and month (12). A backup stays while one tag keeps it. Equal data in
   the same period makes no new copy. Periodic ones are due on opening the app and
   on coming back to it. A failed one is tried again then.
+  On the web a backup copies the database without its free room (§5.1).
 - **Restoring from a backup:** one record, one type or all records. The state now
   is backed up first; if that fails, nothing changes. Records made since stay.
   Records the backup holds as removed are not removed again. Rooms are not
@@ -649,6 +660,8 @@ or a temporary file):
 - ids are unique across turns and rooms and identical under replay;
 - migrations from every earlier version produce the same schema as a fresh
   store.
+- making free room grows the file once, after which a 1 MB write does not grow
+  it; with the room already there it writes nothing.
 
 **Acceptance on Android and web:** Today keeps its tasks as `task` records:
 add, complete and reopen survive killing and relaunching the app; "Save"
