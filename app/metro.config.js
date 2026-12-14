@@ -2,11 +2,11 @@ const { getDefaultConfig } = require('expo/metro-config');
 const path = require('node:path');
 
 const config = getDefaultConfig(__dirname);
-// Router enumerates route files before dead-code elimination. Exclude the development route
-// from release discovery, and keep its acceptance modules out of release dependency graphs.
+// Router enumerates route files before dead-code elimination. Exclude the development routes
+// from release discovery, and keep their acceptance modules out of release dependency graphs.
 if (process.env.NODE_ENV === 'production') {
   const existing = config.resolver.blockList ?? [];
-  config.resolver.blockList = [].concat(existing, /[/\\]src[/\\]app[/\\]dev\.tsx$/);
+  config.resolver.blockList = [].concat(existing, /[/\\]src[/\\]app[/\\](dev|block-canvas-spike)\.tsx$/);
 }
 const devDirectory = path.join(__dirname, 'src', 'dev') + path.sep;
 const guardedTargets = new Map([

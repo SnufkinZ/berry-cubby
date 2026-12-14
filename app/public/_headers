@@ -1,0 +1,5 @@
+# The public site's headers (Cloudflare Pages, Netlify). The engine needs
+# SharedArrayBuffer, so every page is cross-origin isolated (design_agent §4.10).
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
