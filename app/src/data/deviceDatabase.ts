@@ -99,7 +99,12 @@ async function healthy(db: SQLiteDatabase) {
 }
 const damaged = (e: unknown) => /malformed|not a database|corrupt/i.test(e instanceof Error ? e.message : String(e));
 
-export function createDevice(connect: (db: SQLiteDatabase) => SqlConnection, serialize: (db: SQLiteDatabase) => Uint8Array | Promise<Uint8Array>) {
+/**
+ * `opened` runs on the database once it is open and before any synchronous
+ * call reaches it: the web uses it to make room in the file (sqlite.web.ts).
+ */
+export function createDevice(connect: (db: SQLiteDatabase) => SqlConnection, serialize: (db: SQLiteDatabase) => Uint8Array | Promise<Uint8Array>,
+  opened?: (db: SQLiteDatabase) => Promise<void>) {
   let live: SQLiteDatabase | undefined;
   let vault: Promise<Vault> | undefined;
   let preparing: Promise<void> | undefined;
@@ -161,6 +166,7 @@ export function createDevice(connect: (db: SQLiteDatabase) => SqlConnection, ser
       const key = `v${version}`;
       await (await theVault()).put({ id: `${time}-${key}`, time, key, tags: ['change'], size: bytes.length }, bytes, []);
     }
+    await opened?.(db);
     live = db;
   }
   const prepare = () => (preparing ??= prepareOnce().catch((e) => {
