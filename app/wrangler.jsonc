@@ -1,0 +1,11 @@
+// The public site (design_agent §4.10): static assets on Cloudflare Workers.
+// Deploy: npm run deploy:site (export, then upload). public/_headers isolates every page.
+{
+  "name": "berrycubby",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./dist",
+    // Routes such as /chat are the app's own: unknown paths get index.html.
+    "not_found_handling": "single-page-application"
+  }
+}

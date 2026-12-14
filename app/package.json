@@ -61,6 +61,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "export:site": "node scripts/export-site.mjs",
+    "deploy:site": "node scripts/export-site.mjs && npx wrangler deploy",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "tokens:showcase": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-showcase-tokens.mjs",
