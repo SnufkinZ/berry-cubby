@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"parts":[{"text":"A warm hello.","thought":true}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":1200,"totalTokenCount":1200},"modelVersion":"gemini-3-pro"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"Morning! "}],"role":"model"},"index":0}],"modelVersion":"gemini-3-pro"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"Tea first?","thoughtSignature":"sig-text"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1200,"cachedContentTokenCount":1024,"candidatesTokenCount":28,"thoughtsTokenCount":12,"totalTokenCount":1240},"modelVersion":"gemini-3-pro"}
+

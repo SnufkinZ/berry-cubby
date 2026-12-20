@@ -5,6 +5,9 @@
  * storage (wired in W2).
  */
 import type { Clock } from '../foundation/clock';
+import { ANTHROPIC_BASE_URL, AnthropicMessagesAdapter } from './anthropicMessages';
+import { GEMINI_BASE_URL, GeminiAdapter } from './gemini';
+import { OpenAIChatAdapter } from './openaiChat';
 import { OPENAI_BASE_URL, OpenAIResponsesAdapter } from './openaiResponses';
 import { recording, type RecordSink } from './replay';
 import { withRetries, type RetryObserver } from './retry';
@@ -19,6 +22,10 @@ export interface ModelProfile {
   aux: string;
   /** Tested live (design_agent §4.3.2); the settings label the others unverified. */
   verified: boolean;
+  /** The provider offers OpenAI's moderation endpoint (design_agent §5.8). */
+  moderation: boolean;
+  /** A local server may need no key; one is sent only when saved. */
+  keyOptional?: boolean;
 }
 
 export type ModelPurpose = 'chat' | 'greeting' | 'compaction' | 'memory-phase-1' | 'memory-phase-2';
@@ -36,7 +43,35 @@ export const OPENAI_PROFILE: ModelProfile = {
   main: 'gpt-6.2-sol',
   aux: 'gpt-6.1-terra',
   verified: true,
+  moderation: true,
 };
+
+const template = (id: string, adapter: AdapterKind, baseUrl: string, main = '', aux = ''): ModelProfile => ({
+  id, adapter, baseUrl, main, aux, verified: false, moderation: false,
+});
+
+/**
+ * Unverified profile templates (design_agent §4.3.2, §4.12): fixture-tested
+ * only, and labeled so in settings. Each keeps its own key, models and base
+ * URL. The user fills in the key, the model ids where none are given, and
+ * the base URL where none is.
+ */
+export const PROFILE_TEMPLATES: ModelProfile[] = [
+  // Azure OpenAI speaks the same Responses API; its endpoint and deployment names are the user's.
+  template('azure', 'openai-responses', ''),
+  template('anthropic', 'anthropic-messages', ANTHROPIC_BASE_URL, 'claude-opus-5-5', 'claude-haiku-5-5'),
+  template('gemini', 'gemini', GEMINI_BASE_URL),
+  template('deepseek', 'openai-chat', 'https://api.deepseek.com/v1'),
+  template('kimi', 'openai-chat', 'https://api.moonshot.cn/v1'),
+  template('qwen', 'openai-chat', 'https://dashscope.aliyuncs.com/compatible-mode/v1'),
+  template('glm', 'openai-chat', 'https://open.bigmodel.cn/api/paas/v4'),
+  template('openrouter', 'openai-chat', 'https://openrouter.ai/api/v1'),
+  { ...template('local', 'openai-chat', ''), keyOptional: true },
+  template('custom', 'openai-chat', ''),
+];
+
+/** Every profile the settings offer, the verified one first. */
+export const PROFILES: ModelProfile[] = [OPENAI_PROFILE, ...PROFILE_TEMPLATES];
 
 export interface ClientOptions {
   getKey: () => Promise<string | null>;
@@ -57,8 +92,11 @@ function baseAdapter(profile: ModelProfile, options: ClientOptions): ModelAdapte
   switch (profile.adapter) {
     case 'openai-responses':
       return new OpenAIResponsesAdapter({ ...options, baseUrl: profile.baseUrl });
-    default:
-      // anthropic-messages, gemini and openai-chat arrive in W10 (plan_agent §4).
-      throw new Error(`Adapter ${profile.adapter} is not built yet`);
+    case 'anthropic-messages':
+      return new AnthropicMessagesAdapter({ ...options, baseUrl: profile.baseUrl });
+    case 'gemini':
+      return new GeminiAdapter({ ...options, baseUrl: profile.baseUrl });
+    case 'openai-chat':
+      return new OpenAIChatAdapter({ ...options, baseUrl: profile.baseUrl });
   }
 }

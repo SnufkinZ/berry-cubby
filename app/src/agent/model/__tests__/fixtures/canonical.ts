@@ -3,7 +3,7 @@
  * (design_agent §4.3.4): text, tool calls, a tool failure, reasoning
  * (one replayable, one from another model) and a compaction summary.
  */
-import type { Item, Meta, ModelRequest, ToolSpec } from '../../types';
+import type { AdapterKind, Item, Meta, ModelRequest, ToolSpec } from '../../types';
 
 const meta = (turn: string, source: Meta['source']): Meta => ({ turn, at: '2026-11-28T09:00:00.000Z', source });
 
@@ -79,3 +79,23 @@ export const request: ModelRequest = {
   cacheKey: 'profile-openai',
   maxOutputTokens: 4096,
 };
+
+/**
+ * The canonical conversation for another adapter: the two reasoning items
+ * become that adapter's, one from another model (left out of requests) and
+ * one from `model` (replayed).
+ */
+export function canonicalFor(adapter: AdapterKind, model: string, own: unknown, other: unknown): ModelRequest {
+  let seen = 0;
+  return {
+    ...request,
+    model,
+    cacheKey: `profile-${adapter}`,
+    history: history.map((item) => {
+      if (item.type !== 'reasoning') return item;
+      return seen++ === 0
+        ? { ...item, adapter, model: 'some-other-model', opaque: other }
+        : { ...item, adapter, model, opaque: own };
+    }),
+  };
+}

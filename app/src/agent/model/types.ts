@@ -92,4 +92,6 @@ export interface Capability {
   parallelFlag: boolean;
   imageInput: boolean;
   contextWindow: number;
+  /** `openai-chat` only: the model takes one system message, so the layers are merged into it. */
+  singleSystem?: boolean;
 }

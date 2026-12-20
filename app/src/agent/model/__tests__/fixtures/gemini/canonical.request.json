@@ -1,0 +1,189 @@
+{
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are her. The constitution."
+      },
+      {
+        "text": "You are Juni."
+      },
+      {
+        "text": "Manual index."
+      },
+      {
+        "text": "What I know about you."
+      }
+    ]
+  },
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "Earlier, as I remember it: we set up the planner together."
+        },
+        {
+          "text": "Can you look at my planner?"
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "functionCall": {
+            "name": "room_view",
+            "args": {
+              "room": "planner",
+              "parts": [
+                "units"
+              ]
+            },
+            "id": "call_1"
+          },
+          "thoughtSignature": "sig-own"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "room_view",
+            "response": {
+              "output": "version 7\nunits: today, week"
+            },
+            "id": "call_1"
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "functionCall": {
+            "name": "memory_write",
+            "args": {
+              "path": "../x",
+              "content": "hi",
+              "mode": "append"
+            },
+            "id": "call_2"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "memory_write",
+            "response": {
+              "error": "path must stay inside notebook/"
+            },
+            "id": "call_2"
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "text": "It has a today list and a week view."
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "Thanks!"
+        }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "maxOutputTokens": 4096,
+    "thinkingConfig": {
+      "thinkingLevel": "low",
+      "includeThoughts": true
+    }
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "room_view",
+          "description": "Look at a room.",
+          "parametersJsonSchema": {
+            "type": "object",
+            "properties": {
+              "room": {
+                "type": "string"
+              },
+              "page": {
+                "type": "string"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "units",
+                    "map",
+                    "relations",
+                    "data",
+                    "blocks",
+                    "history"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "room",
+              "parts"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "memory_write",
+          "description": "Write a note.",
+          "parametersJsonSchema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "replace",
+                  "append"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "content",
+              "mode"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ],
+  "toolConfig": {
+    "functionCallingConfig": {
+      "mode": "AUTO"
+    }
+  }
+}

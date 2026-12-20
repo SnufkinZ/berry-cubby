@@ -1,0 +1,154 @@
+{
+  "model": "deepseek-reasoner",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are her. The constitution."
+    },
+    {
+      "role": "system",
+      "content": "You are Juni."
+    },
+    {
+      "role": "system",
+      "content": "Manual index."
+    },
+    {
+      "role": "system",
+      "content": "What I know about you."
+    },
+    {
+      "role": "user",
+      "content": "Earlier, as I remember it: we set up the planner together."
+    },
+    {
+      "role": "user",
+      "content": "Can you look at my planner?"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "reasoning_content": "Look first.",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "room_view",
+            "arguments": "{\"room\":\"planner\",\"parts\":[\"units\"]}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "version 7\nunits: today, week"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "memory_write",
+            "arguments": "{\"path\":\"../x\",\"content\":\"hi\",\"mode\":\"append\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_2",
+      "content": "Error: path must stay inside notebook/"
+    },
+    {
+      "role": "assistant",
+      "content": "It has a today list and a week view."
+    },
+    {
+      "role": "user",
+      "content": "Thanks!"
+    }
+  ],
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "max_tokens": 4096,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "room_view",
+        "description": "Look at a room.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "room": {
+              "type": "string"
+            },
+            "page": {
+              "type": "string"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "units",
+                  "map",
+                  "relations",
+                  "data",
+                  "blocks",
+                  "history"
+                ]
+              }
+            }
+          },
+          "required": [
+            "room",
+            "parts"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "memory_write",
+        "description": "Write a note.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "replace",
+                "append"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "content",
+            "mode"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "parallel_tool_calls": false,
+  "reasoning_effort": "low"
+}

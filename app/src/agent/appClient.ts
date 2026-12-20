@@ -10,7 +10,7 @@ import { keyStore } from './keys';
 import type { RetryObserver } from './model/retry';
 import { createModelClient, OPENAI_PROFILE, type ModelProfile } from './model/client';
 import { fetchTransport, type Transport } from './model/transport';
-import type { ModelAdapter } from './model/types';
+import type { ModelAdapter, ModelRequest } from './model/types';
 
 export function appTransport(): Transport {
   const impl = Platform.OS === 'web' ? globalThis.fetch.bind(globalThis) : expoFetch;
@@ -24,12 +24,23 @@ export function appTransport(): Transport {
 export function appModelClient(profile: ModelProfile | (() => ModelProfile) = OPENAI_PROFILE, onRetry?: RetryObserver): ModelAdapter {
   if (typeof profile === 'function') {
     const now = profile;
-    return { kind: now().adapter, stream: (req, signal) => appModelClient(now(), onRetry).stream(req, signal) } as ModelAdapter;
+    return {
+      // Read per request too: the runner labels her reasoning with the adapter that made it (design_agent §4.3.4).
+      get kind() {
+        return now().adapter;
+      },
+      stream: (req: ModelRequest, signal: AbortSignal) => appModelClient(now(), onRetry).stream(req, signal),
+    };
   }
   return createModelClient(profile, {
-    getKey: () => keyStore.get(profile.id),
+    getKey: () => profileKey(profile),
     transport: appTransport(),
     clock: systemClock,
     ...(onRetry && { onRetry }),
   });
+}
+
+/** The key a request sends: the saved one, or a stand-in for a local server that needs none. */
+export async function profileKey(profile: ModelProfile): Promise<string | null> {
+  return (await keyStore.get(profile.id)) ?? (profile.keyOptional ? 'local' : null);
 }

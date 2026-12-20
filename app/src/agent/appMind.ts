@@ -6,7 +6,7 @@ import AsyncStorage from '../profile/storage';
 
 import { getLocales } from 'expo-localization';
 
-import { appModelClient, appTransport } from './appClient';
+import { appModelClient, appTransport, profileKey } from './appClient';
 import { innerVoiceOn, keepThought, withInnerVoice } from './model/innerVoice';
 import { openAiModeration } from './crisis/moderation';
 import { systemClock } from './foundation/clock';
@@ -15,7 +15,7 @@ import { keyStore } from './keys';
 import { appFiles } from './log/appFiles';
 import { serialized } from './log/files';
 import { SessionLog } from './log/sessionLog';
-import { currentProfile, loadProfile } from './profiles';
+import { currentProfile, loadProfile, subscribeProfile } from './profiles';
 import { CHARACTERS, characterById, type Character } from './prompts';
 import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
@@ -84,7 +84,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     onChange: () => void syncNotifications(locale()),
     // Only the character who lives here wakes.
-    ready: async () => !DEMO && (await loadNotificationSettings(), currentCharacter()).id === character.id && !!(await keyStore.get(currentProfile().id)),
+    ready: async () => !DEMO && (await loadNotificationSettings(), currentCharacter()).id === character.id && !!(await profileKey(currentProfile())),
     lastUserAt: () => mind!.lastUserAt(),
     greeting: async () => {
       await loadGreeting();
@@ -102,7 +102,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     moderate: DEMO ? undefined : openAiModeration({ profile: currentProfile, getKey: () => keyStore.get(currentProfile().id), transport: appTransport(), clock: systemClock }),
     stableCallKeys: DEMO,
     innerVoice: innerVoiceOn(),
-    hasKey: async () => DEMO || !!(await keyStore.get(currentProfile().id)),
+    hasKey: async () => DEMO || !!(await profileKey(currentProfile())),
     tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes, async (w) => {
       void offerNotifications();
       return noteLine(w, await wakes.list());
@@ -131,10 +131,13 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
       void pipeline.deleted(ids, ref);
     },
   });
-  keyStore.subscribe(() => {
+  const refresh = () => {
     void mind!.refreshKey();
     void wakes.tick();
-  });
+  };
+  keyStore.subscribe(refresh);
+  // Another provider may have a key where the last had none, or none at all.
+  subscribeProfile(refresh);
   minds.set(character.id, mind);
   wakesOf.set(character.id, wakes);
   return mind;
@@ -177,7 +180,7 @@ export function followNotificationSettings(locale: () => string): () => void {
 /** The pipeline calls the model, so it waits for a key. */
 async function runIfKeyed(pipeline: MemoryPipeline) {
   if (DEMO) return;
-  if (await keyStore.get(currentProfile().id)) await pipeline.trigger();
+  if (await profileKey(currentProfile())) await pipeline.trigger();
 }
 
 // ─── the chosen character ──────────────────────────────────────────────────

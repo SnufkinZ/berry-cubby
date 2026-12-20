@@ -10,8 +10,8 @@ const TRIES = 3;
 
 export function openAiModeration(o: { profile: () => ModelProfile; getKey: () => Promise<string | null>; transport: Transport; clock: Clock }): Moderate {
   return async (text) => {
-    const { adapter, baseUrl } = o.profile();
-    if (adapter !== 'openai-responses') return null;
+    const { moderation, baseUrl } = o.profile();
+    if (!moderation) return null;
     const key = await o.getKey();
     if (!key) return null;
     for (let i = 0; i < TRIES; i++) {

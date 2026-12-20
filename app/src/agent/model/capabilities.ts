@@ -20,6 +20,27 @@ const openaiReasoning: Capability = {
   contextWindow: 272_000,
 };
 
+const anthropicAdaptive: Capability = {
+  effort: ['low', 'medium', 'high'],
+  reasoningReplay: true,
+  strictTools: true,
+  parallelFlag: true,
+  imageInput: true,
+  contextWindow: 1_000_000,
+};
+
+const geminiThinking: Capability = {
+  effort: ['low', 'high'],
+  reasoningReplay: true,
+  strictTools: false,
+  parallelFlag: false,
+  imageInput: true,
+  contextWindow: 1_000_000,
+};
+
+// Many local chat templates take one system message only.
+const chatDefault: Capability = { effort: null, reasoningReplay: false, strictTools: false, parallelFlag: false, imageInput: false, contextWindow: 128_000, singleSystem: true };
+
 const table: Record<AdapterKind, { entries: Entry[]; fallback: Capability }> = {
   'openai-responses': {
     entries: [{ match: /^(gpt-6|gpt-5|o\d)/, caps: openaiReasoning }],
@@ -27,16 +48,27 @@ const table: Record<AdapterKind, { entries: Entry[]; fallback: Capability }> = {
     fallback: { effort: null, reasoningReplay: false, strictTools: true, parallelFlag: true, imageInput: false, contextWindow: 128_000 },
   },
   'anthropic-messages': {
-    entries: [],
+    // Models with adaptive thinking and `output_config.effort`; older ones get the fallback.
+    entries: [{ match: /^claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[6-9]|sonnet-4-6)/, caps: anthropicAdaptive }],
     fallback: { effort: null, reasoningReplay: false, strictTools: false, parallelFlag: false, imageInput: false, contextWindow: 200_000 },
   },
   gemini: {
-    entries: [],
+    // Gemini 3 requires its thought signatures back on function-call turns.
+    entries: [
+      { match: /^(models\/)?gemini-3[\w.-]*flash/, caps: { ...geminiThinking, effort: ['low', 'medium', 'high'] } },
+      { match: /^(models\/)?gemini-3/, caps: geminiThinking },
+      { match: /^(models\/)?gemini-2\.5/, caps: { ...geminiThinking, effort: ['low', 'medium', 'high'] } },
+    ],
     fallback: { effort: null, reasoningReplay: false, strictTools: false, parallelFlag: false, imageInput: false, contextWindow: 1_000_000 },
   },
   'openai-chat': {
-    entries: [],
-    fallback: { effort: null, reasoningReplay: false, strictTools: false, parallelFlag: false, imageInput: false, contextWindow: 128_000 },
+    // Their thinking models need `reasoning_content` back within a tool loop; sending it costs the others nothing.
+    entries: [
+      { match: /^deepseek-/, caps: { ...chatDefault, reasoningReplay: true } },
+      { match: /^kimi-k2/, caps: { ...chatDefault, reasoningReplay: true, contextWindow: 256_000 } },
+      { match: /^glm-(4\.[5-9]|[5-9])/, caps: { ...chatDefault, reasoningReplay: true } },
+    ],
+    fallback: chatDefault,
   },
 };
 

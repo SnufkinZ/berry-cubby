@@ -6,10 +6,11 @@
  */
 import type { Clock } from '../foundation/clock';
 import { capabilityFor } from './capabilities';
-import { kindForStatus, ModelError, retryAfterMs } from './errors';
+import { ModelError } from './errors';
+import { guarded, isObject, num, parseEvent, post, requireKey, type ErrorInfo, type Wire } from './http';
 import { redact } from './redact';
 import { closed, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
-import { parseSse, readAll, type Transport } from './transport';
+import { parseSse, type Transport } from './transport';
 import type { Capability, Item, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
@@ -22,8 +23,6 @@ export interface OpenAIResponsesOptions {
   clock: Clock;
   capabilities?: (model: string) => Capability;
 }
-
-type Wire = Record<string, unknown>;
 
 /** Builds the request body. Exported for the conformance fixtures. */
 export function buildResponsesBody(req: ModelRequest, caps: Capability, names = new ToolNames(req.tools)): Wire {
@@ -88,12 +87,7 @@ export async function* parseResponsesStream(chunks: AsyncIterable<string>, names
   let refused = false;
   for await (const sse of parseSse(chunks)) {
     if (sse.data === '[DONE]') continue;
-    let event: Wire;
-    try {
-      event = JSON.parse(sse.data);
-    } catch {
-      throw new ModelError('network', 'Malformed stream event');
-    }
+    const event = parseEvent(sse.data);
     switch (event.type) {
       case 'response.output_text.delta':
         if (typeof event.delta === 'string' && event.delta) yield { kind: 'text-delta', text: event.delta };
@@ -170,7 +164,6 @@ function streamError(error: Wire): ModelError {
 
 function usageOf(value: unknown): ModelEvent | null {
   if (!isObject(value)) return null;
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const inputDetails = isObject(value.input_tokens_details) ? value.input_tokens_details : {};
   const outputDetails = isObject(value.output_tokens_details) ? value.output_tokens_details : {};
   return {
@@ -187,55 +180,24 @@ export class OpenAIResponsesAdapter implements ModelAdapter {
   constructor(private readonly options: OpenAIResponsesOptions) {}
 
   async *stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
-    const key = await this.options.getKey();
-    if (!key) throw new ModelError('auth', 'No key is configured', { noKey: true });
+    const key = await requireKey(this.options.getKey);
     const caps = (this.options.capabilities ?? ((model) => capabilityFor(this.kind, model)))(req.model);
     const names = new ToolNames(req.tools);
     const body = JSON.stringify(buildResponsesBody(req, caps, names));
     const url = `${(this.options.baseUrl ?? OPENAI_BASE_URL).replace(/\/+$/, '')}/responses`;
-    let res;
-    try {
-      res = await this.options.transport.post(
-        url,
-        { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'text/event-stream' },
-        body,
-        signal,
-      );
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw new ModelError('network', redact(error instanceof Error ? error.message : 'Network error', key));
-    }
-    if (res.status < 200 || res.status >= 300) {
-      throw await httpError(res.status, res.headers, res.body, this.options.clock.now(), key);
-    }
-    try {
-      yield* parseResponsesStream(res.body, names);
-    } catch (error) {
-      if (error instanceof ModelError || signal.aborted) throw error;
-      throw new ModelError('network', redact(error instanceof Error ? error.message : 'Stream error', key));
-    }
+    const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'text/event-stream' };
+    const stream = await post(this.options, url, headers, body, signal, key, readOpenAIError);
+    yield* guarded(parseResponsesStream(stream, names), signal, key);
   }
 }
 
-async function httpError(status: number, headers: Headers, body: AsyncIterable<string>, now: number, key: string) {
-  let code: string | undefined;
-  let message = `HTTP ${status}`;
-  try {
-    const parsed = JSON.parse(await readAll(body));
-    const error = isObject(parsed) && isObject(parsed.error) ? parsed.error : {};
-    code = typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : undefined;
-    if (typeof error.message === 'string') message = `HTTP ${status}: ${error.message}`;
-  } catch {
-    // The body was not JSON; the status says enough.
-  }
-  const kind = kindForStatus(status, code);
-  return new ModelError(kind, kind === 'auth' ? `HTTP ${status}: the provider refused the key` : redact(message, key), {
-    status,
-    retryAfterMs: retryAfterMs(headers, now),
+/** Reads an OpenAI-style error body: `{ error: { code, type, message } }`. Shared with `openai-chat`. */
+export function readOpenAIError(_status: number, body: unknown): ErrorInfo {
+  const error = isObject(body) && isObject(body.error) ? body.error : {};
+  const code = typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : undefined;
+  return {
+    code,
+    message: typeof error.message === 'string' ? error.message : undefined,
     retryable: code === 'insufficient_quota' ? false : undefined,
-  });
-}
-
-function isObject(value: unknown): value is Wire {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+  };
 }
