@@ -42,6 +42,11 @@ jest.mock('expo-localization', () => ({
 }));
 jest.mock('../../design/fonts', () => ({ useAppFonts: () => true }));
 jest.mock('expo-battery', () => ({ useLowPowerMode: () => false }));
+// React Native's status bar keeps its pending update as a module-level setImmediate handle.
+// The first one is made under renderRouter's fake timers; once the tests switch to real
+// timers, clearing that fake handle with Node's clearImmediate corrupts Node's count of
+// pending immediates, and act(), which flushes through setImmediate, then never returns.
+jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 // Today and her room are block rooms. Their controls and text are native views; the
 // pixels are drawn by Skia, which does not load under Jest, so it draws nothing here.
 jest.mock('@shopify/react-native-skia', () => {
