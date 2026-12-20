@@ -1,8 +1,8 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.8.3
-> **Status:** Partially built (everything but the Anthropic, Gemini and OpenAI-chat adapters)
+> **Version:** 0.9.0
+> **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
 > **Code:** `app/src/agent/**`, `app/src/shell/modelSettings.tsx`, `app/src/demo/**`, `app/src/profile/**`
@@ -285,33 +285,43 @@ pipeline use only these types. No provider field leaks past an adapter.
 
 #### 4.3.2 Providers
 
-| Adapter | Covers | Status in the showcase |
+| Adapter | Profiles (§4.12) | Status in the showcase |
 |---|---|---|
-| `openai-responses` | OpenAI GPT | **Verified**: tested live with the author's key |
-| `anthropic-messages` | Anthropic Claude | Format supported; checked against recorded fixtures only |
-| `gemini` | Google Gemini (`generateContent`) | Format supported; fixtures only |
-| `openai-chat` | OpenAI-compatible Chat Completions: Kimi, DeepSeek, Qwen, GLM, OpenRouter, local servers (Ollama, vLLM, LM Studio) | Format supported; fixtures only |
+| `openai-responses` | OpenAI; Azure OpenAI | OpenAI is **verified**: tested live with the author's key. Azure OpenAI is unverified |
+| `anthropic-messages` | Claude | Format supported; checked against recorded fixtures only |
+| `gemini` | Gemini (`streamGenerateContent`) | Format supported; fixtures only |
+| `openai-chat` | OpenAI-compatible Chat Completions: DeepSeek, Kimi, Qwen, GLM, OpenRouter, a local model (Ollama, vLLM, LM Studio), and a custom endpoint | Format supported; fixtures only |
 
 The settings label each profile *verified* or *unverified*. An unverified
-profile works but shows that label.
+profile works but shows that label. On the web, a provider that refuses
+requests from a browser fails as `network`; the app on a phone is not
+affected.
 
 #### 4.3.3 How each adapter maps the interface
 
 | Concern | `openai-responses` | `anthropic-messages` | `gemini` | `openai-chat` |
 |---|---|---|---|---|
 | Layer 1 | `instructions` | `system` block 1 | `systemInstruction` | `system` message |
-| Layers 2–4 | `developer` messages | `system` blocks 2–4 | appended to `systemInstruction` | `system` messages (merged into one when the model allows only one) |
-| Tool call / result | `function_call` / `function_call_output` items | `tool_use` / `tool_result` blocks; results go in the next `user` message; consecutive same-role turns are merged | `functionCall` / `functionResponse` parts | `tool_calls` / `tool` messages |
-| Reasoning replay | `reasoning` items with `encrypted_content` (`include`) | `thinking` blocks with their signature, passed back unchanged within a tool loop | thought signatures, passed back on the parts they came with | per model profile: send back `reasoning_content`, or drop it |
+| Layers 2–4 | `developer` messages | `system` blocks 2–4 | further `systemInstruction` parts | `system` messages, merged into one unless the model's record takes several |
+| Tool call / result | `function_call` / `function_call_output` items | `tool_use` / `tool_result` blocks (`is_error` on a failure); results go in the next `user` message; consecutive same-role turns are merged | `functionCall` / `functionResponse` parts (`output` or `error`); schemas as `parametersJsonSchema` | `tool_calls` / `tool` messages; a picture follows the tool messages in a `user` message |
+| Reasoning replay | `reasoning` items with `encrypted_content` (`include`) | `thinking` and `redacted_thinking` blocks, passed back unchanged | thought signatures, passed back on the parts they came with | `reasoning_content` on the next assistant message, where the model's record says so (DeepSeek, Kimi K2, GLM 4.5 and later) |
 | Prompt cache | automatic, plus `prompt_cache_key` | `cache_control` breakpoints: after layer 4 and on the last history item | implicit; no explicit cache in the showcase | automatic where the provider has it; nothing to send |
-| Effort | `reasoning.effort` | the provider's thinking or effort control | the thinking level or budget | per model profile, or none |
-| Strict tool schemas | `strict: true` | per model capability | per model capability | usually absent |
-| Parallel calls off | `parallel_tool_calls: false` | the provider's flag, when present | — | `parallel_tool_calls: false` when accepted |
+| Effort | `reasoning.effort` | adaptive thinking with summarized display, and `output_config.effort` | `thinkingLevel` (Gemini 3) or `thinkingBudget` (Gemini 2.5), with thought summaries | `reasoning_effort`, where the model's record has effort levels |
+| Strict tool schemas | `strict: true` | `strict: true`, per model capability | not sent | per model capability; none by default |
+| Parallel calls off | `parallel_tool_calls: false` | `disable_parallel_tool_use` | — | `parallel_tool_calls: false`, per model capability |
 
 Each adapter keeps a small **capability record per model**: reasoning
 replay, cache mode, effort levels, strict schemas, the parallel-call flag,
-image input and the context window. Unknown models get the adapter's
+image input, the context window and, for `openai-chat`, whether the model
+takes more than one system message. Unknown models get the adapter's
 conservative defaults.
+
+- **Gemini's thought signatures.** A signature reaches the history as a
+  reasoning item placed just before the call or message it came with; a
+  request puts it back on that part. A call Gemini gives no id gets a local
+  one, which is never sent back.
+- **A call without an id** from an OpenAI-compatible server also gets a
+  local one.
 
 #### 4.3.4 Rules that hold for every adapter
 
@@ -889,7 +899,30 @@ A **model profile** names an adapter, a base URL, a key and two models:
 
 The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 `aux = gpt-6.1-terra`. Other providers ship as unverified profile templates
-(§4.3.2), and the user fills in the key and model ids.
+(§4.3.2):
+
+| Profile | Adapter | Models | Base URL |
+|---|---|---|---|
+| Azure OpenAI | `openai-responses` | the user's deployment names | the user's resource endpoint |
+| Claude | `anthropic-messages` | `claude-opus-5-5` / `claude-haiku-5-5` | `https://api.anthropic.com/v1` |
+| Gemini | `gemini` | the user's | `https://generativelanguage.googleapis.com/v1beta` |
+| DeepSeek | `openai-chat` | the user's | `https://api.deepseek.com/v1` |
+| Kimi | `openai-chat` | the user's | `https://api.moonshot.cn/v1`; `.ai` offered for international accounts |
+| Qwen | `openai-chat` | the user's | DashScope's compatible mode, China; the international address offered |
+| GLM | `openai-chat` | the user's | `https://open.bigmodel.cn/api/paas/v4`; `api.z.ai` offered |
+| OpenRouter | `openai-chat` | the user's | `https://openrouter.ai/api/v1` |
+| Local model | `openai-chat` | the user's | the user's; the key is optional |
+| Custom | `openai-chat` | the user's | the user's |
+
+- **Choosing a provider.** Settings show one profile per provider; the
+  user picks one. Each keeps its own key, model ids and base URL, so
+  switching away and back loses nothing. Model ids that change often are
+  not filled in: the field shows what one looks like.
+- **Switching** changes only the model. Her memory, the session log and
+  her rooms stay. Each request reads the profile in use, so a switch takes
+  effect from the next request. Reasoning from the old one is left out of
+  later requests (§4.3.4); each reasoning item is labeled with the adapter
+  that made it.
 
 - **Work level.** A turn starts at the level in the table. A tool may raise
   it for the rest of the turn: `room.view` and `manual.read` to `medium`;
@@ -907,16 +940,25 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
 - Model ids and their effort levels are settings with these defaults, so a
   renamed or retired model needs no code change. The ids are saved on the
   device per profile, and every request reads the current ones.
-- **Endpoint.** The OpenAI profile's base URL is a setting too, empty for
-  `https://api.openai.com/v1`. Azure OpenAI is the same profile with its own
+- **Endpoint.** OpenAI's base URL is fixed at `https://api.openai.com/v1`.
+  Azure OpenAI is a profile of its own, with its own key, its resource's
   base URL, `https://<resource>.services.ai.azure.com/openai/v1` (or
-  `<resource>.openai.azure.com/openai/v1`), its own key, and its deployment
-  names as the model ids; its v1 API takes the same Responses requests and
-  the same `Bearer` key. A base URL must be `https`. It has no moderation
-  endpoint, so the crisis floor runs on its rules alone there (§5.8); the
-  setting says so. An Azure base URL that stops short of `/openai/v1` fails
+  `<resource>.openai.azure.com/openai/v1`), and its deployment names as the
+  model ids; its v1 API takes the same Responses requests and the same
+  `Bearer` key. An Azure base URL that stops short of `/openai/v1` fails
   every call as if the network were down (its 404 has no CORS header on the
-  web), so the setting names the full address and offers to use it.
+  web), so the setting names the full address and offers to use it. An
+  Azure endpoint that an earlier version kept in the OpenAI profile moves
+  to the Azure profile, with its models and key.
+- **http.** A base URL must be `https`, except for a server on this device
+  or the local network (loopback, private and link-local addresses,
+  `.local` and `.localhost` names), which may use `http`. On a phone,
+  `localhost` is the phone itself, so the setting suggests the computer's
+  network address. A base URL may be pasted with its request path
+  (`/responses`, `/chat/completions`, `/messages`); the path is dropped.
+- **Moderation.** Only the OpenAI profile has a moderation endpoint;
+  everywhere else the crisis floor runs on its rules alone (§5.8), and the
+  setting says so.
 
 ### 4.13 There is one of her
 
@@ -1099,8 +1141,8 @@ day's recaps and her notebook.
 | Setting | Default |
 |---|---|
 | API key | none. Stored in the OS secure store, readable only while the device is unlocked and never migrated to another device. On web, where there is no secure store, it is kept in memory for the session only. A development build in the browser keeps it in the tab's session storage instead, so that a reload does not lose it (the author's decision, 2026-12-03) |
-| Model profile | the verified OpenAI profile (§4.12); others can be added |
-| Base URL | per profile; the provider's default |
+| Model profile | the verified OpenAI profile (§4.12); the user picks another provider's |
+| Base URL | per profile: the provider's default. OpenAI's is fixed; Azure OpenAI, a local model and a custom endpoint have none until the user sets one |
 | Daily greeting | on |
 | Daily spending cap | off |
 | Character | chosen at first launch from the four shipped characters |
@@ -1108,7 +1150,10 @@ day's recaps and her notebook.
 - **Connection test.** Once a key is saved, settings offer a test: one
   streamed request in which the model calls a test tool, gets its output
   and replies. The result names the model and the time taken, or the
-  failure kind (§7). It is the live check of the verified adapter.
+  failure kind (§7). It is the live check of the verified adapter, and
+  works the same for every profile. Until a profile has its key (unless
+  the key is optional), both model ids and a base URL, the test is
+  unavailable and settings name what is missing.
 - **Characters.** Four ship: a woman and a man, each in a calm and a lively
   version. Each is a persona file: name, sex, temperament, voice, example
   exchanges, and pacing (characters per second while typing, and the pause
@@ -1257,8 +1302,8 @@ build. No classifier is used (§8).
   speaks through a `say` tool whose thought comes before her words and is
   never shown, kept in history or recorded. Whether it ships waits on its own
   design.
-- **Live verification of the non-OpenAI adapters.** Until then they are
-  fixture-tested only (§4.3.2).
+- **Live verification of the non-OpenAI adapters and of Azure OpenAI.**
+  Until then they are fixture-tested only and labeled unverified (§4.3.2).
 - Web search; images in chat.
 - Proactive messages and any background work.
 - A content classifier for romantic and sexual content.

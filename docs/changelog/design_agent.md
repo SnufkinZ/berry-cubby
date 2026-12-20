@@ -2,6 +2,13 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.9.0
+
+- The Anthropic, Gemini and OpenAI-chat adapters are built; §4.3.3 records how each maps the interface, and the capability records now say whether an OpenAI-compatible model takes several system messages and which models get `reasoning_content` back.
+- §4.12: settings offer one profile per provider, each keeping its own key, model ids and base URL: OpenAI (verified), Azure OpenAI, Claude, Gemini, and OpenAI-compatible presets for DeepSeek, Kimi, Qwen, GLM, OpenRouter, a local model and a custom endpoint. Azure OpenAI leaves the OpenAI profile for one of its own; a saved Azure endpoint moves there with its key. A local or LAN server may use `http`, and a local model may need no key. Only the OpenAI profile has moderation.
+- §5.7: the connection test works for every profile and is unavailable until the profile is filled in.
+- Status: current; live verification of the non-OpenAI profiles stays deferred (§8).
+
 ## 0.8.3
 
 - §4.10: in the demo her bubbles are typed three times as fast as her persona's pace; builds keep theirs.
