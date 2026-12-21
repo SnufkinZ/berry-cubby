@@ -2,7 +2,8 @@
  * The memory pipeline (design_agent §5.6), Codex's two phases run in the
  * foreground app:
  *
- * - phase 1, per ended session: a faithful account, a one-line recap and
+ * - phase 1, in a quiet moment of the conversation (`note`) and for whatever
+ *   an ended session still holds: a faithful account, a one-line recap and
  *   claims that list the message ids they rest on;
  * - phase 2, consolidation: a new `summary.md` from the old one and the new
  *   accounts;
@@ -29,6 +30,7 @@ const DAY = 24 * HOUR;
 const FORGET_DAYS = 90;
 /** Diary entries one run may write; each is a request on the user's key. */
 const DIARY_PER_RUN = 3;
+const BRIEF = 120;
 
 export interface PipelineOptions {
   log: SessionLog;
@@ -39,10 +41,16 @@ export interface PipelineOptions {
   /** Her prompt texts, for the diary; the shipped ones when absent. */
   prompts?: () => Promise<PromptTexts>;
   clock: Clock;
-  /** The session the conversation is in now, never processed. */
+  /** The session the conversation is in now; only `note` reads it. */
   currentSession: () => string | null;
-  /** Called after `summary.md` changes, to refresh layer 4. */
-  onSummary?: (summary: string) => void;
+  /** Asks her over the conversation as it stands, on its cache; null when she is busy (AgentMind.aside). */
+  aside?: (question: string) => Promise<string | null>;
+  /**
+   * Called after `summary.md` changes. `current`: it only gained what the
+   * running conversation holds already, so layer 4 can wait for the next
+   * session and the provider's cache stays good.
+   */
+  onSummary?: (summary: string, current: boolean) => void;
 }
 
 export interface Phase1Output {
@@ -54,6 +62,8 @@ export interface Phase1Output {
 export class MemoryPipeline {
   private running: Promise<void> | null = null;
   private lastRun = -Infinity;
+  /** Settles once everything said is in the summary, before the diary. */
+  private recalled: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: PipelineOptions) {}
 
@@ -62,9 +72,32 @@ export class MemoryPipeline {
     if (this.running) return this.running;
     if (!force && this.o.clock.now() - this.lastRun < HOUR) return Promise.resolve();
     this.lastRun = this.o.clock.now();
+    return this.begin(() => this.recall(), () => this.diary());
+  }
+
+  /** The conversation has gone quiet: what was said since the last time is read while it is fresh. */
+  note(): Promise<void> {
+    return this.running ?? this.begin(async () => {
+      const session = await this.readCurrent();
+      if (session) await this.consolidate(session);
+    });
+  }
+
+  /** Resolves when she remembers all that was said before; also when that failed. */
+  async caughtUp(): Promise<void> {
+    // A quiet moment's run under way does not cover the ended sessions.
+    if (this.running) await this.running;
+    void this.trigger(true);
+    await this.recalled;
+  }
+
+  private begin(recall: () => Promise<void>, after?: () => Promise<void>): Promise<void> {
     const { store } = this.o;
     const now = () => new Date(this.o.clock.now()).toISOString();
-    this.running = this.run()
+    const work = recall();
+    this.recalled = work.catch(() => undefined);
+    this.running = work
+      .then(after)
       .then(() => store.setStatus({ doneAt: now() }))
       .catch(async (error) => {
         console.warn('[memory] pipeline failed; it runs again at the next trigger', error);
@@ -78,22 +111,28 @@ export class MemoryPipeline {
     return this.running;
   }
 
-  /** Ended sessions with something said that has not reached the summary yet. */
+  /** Conversations with something said that has not reached the summary yet. */
   async waiting(): Promise<number> {
     const index = await this.o.store.index();
     let n = Object.values(index).filter((e) => e.unsummarized).length;
     for (const ref of await this.endedSessions()) {
-      if (!index[ref.session] && transcriptOf(await this.o.log.read(ref)).ids.size) n++;
+      const entry = index[ref.session];
+      if (entry && (!entry.through || entry.unsummarized)) continue;
+      if (transcriptOf(await this.o.log.read(ref), entry?.through).ids.size) n++;
     }
     return n;
   }
 
-  async run(): Promise<void> {
+  private async recall(): Promise<void> {
     await this.phase1();
+    await this.consolidate();
+  }
+
+  /** `current`: the only session with something new, when it is the running one. */
+  private async consolidate(current?: string): Promise<void> {
     // Also those a failed run left behind.
     const fresh = Object.values(await this.o.store.index()).filter((e) => e.unsummarized).map((e) => e.session);
-    if (fresh.length) await this.phase2(fresh);
-    await this.diary();
+    if (fresh.length) await this.phase2(fresh, fresh.every((s) => s === current));
   }
 
   // ─── phase 1 ────────────────────────────────────────────────────────────
@@ -101,24 +140,46 @@ export class MemoryPipeline {
   private async phase1(): Promise<void> {
     const index = await this.o.store.index();
     for (const ref of await this.endedSessions()) {
-      if (index[ref.session]) continue;
-      const transcript = transcriptOf(await this.o.log.read(ref));
-      if (!transcript.ids.size) continue;
-      const output = await this.extract(transcript.text, transcript.ids);
-      // The index entry comes last: with it, the session counts as read.
-      await this.o.store.setSessionClaims(ref.session, output.claims);
-      await this.o.store.writeSession(ref.session, sessionFile(ref, output));
+      const entry = index[ref.session];
+      if (entry && !entry.through) continue;
+      const transcript = transcriptOf(await this.o.log.read(ref), entry?.through);
+      if (transcript.ids.size) await this.keep(ref, await this.extract(transcript), transcript.ids, !!entry);
+      if (entry) await this.o.store.closeSession(ref.session);
     }
   }
 
-  private async extract(transcript: string, ids: Set<string>): Promise<Phase1Output> {
+  /** The running conversation, since it was last read. Returns its session when there was something. */
+  private async readCurrent(): Promise<string | null> {
+    const session = this.o.currentSession();
+    const ref = session && (await this.o.log.sessions()).find((s) => s.session === session);
+    if (!ref) return null;
+    const entry = (await this.o.store.index())[ref.session];
+    const transcript = transcriptOf(await this.o.log.read(ref), entry?.through);
+    if (!transcript.heard) return null;
+    // She has the conversation before her, so the question only lists the messages it is about.
+    const answer = await this.o.aside?.(`${ASIDE_INTRO}\n\n${PHASE1_INSTRUCTIONS}\n\nThe messages this is about:\n${transcript.brief}`).catch(() => null);
+    let output: Phase1Output | undefined;
+    try {
+      if (answer) output = parsePhase1(answer);
+    } catch {
+      // Read from the log instead.
+    }
+    await this.keep(ref, output ?? (await this.extract(transcript)), transcript.ids, !!entry, transcript.last);
+    return ref.session;
+  }
+
+  private async keep(ref: SessionRef, output: Phase1Output, ids: Set<string>, more: boolean, through?: string): Promise<void> {
+    const { store } = this.o;
+    const claims = grounded(output.claims, ids);
+    if (more) await store.addSessionClaims(ref.session, claims);
+    else await store.setSessionClaims(ref.session, claims);
+    // The index entry comes last: with it, this much of the session counts as read.
+    await store.writeSession(ref.session, sessionFile(ref, output, more ? await store.readSession(ref.session) : null), through);
+  }
+
+  private async extract({ text: transcript }: Transcript): Promise<Phase1Output> {
     const text = await this.ask(this.o.profile().aux, PHASE1_INSTRUCTIONS, transcript);
-    const output = parsePhase1(text);
-    // Claims may only rest on messages that exist in this session.
-    output.claims = output.claims
-      .map((c) => ({ text: c.text, messages: c.messages.filter((id) => ids.has(id)) }))
-      .filter((c) => c.text && c.messages.length);
-    return output;
+    return parsePhase1(text);
   }
 
   private async endedSessions(): Promise<SessionRef[]> {
@@ -140,7 +201,7 @@ export class MemoryPipeline {
 
   // ─── phase 2 ────────────────────────────────────────────────────────────
 
-  private async phase2(changed: string[]): Promise<void> {
+  private async phase2(changed: string[], current: boolean): Promise<void> {
     const store = this.o.store;
     const index = await store.index();
     const now = this.o.clock.now();
@@ -161,7 +222,7 @@ export class MemoryPipeline {
     if (!summary) throw new Error('Consolidation returned nothing');
     await store.writeSummary(summary.slice(0, SUMMARY_LIMIT));
     await store.summarized(changed);
-    this.o.onSummary?.(await store.summary());
+    this.o.onSummary?.(await store.summary(), current);
   }
 
   // ─── diary ──────────────────────────────────────────────────────────────
@@ -235,6 +296,9 @@ Rules:
 Answer with JSON only, no prose around it:
 {"account": "a faithful account of the conversation, a few short paragraphs", "recap": "one sentence: when this conversation matters", "claims": [{"text": "one fact about the user, their plans or requests", "messages": ["the ids of the messages it rests on"]}]}`;
 
+/** Asked inside the conversation, which is why it says who is asking. */
+const ASIDE_INTRO = `[The conversation is quiet. This is not from the user, and they will not see your answer. Set down what of the messages listed below is worth remembering; the rest you have kept already.]`;
+
 export const PHASE2_INSTRUCTIONS = `You maintain summary.md: what a companion knows about the user. You get the current summary.md, new accounts of conversations, and the session files ranked by importance.
 
 Write the new summary.md, at most 8 KB, in Markdown with exactly these sections:
@@ -258,13 +322,34 @@ It is about your own day: what you did together, what you noticed, what you look
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
-/** The session's messages through the read filter, with ids, plus her tool calls. */
-export function transcriptOf(lines: LogLine[]): { text: string; ids: Set<string> } {
-  const shown = readMessages(lines).filter((m) => m.from !== 'system');
+interface Transcript {
+  text: string;
+  /** One line per message, cut short. */
+  brief: string;
+  ids: Set<string>;
+  /** The user said something in it. */
+  heard: boolean;
+  /** When the last message was said. */
+  last?: string;
+}
+
+/** Claims may only rest on messages that exist. */
+const grounded = (claims: Phase1Output['claims'], ids: Set<string>) =>
+  claims.map((c) => ({ text: c.text, messages: c.messages.filter((id) => ids.has(id)) })).filter((c) => c.text && c.messages.length);
+
+/** The session's messages after `through`, through the read filter, with ids, plus her tool calls. */
+export function transcriptOf(lines: LogLine[], through = ''): Transcript {
+  const shown = readMessages(lines).filter((m) => m.from !== 'system' && m.at > through);
   const ids = new Set(shown.map((m) => m.id));
   const rows = shown.map((m) => `[${m.id}] ${m.at.slice(11, 16)} ${m.from === 'user' ? 'User' : 'You'}: ${'text' in m ? m.text : ''}`);
-  const calls = lines.flatMap((line) => (line.t === 'item' && line.item.type === 'tool-call' ? [`(you used ${line.item.name} ${line.item.args.slice(0, 200)})`] : []));
-  return { text: [...rows, ...calls].join('\n'), ids };
+  const calls = lines.flatMap((line) => (line.t === 'item' && line.item.type === 'tool-call' && line.item.meta.at > through ? [`(you used ${line.item.name} ${line.item.args.slice(0, 200)})`] : []));
+  return {
+    text: [...rows, ...calls].join('\n'),
+    brief: rows.map((row) => (row.length > BRIEF ? `${row.slice(0, BRIEF)}…` : row)).join('\n'),
+    ids,
+    heard: shown.some((m) => m.from === 'user'),
+    last: shown.at(-1)?.at,
+  };
 }
 
 export function parsePhase1(text: string): Phase1Output {
@@ -283,7 +368,9 @@ export function parsePhase1(text: string): Phase1Output {
   };
 }
 
-function sessionFile(ref: SessionRef, output: Phase1Output) {
+function sessionFile(ref: SessionRef, output: Phase1Output, before: string | null) {
+  // The recap is of the whole conversation; the accounts follow each other.
+  if (before) return `# ${output.recap || before.split('\n')[0].replace(/^#\s*/, '')}\n${before.split('\n').slice(1).join('\n')}\n${output.account}\n`;
   return `# ${output.recap || 'A conversation'}\n\nSession ${ref.session}, ${ref.startedAt.slice(0, 10)}.\n\n${output.account}\n`;
 }
 

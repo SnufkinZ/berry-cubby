@@ -3,13 +3,13 @@
  * A turn samples, runs the tools the response asked for, and samples again
  * until a response holds no calls or a cap is hit. Messages that arrive
  * mid-turn join it (§5.2); a request still streaming is cancelled and
- * sampled again.
+ * sampled again, unless she is at work: then she finishes that step first.
  */
 import { isAbortError, type Clock } from '../foundation/clock';
 import type { Random } from '../foundation/random';
 import {
-  hasCompaction, lastMessageAt, lineAt, memoryActId, messageTurn, perceptionId, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages,
-  type ConsentLine, type LoggedMessage, type LogLine, type SessionLog, type SessionRef, type TurnPerception, type UndoLine,
+  hasCompaction, lastMessageAt, lineAt, memoryActId, messageTurn, perceptionId, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages, unreadMessages, untoldFailure,
+  type ConsentLine, type LoggedMessage, type LogLine, type Failure, type SessionLog, type SessionRef, type TurnPerception, type UndoLine,
 } from '../log/sessionLog';
 import { hashObject } from '../../history/objects';
 import { capabilityFor } from '../model/capabilities';
@@ -48,6 +48,10 @@ export interface ToolResult {
   /** The work level the rest of the turn needs (§4.12). */
   effort?: Effort;
   picture?: Picture;
+  /** What she says she is busy with; empty clears it. */
+  doing?: string;
+  /** She leaves the message unanswered. */
+  silent?: true;
 }
 
 export interface Tool {
@@ -67,6 +71,8 @@ export interface AgentMindOptions {
   /** Spike: she thinks a line before she speaks (model/innerVoice.ts). */
   innerVoice?: boolean;
   client: ModelAdapter;
+  /** The same model for `aside`, whose connection says nothing of the user's messages; `client` when absent. */
+  asideClient?: ModelAdapter;
   /** A function when model ids are settings (design_agent §4.12). */
   profile: ModelProfile | (() => ModelProfile);
   character: Character;
@@ -94,6 +100,8 @@ export interface AgentMindOptions {
   moderate?: Moderate;
   locale?: () => string;
   timeZone?: string;
+  /** How long the user must have been quiet before she reads what they wrote; none when absent (§5.2). */
+  settleMs?: number;
   /** Layer 4, `summary.md` (§4.8). */
   known?: () => string;
   maxOutputTokens?: number;
@@ -118,6 +126,15 @@ const CARRY_OVER = 6;
 const BUILD_OUTPUT_TOKENS = 16_000;
 const OUTPUT_LIMIT = 4096;
 const CONSENT_MS = 24 * 60 * 60 * 1000;
+/** She waits no longer than this for someone who keeps typing. */
+const SETTLE_MAX_MS = 15_000;
+/** Tools whose use is work the user waits for; looking something up is not. */
+const WORK = /^(room|manual|dock|data)\./;
+const WHY_FAILED: Partial<Record<NoticeCode, string>> = {
+  unreachable: 'Your connection dropped while you were answering.',
+  'provider-busy': 'The model you think with was too busy to let you answer; their connection was fine.',
+  'rate-limited': 'The provider of the model you think with is limiting how much you may use it.',
+};
 const EFFORTS: Effort[] = ['low', 'medium', 'high'];
 
 export class AgentMind implements Mind {
@@ -130,8 +147,6 @@ export class AgentMind implements Mind {
   private consents: LiveItem[] = [];
   /** Wakes and greetings, each with a turn of its own. */
   private selfStarts: TurnPerception[] = [];
-  /** The running turn, while it is a greeting nobody has answered (§4.12). */
-  private greetingTurn: string | null = null;
   private lastUser: number | undefined;
   private readonly items = new Map<string, LiveItem>();
   private byMessage = false;
@@ -143,6 +158,24 @@ export class AgentMind implements Mind {
   private resumeTurn = false;
   private resumeByMessage = false;
   private retryFor: string | null = null;
+  /** The running turn has used a work tool. */
+  private working = false;
+  /** The running request has begun to write what she says. */
+  private speaking = false;
+  /** The running request has reached the model. */
+  private reached = false;
+  /** She chose not to answer. */
+  private silent = false;
+  /** Messages taken into the history that no request has carried yet. */
+  private unread: string[] = [];
+  /** Messages being written down, not in the queue yet. */
+  private arriving = 0;
+  /** What she said while a message waited; the user never saw it. */
+  private withheld: Withdrawn[] = [];
+  /** Why her last answer failed, until she is told. */
+  private failure: Failure | null = null;
+  private lastArrived = -Infinity;
+  private lastKey = -Infinity;
   private request: AbortController | null = null;
   private cancelledForMessage = false;
   private interrupted = false;
@@ -185,7 +218,11 @@ export class AgentMind implements Mind {
   }
 
   perceive(p: Perception): void {
-    void this.start().then(() => this.take(p));
+    const message = p.kind === 'message';
+    if (message) this.arriving++;
+    void this.start().then(() => this.take(p)).finally(() => {
+      if (message) this.arriving--;
+    });
   }
 
   interrupt(): void {
@@ -254,6 +291,41 @@ export class AgentMind implements Mind {
       this.retryFor = message;
       void this.pump();
     });
+  }
+
+  /** The provider accepted a request. */
+  opened(): void {
+    if (!this.request) return;
+    this.reached = true;
+    const messages = this.unread.splice(0);
+    if (messages.length) void this.write({ t: 'read', at: this.nowIso(), ids: messages });
+    this.emit({ kind: 'read', messages });
+  }
+
+  /** The connection dropped and is tried again. */
+  reconnecting(ms: number): void {
+    if (this.request) this.emit({ kind: 'reconnecting', ms });
+  }
+
+  /** The user is writing: she lets them finish. */
+  composing(): void {
+    this.lastKey = this.o.clock.now();
+  }
+
+  /**
+   * One question over the conversation as it stands, outside it: neither the
+   * question nor the answer is kept. The request starts like her next one, so
+   * the provider's cache covers it (§5.6). Null while she is busy.
+   */
+  async aside(question: string): Promise<string | null> {
+    if (this.running || !this.ref || !this.history.length) return null;
+    const req = this.requestFor('none');
+    const ask: Item = { type: 'message', role: 'user', text: question, meta: this.meta('memory', 'system') };
+    let text = '';
+    for await (const event of (this.o.asideClient ?? this.o.client).stream({ ...req, history: [...req.history, ask] }, new AbortController().signal)) {
+      if (event.kind === 'message') text += (text ? '\n\n' : '') + event.text;
+    }
+    return text;
   }
 
   /** Records message deletions in the log of each session they belong to (§4.7). */
@@ -398,6 +470,8 @@ export class AgentMind implements Mind {
     this.history = readHistory(lines);
     this.lastActivity = Date.parse(lastAt);
     const untaken = untakenMessages(lines);
+    this.unread = unreadMessages(lines);
+    this.failure = untoldFailure(lines);
     const own = (p: TurnPerception) => p.kind === 'wake' || p.kind === 'greeting';
     this.queue = untaken.filter((p) => !own(p));
     this.selfStarts = untaken.filter(own);
@@ -468,10 +542,12 @@ export class AgentMind implements Mind {
       if (p.withdrawn?.length) await this.write({ t: 'withdrawn', at: p.at, withdrawn: p.withdrawn });
       this.lastActivity = Date.parse(p.at) || this.o.clock.now();
       this.lastUser = this.lastActivity;
+      this.lastArrived = this.o.clock.now();
       this.crisis.message(p.id, p.text, this.ref!);
       this.queue.push(p);
-      if (this.running && this.request) {
+      if (this.running && this.request && (!this.working || this.speaking)) {
         // A request still streaming is cancelled and sampled again with the message (§5.2).
+        // At work she finishes the step first: a long one would never end otherwise.
         this.cancelledForMessage = true;
         this.request.abort();
       }
@@ -522,29 +598,43 @@ export class AgentMind implements Mind {
       if (consent) await this.settleConsent(consent).catch((error) => console.warn('[agent] consent failed', error));
       const own = this.queue.length || this.resumeTurn || this.retryFor ? undefined : this.selfStarts.shift();
       if (own) this.queue.push(own);
+      await this.settle();
       const cause = own ? own.kind : this.queue.length ? (this.queue.some((p) => p.kind === 'message') ? 'message' : 'consent') : this.resumeTurn ? 'resume' : 'retry';
       if (!this.queue.length && !this.resumeTurn && !this.retryFor) continue;
       this.byMessage = this.resumeTurn ? this.resumeByMessage : cause === 'retry' && this.lastUserSource() === 'user';
       this.resumeTurn = false;
       this.retryFor = null;
-      await this.runTurn(cause, own?.kind === 'greeting');
+      await this.runTurn(cause);
     }
     this.running = false;
   }
 
-  private async runTurn(cause: string, greeting = false) {
+  /** Several messages in a row are read together: she waits until the user has stopped. */
+  private async settle() {
+    const wait = this.o.settleMs ?? 0;
+    const { clock } = this.o;
+    const from = clock.now();
+    while (wait && this.queue.some((p) => p.kind === 'message') && clock.now() - from < SETTLE_MAX_MS) {
+      const left = Math.max(this.lastArrived, this.lastKey) + wait - clock.now();
+      if (left <= 0) return;
+      await clock.sleep(left);
+    }
+  }
+
+  private async runTurn(cause: string) {
     this.running = true;
     // What the user asks gets thought through; her own and quiet turns start light.
-    this.effort = cause === 'message' && !greeting ? 'medium' : 'low';
+    this.effort = cause === 'message' ? 'medium' : 'low';
     this.interrupted = false;
+    this.working = false;
+    this.silent = false;
     const turn = this.o.random.id('turn');
-    this.greetingTurn = greeting ? turn : null;
     await this.ensureSession();
     this.texts = (await this.o.prompts?.()) ?? this.texts;
     await this.write({ t: 'turn-start', turn, at: this.nowIso(), cause, ...(this.texts.edited && { edited: this.texts.edited }) });
     this.emit({ kind: 'turn-start', turn });
     this.compactedForError = false;
-    const reason = await this.loop(turn).catch((error) => {
+    const reason = await this.loop(turn, cause).catch((error) => {
       console.warn('[agent] turn failed', error);
       return 'failed' as const;
     });
@@ -556,7 +646,7 @@ export class AgentMind implements Mind {
     this.emit({ kind: 'turn-end', turn, reason });
   }
 
-  private async loop(turn: string): Promise<TurnEndReason> {
+  private async loop(turn: string, cause: string): Promise<TurnEndReason> {
     if (!(await this.o.hasKey())) {
       this.setStatus('needs-key');
       await this.takeQueued(turn);
@@ -564,6 +654,7 @@ export class AgentMind implements Mind {
       return 'failed';
     }
     this.setStatus('thinking');
+    if (cause === 'retry' && !this.queue.length) await this.takeRetry(turn);
     await this.takeQueued(turn);
     await this.runDanglingCalls(turn);
 
@@ -581,8 +672,9 @@ export class AgentMind implements Mind {
         continue;
       }
       if (result.kind === 'cancelled') {
-        await this.takeQueued(turn);
+        // What was written since gets a turn of its own.
         if (samples > MAX_SAMPLES) return 'step-cap';
+        await this.takeQueued(turn);
         continue;
       }
       if (result.kind === 'interrupted') return 'interrupted';
@@ -598,6 +690,7 @@ export class AgentMind implements Mind {
           await this.runCall(turn, call);
         }
         if (this.interrupted) return 'interrupted';
+        if (this.silent && !this.queue.length) return 'done';
         await this.takeQueued(turn);
         continue;
       }
@@ -628,6 +721,7 @@ export class AgentMind implements Mind {
   private async request1(turn: string, req: ModelRequest) {
     const controller = new AbortController();
     this.request = controller;
+    this.speaking = this.reached = false;
     this.cancelledForMessage = false;
     const items: Item[] = [];
     const calls: Extract<Item, { type: 'tool-call' }>[] = [];
@@ -636,8 +730,11 @@ export class AgentMind implements Mind {
     let usage: Extract<LogLine, { t: 'usage' }> | null = null;
     try {
       for await (const event of this.o.client.stream(req, controller.signal)) {
+        // Without a connection to watch (a test, the demo), the first event says as much.
+        if (!this.reached) this.opened();
         switch (event.kind) {
           case 'text-delta':
+            this.speaking = true;
             messageId ??= this.o.random.id('msg');
             this.emit({ kind: 'say-delta', message: messageId, text: event.text });
             break;
@@ -681,9 +778,22 @@ export class AgentMind implements Mind {
       if (this.request === controller) this.request = null;
     }
     if (this.cancelledForMessage) return { kind: 'cancelled' as const };
+    const overtaken = this.arriving > 0 || this.queue.some((p) => p.kind === 'message');
+    if (!calls.length && req.toolChoice === 'auto' && overtaken) {
+      // Only words, and the user wrote meanwhile: she answers everything at once instead.
+      if (usage) await this.write(usage);
+      return { kind: 'cancelled' as const };
+    }
     for (const item of items) await this.appendItem(item);
     if (usage) await this.write(usage);
     if (this.currentStatus === 'offline') this.setStatus('thinking');
+    if (calls.length && overtaken && says.length) {
+      // Her work goes on; the words that came with it stay unsent, and one answer covers everything.
+      const withdrawn = says.map((say) => ({ message: say.id, from: 0, text: say.text }));
+      await this.write({ t: 'withdrawn', at: this.nowIso(), withdrawn });
+      this.withheld.push(...withdrawn);
+      return { kind: 'ok' as const, calls, said: false };
+    }
     for (const say of says) {
       this.lastHerAt = this.o.clock.now();
       this.emit({ kind: 'say', message: say.id, text: say.text, turn });
@@ -693,15 +803,15 @@ export class AgentMind implements Mind {
 
   private requestFor(toolChoice: 'auto' | 'none'): ModelRequest {
     return {
-      model: this.greetingTurn ? this.profile().aux : this.profile().main,
+      model: this.profile().main,
       layers: {
         constitution: this.o.innerVoice ? this.texts.constitution + INNER_VOICE_RULE : this.texts.constitution,
         persona: personaLayer(this.texts, !!this.o.innerVoice),
         manual: MANUAL_INDEX,
         known: this.o.known?.() ?? '',
       },
-      history: this.greetingTurn ? this.history.filter((item) => item.meta.turn === this.greetingTurn) : this.history,
-      tools: this.greetingTurn ? [] : (this.o.tools ?? []).filter((tool) => !tool.images || this.takesImages()).map((tool) => tool.spec),
+      history: this.history,
+      tools: (this.o.tools ?? []).filter((tool) => !tool.images || this.takesImages()).map((tool) => tool.spec),
       toolChoice,
       effort: this.effort,
       cacheKey: `berrycubby:${this.profile().id}:${this.o.character.id}`,
@@ -711,15 +821,16 @@ export class AgentMind implements Mind {
 
   /** Appends every queued message as a user item; the last one carries the moment block. */
   private async takeQueued(turn: string) {
+    await this.settle();
     const taken = this.queue.splice(0);
     if (!taken.length) return;
-    if (taken.some((p) => p.kind === 'message')) this.greetingTurn = null;
+    this.silent = false;
     const wakes = await this.o.wakes?.();
-    // A greeting does not see the conversation the note is about.
-    const care = this.greetingTurn ? undefined : this.crisis.note();
+    const care = this.crisis.note();
+    const withdrawn = [...this.withheld.splice(0), ...taken.flatMap((q) => (q.kind === 'message' ? q.withdrawn ?? [] : []))];
+    const since = [...this.passive.splice(0), ...this.toldFailure()];
     for (const [i, p] of taken.entries()) {
       const last = i === taken.length - 1;
-      const withdrawn: Withdrawn[] = taken.flatMap((q) => (q.kind === 'message' ? q.withdrawn ?? [] : []));
       const said = p.kind === 'message' ? p.text : this.eventText(p);
       const at = p.kind === 'message' ? p.context : this.o.here?.();
       const body = last
@@ -732,18 +843,36 @@ export class AgentMind implements Mind {
             place: this.o.place?.(),
             body: this.o.body?.(at?.room),
             wakes,
-            since: this.passive.splice(0),
+            since,
             withdrawn,
           }))
         : said;
       const text = last && care ? `${body}\n\n${care}` : body;
       if (p.kind === 'message') {
         this.byMessage = true;
+        this.unread.push(p.id);
         await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
       } else {
         await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'system'), at: p.at, perception: perceptionId(p) } });
       }
     }
+  }
+
+  /** They tapped to try again: she learns why the last try failed, on the same message. */
+  private async takeRetry(turn: string) {
+    const asked = this.history.findLast((item) => item.type === 'message' && item.role === 'user');
+    const why = asked ? this.toldFailure() : [];
+    if (!asked || !why.length) return;
+    const { source, perception } = asked.meta;
+    await this.appendItem({ type: 'message', role: 'user', text: `[They tapped to try again. ${why.join(' ')}]`, meta: { ...this.meta(turn, source), ...(perception && { perception }) } });
+  }
+
+  /** The reason of the last failure, once. */
+  private toldFailure(): string[] {
+    const failure = this.failure;
+    this.failure = null;
+    const why = failure && WHY_FAILED[failure.code];
+    return why ? [`${why} They saw that it failed (${clockTime(failure.at)}).`] : [];
   }
 
   private eventText(p: Exclude<TurnPerception, { kind: 'message' }>): string {
@@ -763,6 +892,11 @@ export class AgentMind implements Mind {
   }
 
   private async runCall(turn: string, call: Extract<Item, { type: 'tool-call' }>) {
+    if (WORK.test(call.name)) {
+      this.working = true;
+      this.emit({ kind: 'working' });
+    }
+    const from = this.o.clock.now();
     const key = hashObject([this.o.stableCallKeys ? 'demo' : this.ref?.session, call.call]).slice(0, 28);
     const result = await this.execute(call.name, call.args, { turn, key, byMessage: this.byMessage });
     if (result.effort && EFFORTS.indexOf(result.effort) > EFFORTS.indexOf(this.effort)) this.effort = result.effort;
@@ -777,9 +911,14 @@ export class AgentMind implements Mind {
         this.emit({ kind: 'consent-request', request, question: line.question, tool: line.tool, about: line.about });
       }
     }
+    if (result.doing !== undefined) {
+      this.working = true;
+      this.emit({ kind: 'doing', text: result.doing });
+    }
+    if (result.silent) this.silent = true;
     if (result.undo) await this.offerUndo(key, result.undo);
     const output = result.output.length > OUTPUT_LIMIT ? `${result.output.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]` : result.output;
-    await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, ...(result.picture && { picture: result.picture }), meta: this.meta(turn, 'tool') });
+    await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, ...(result.picture && { picture: result.picture }), meta: this.meta(turn, 'tool') }, this.o.clock.now() - from);
     const act = result.ok ? memoryAct(call.name, call.args) : undefined;
     if (act) this.emit({ kind: 'memory', id: memoryActId(call), act });
     this.emit({ kind: 'act', call: call.call, tool: call.name, summary: call.name, ok: result.ok });
@@ -798,7 +937,8 @@ export class AgentMind implements Mind {
   }
 
   private async failed(error: unknown) {
-    const replyTo = this.lastUserMessage();
+    // Also when she already said something in this turn: the rest of it can be tried again.
+    const replyTo = this.history.findLast((item) => item.type === 'message' && item.role === 'user' && item.meta.source === 'user')?.meta.perception;
     const quiet = this.quiet();
     if (!(error instanceof ModelError)) {
       console.warn('[agent] model call failed', error);
@@ -807,11 +947,13 @@ export class AgentMind implements Mind {
     }
     const code: NoticeCode =
       error.kind === 'auth' ? (error.noKey ? 'no-key' : 'bad-key')
-      : error.kind === 'network' || error.kind === 'overloaded' ? 'unreachable'
+      : error.kind === 'network' ? 'unreachable'
+      : error.kind === 'overloaded' ? 'provider-busy'
       : error.kind === 'rate-limit' ? 'rate-limited'
       : 'reply-failed';
     if (error.kind === 'auth') this.setStatus('needs-key');
     else if (code === 'unreachable') this.setStatus('offline');
+    if (!quiet) this.failure = { code, at: this.nowIso() };
     if (!quiet) await this.notice(code, replyTo);
   }
 
@@ -879,11 +1021,11 @@ export class AgentMind implements Mind {
     return this.history.findLast((item) => item.type === 'message' && item.role === 'user')?.meta.source;
   }
 
-  private async appendItem(item: Item) {
+  private async appendItem(item: Item, ms?: number) {
     this.history.push(item);
     // The log keeps a picture's size, never its bytes.
     const { picture } = item.type === 'tool-output' ? item : {};
-    await this.write({ t: 'item', item: picture ? { ...item, picture: { w: picture.w, h: picture.h } } as Item : item });
+    await this.write({ t: 'item', item: picture ? { ...item, picture: { w: picture.w, h: picture.h } } as Item : item, ...(ms !== undefined && { ms }) });
   }
 
   private takesImages() {

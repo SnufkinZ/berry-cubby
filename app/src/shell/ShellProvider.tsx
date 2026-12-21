@@ -17,7 +17,7 @@ import type { RoomSession } from '../render/session';
 import { coveredBlocks } from './chromeGeometry';
 import { RoomBodies } from './body';
 import { DEFAULT_BODY, ROOM_PACKAGES, ROOMS, WORLD, type Text } from './config';
-import { chooseCharacter, currentCharacter, followNotificationSettings, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
+import { chooseCharacter, currentCharacter, followNotificationSettings, leaving, loadCharacter, mindFor, newMessageId, notificationTapped, subscribeCharacter, syncNotifications } from '../agent/appMind';
 import { allowNotifications, notifications, onNotificationOffer } from '../agent/wakes/wakeNotifications';
 import { pacingFor } from '../agent/prompts';
 import { getState as getI18nState } from '../i18n/store';
@@ -168,6 +168,20 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     });
   }, [character]);
   useEffect(() => () => conversation.dispose(), [conversation]);
+  // In the background nothing is on time (Android stops timers): what she had yet to send is there on return.
+  useEffect(() => {
+    let since: number | null = null;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        since = Date.now();
+        leaving();
+      } else if (state === 'active' && since !== null) {
+        conversation.catchUp(Date.now() - since);
+        since = null;
+      }
+    });
+    return () => sub.remove();
+  }, [conversation]);
   // A tapped notification's wake goes before the others that opening fires, so this comes first.
   const [taps, setTaps] = useState(0);
   useEffect(() => notifications.onTap(({ id }) => {

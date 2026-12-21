@@ -5,7 +5,7 @@
  * placeholder store (`createConversation`).
  *
  * Her replies are paced: each `say` is split into bubbles that are
- * delivered one at a time while her typing indicator shows. A message sent
+ * delivered one at a time while she shows as typing. A message sent
  * while bubbles wait withdraws them, and she answers again.
  */
 import { useSyncExternalStore } from 'react';
@@ -19,23 +19,33 @@ import type { Pacing } from '../agent/prompts';
 import { appClock } from '../time/appClock';
 
 export type SystemItem =
-  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
+  | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string; /** A later turn got through. */ over?: boolean }
   | { kind: 'consent'; request: string; question: string; about: Deed; state: ItemState }
   | { kind: 'undo'; notice: string; deed: Deed; state: ItemState; restore?: boolean }
   | { kind: 'memory'; act: MemoryAct }
   | { kind: 'notifications'; state: 'open' | 'allowed' | 'declined' | 'blocked' }
   | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] };
 
+/** What she is doing, as far as anyone can tell (navigation §4.7). */
+export type Activity = 'none' | 'typing' | 'working' | 'reconnecting';
+
 export type Message =
-  | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string } }
+  | {
+      id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string };
+      /** `read`: her model has it. */
+      state?: 'sent' | 'read';
+      /** Why no answer came. Tapping the message's mark tries again. */
+      failed?: NoticeCode;
+    }
   | { id: string; from: 'her'; text: string; at: Date; turn: string }
   | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem };
 
 export interface Conversation {
   /** Oldest first. Only delivered bubbles; deleted messages are left out. */
   readonly messages: Message[];
-  /** Her typing indicator. */
-  readonly typing: boolean;
+  readonly activity: Activity;
+  /** What she says she is busy with, in her words; may be empty. */
+  readonly doing: string;
   readonly status: MindStatus;
   loadEarlier(): Promise<boolean>;
   send(text: string, context: { room: string; page: string }): void;
@@ -44,12 +54,21 @@ export interface Conversation {
   /** Answers the notifications item. */
   allowNotifications(yes: boolean): Promise<void>;
   retry(message: string): void;
+  /** The user is typing: she waits. */
+  composing(): void;
+  /** The app was away for `ms`: what she had yet to send in that time is there. */
+  catchUp(ms: number): void;
   delete(ids: string[]): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
+/** Failures shown on the message they are about. */
+const ON_MESSAGE: NoticeCode[] = ['unreachable', 'provider-busy', 'rate-limited', 'reply-failed'];
 /** Notices that offer Retry for the message they are about. */
-const RETRYABLE: NoticeCode[] = ['unreachable', 'rate-limited', 'reply-failed', 'bad-key', 'no-key'];
+const RETRYABLE: NoticeCode[] = ['bad-key', 'no-key'];
+/** She holds her bubbles while the user typed this recently, but not for ever. */
+const COMPOSING_MS = 2000;
+const HOLD_MAX_MS = 15_000;
 
 // ─── the interim store ────────────────────────────────────────────────────
 
@@ -72,6 +91,8 @@ export function createConversation(placeholderReply: () => string): Conversation
     undo: () => {},
     allowNotifications: async () => {},
     retry: () => {},
+    composing: () => {},
+    catchUp: () => {},
     delete: async (ids: string[]) => store.remove(ids),
   });
 }
@@ -84,6 +105,7 @@ export interface MindBinding extends Mind {
   messages(): Promise<LoggedMessage[]>;
   earlier?(before: string): Promise<LoggedMessage[]>;
   retry(message: string): void;
+  composing?(): void;
   deleteMessages(ids: string[]): Promise<void>;
   answer?(request: string, granted: boolean): Promise<void>;
   undo?(notice: string): Promise<void>;
@@ -128,6 +150,12 @@ export function createMindConversation(options: {
   let queue: Queued[] = [];
   let timer: unknown = null;
   let turnRunning = false;
+  /** Her model has the turn's request. */
+  let reached = false;
+  let working = false;
+  let link: unknown = null;
+  let lastKey = -Infinity;
+  let heldFor = 0;
   let deliveredInRun = false;
 
   const addCard = (m: Message & { from: 'system' }) => store.insert(m, helplinePlace(store.messages, m.replyTo));
@@ -142,34 +170,80 @@ export function createMindConversation(options: {
 
   const sync = () => {
     if (held.length && !queue.length && !turnRunning) release();
-    store.setTyping(queue.length > 0 || turnRunning);
+    // What she types goes first: the words before the work.
+    store.setActivity(
+      queue.length ? 'typing' : !turnRunning ? 'none' : link !== null ? 'reconnecting' : working ? 'working' : reached ? 'typing' : 'none',
+    );
     store.setStatus(mind.status());
   };
 
-  const schedule = () => {
+  const delayOf = (bubble: Queued) => typingMs(bubble.text, pacing()) + (deliveredInRun ? pacing().pauseMs : 0);
+  const deliver = () => {
+    const bubble = queue.shift();
+    if (bubble) {
+      deliveredInRun = true;
+      heldFor = 0;
+      store.add({ id: bubble.id, from: 'her', text: bubble.text, at: now(), turn: bubble.turn });
+    }
+    if (queue.length === 0) deliveredInRun = false;
+  };
+  const schedule = (delay = queue.length ? delayOf(queue[0]) : 0) => {
     if (timer !== null || queue.length === 0) return;
-    const next = queue[0];
-    const delay = typingMs(next.text, pacing()) + (deliveredInRun ? pacing().pauseMs : 0);
     timer = timers.set(() => {
       timer = null;
-      const bubble = queue.shift();
-      if (bubble) {
-        deliveredInRun = true;
-        store.add({ id: bubble.id, from: 'her', text: bubble.text, at: now(), turn: bubble.turn });
+      if (now().getTime() - lastKey < COMPOSING_MS && heldFor < HOLD_MAX_MS) {
+        heldFor += COMPOSING_MS;
+        schedule(COMPOSING_MS);
+        return;
       }
-      if (queue.length === 0) deliveredInRun = false;
+      deliver();
       sync();
       schedule();
     }, delay);
+  };
+
+  const linkUp = () => {
+    if (link !== null) timers.clear(link);
+    link = null;
+  };
+  const clearFailures = () => {
+    if (store.messages.some((m) => m.from === 'user' && m.failed)) store.update((m) => (m.from === 'user' && m.failed ? { ...m, failed: undefined } : m));
   };
 
   const onEvent = (event: MindEvent) => {
     switch (event.kind) {
       case 'turn-start':
         turnRunning = true;
+        reached = working = false;
+        store.setDoing('');
         break;
       case 'turn-end':
-        turnRunning = false;
+        turnRunning = working = false;
+        linkUp();
+        store.setDoing('');
+        break;
+      case 'read': {
+        reached = true;
+        linkUp();
+        clearFailures();
+        const ids = new Set(event.messages);
+        if (ids.size) store.update((m) => (m.from === 'user' && ids.has(m.id) ? { ...m, state: 'read' } : m));
+        break;
+      }
+      case 'reconnecting':
+        linkUp();
+        // Shown until the next try has had time to get through.
+        link = timers.set(() => { link = null; sync(); }, event.ms + 3000);
+        break;
+      case 'working':
+        working = true;
+        break;
+      case 'doing':
+        working = true;
+        store.setDoing(event.text);
+        break;
+      case 'say-delta':
+        working = false;
         break;
       case 'say':
         bubbles(event.text).forEach((text, index) => {
@@ -204,6 +278,10 @@ export function createMindConversation(options: {
           else addCard(card);
           break;
         }
+        if (ON_MESSAGE.includes(event.code) && event.replyTo && store.has(event.replyTo)) {
+          store.update((m) => (m.from === 'user' && m.id === event.replyTo ? { ...m, failed: event.code } : m));
+          break;
+        }
         store.add({
           id: newId(),
           from: 'system',
@@ -227,11 +305,11 @@ export function createMindConversation(options: {
 
   // Restore the current session after a restart (navigation §4.7, "Persistence").
   void mind.start().then(async () => {
-    const restored = (await mind.messages()).map(fromLog);
+    const restored = failuresOnMessages((await mind.messages()).map(fromLog));
     // A failure notice that is still the last word offers Retry again.
     const lastAt = restored.findLastIndex((m) => !isMemoryAct(m));
     const last = restored[lastAt];
-    if (last?.from === 'system' && last.item.kind === 'notice' && last.replyTo && RETRYABLE.includes(last.item.code)) {
+    if (last?.from === 'system' && last.item.kind === 'notice' && !last.item.over && last.replyTo && RETRYABLE.includes(last.item.code)) {
       restored[lastAt] = { ...last, item: { ...last.item, retry: last.replyTo } };
     }
     store.prepend(restored.filter((m) => !store.has(m.id)));
@@ -258,7 +336,7 @@ export function createMindConversation(options: {
     async loadEarlier() {
       if (!mind.earlier) return false;
       const before = oldest ?? store.messages[0]?.id ?? '';
-      const earlier = (await mind.earlier(before)).map(fromLog);
+      const earlier = failuresOnMessages((await mind.earlier(before)).map(fromLog), false);
       if (!earlier.length) return false;
       oldest = earlier[0].id;
       store.prepend(earlier.filter((m) => !store.has(m.id)));
@@ -271,8 +349,7 @@ export function createMindConversation(options: {
       release();
       const id = newId();
       const at = now();
-      store.add({ id, from: 'user', text: trimmed, at, context });
-      turnRunning = true;
+      store.add({ id, from: 'user', text: trimmed, at, context, state: 'sent' });
       sync();
       mind.perceive({ kind: 'message', id, text: trimmed, at: at.toISOString(), context, ...(withdrawn.length ? { withdrawn } : {}) });
     },
@@ -284,9 +361,24 @@ export function createMindConversation(options: {
     },
     retry(message: string) {
       store.update((m) => (m.from === 'system' && m.item.kind === 'notice' && m.item.retry === message ? { ...m, item: { ...m.item, retry: undefined } } : m));
-      turnRunning = true;
+      store.update((m) => (m.from === 'user' && m.id === message ? { ...m, failed: undefined } : m));
       sync();
       mind.retry(message);
+    },
+    composing() {
+      lastKey = now().getTime();
+      mind.composing?.();
+    },
+    catchUp(ms: number) {
+      if (!queue.length) return;
+      if (timer !== null) timers.clear(timer);
+      timer = null;
+      for (let left = ms - delayOf(queue[0]); left >= 0; left -= delayOf(queue[0])) {
+        deliver();
+        if (!queue.length) break;
+      }
+      sync();
+      schedule();
     },
     async delete(ids: string[]) {
       store.remove(ids);
@@ -296,13 +388,27 @@ export function createMindConversation(options: {
       unsubscribe();
       offOffer?.();
       if (timer !== null) timers.clear(timer);
+      linkUp();
     },
+  });
+}
+
+/** A failure belongs on its message while nothing came after it; one she got over is history. */
+function failuresOnMessages(messages: Message[], open = true): Message[] {
+  const failure = (m: Message) => (m.from === 'system' && m.item.kind === 'notice' && ON_MESSAGE.includes(m.item.code) && m.replyTo ? { code: m.item.code, of: m.replyTo, over: m.item.over } : null);
+  const last = messages.findLast((m) => !isMemoryAct(m));
+  const now = open && last ? failure(last) : null;
+  const known = new Set(messages.map((m) => m.id));
+  return messages.flatMap((m) => {
+    const f = failure(m);
+    if (f && known.has(f.of)) return [];
+    return [now && !now.over && m.from === 'user' && m.id === now.of ? { ...m, failed: now.code } : m];
   });
 }
 
 function fromLog(m: LoggedMessage): Message {
   const at = new Date(m.at);
-  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context };
+  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context, state: m.read ? 'read' : 'sent' };
   if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn };
   if ('consent' in m) {
     const { request, question, about } = m.consent;
@@ -316,7 +422,7 @@ function fromLog(m: LoggedMessage): Message {
     from: 'system',
     at,
     replyTo: m.replyTo,
-    item: { kind: 'notice', level: m.code === 'no-key' ? 'info' : 'warning', code: m.code },
+    item: { kind: 'notice', level: m.code === 'no-key' ? 'info' : 'warning', code: m.code, ...(m.over && { over: true }) },
   };
 }
 
@@ -324,7 +430,8 @@ function fromLog(m: LoggedMessage): Message {
 
 class Store {
   messages: Message[] = [];
-  typing = false;
+  activity: Activity = 'none';
+  doing = '';
   status: MindStatus = 'ready';
   private readonly listeners = new Set<() => void>();
 
@@ -335,8 +442,11 @@ class Store {
       get messages() {
         return self.messages;
       },
-      get typing() {
-        return self.typing;
+      get activity() {
+        return self.activity;
+      },
+      get doing() {
+        return self.doing;
       },
       get status() {
         return self.status;
@@ -374,9 +484,14 @@ class Store {
     this.messages = this.messages.filter((m) => !gone.has(m.id) && !(m.from === 'system' && m.replyTo && gone.has(m.replyTo)));
     this.changed();
   }
-  setTyping(typing: boolean) {
-    if (typing === this.typing) return;
-    this.typing = typing;
+  setActivity(activity: Activity) {
+    if (activity === this.activity) return;
+    this.activity = activity;
+    this.changed();
+  }
+  setDoing(doing: string) {
+    if (doing === this.doing) return;
+    this.doing = doing;
     this.changed();
   }
   setStatus(status: MindStatus) {
@@ -396,6 +511,10 @@ export function useMessages(c: Pick<Conversation, 'messages' | 'subscribe'>): Me
   return useSyncExternalStore(c.subscribe, () => c.messages);
 }
 
-export function useTyping(c: Pick<Conversation, 'typing' | 'subscribe'>): boolean {
-  return useSyncExternalStore(c.subscribe, () => c.typing);
+export function useActivity(c: Pick<Conversation, 'activity' | 'subscribe'>): Activity {
+  return useSyncExternalStore(c.subscribe, () => c.activity);
+}
+
+export function useDoing(c: Pick<Conversation, 'doing' | 'subscribe'>): string {
+  return useSyncExternalStore(c.subscribe, () => c.doing);
 }

@@ -61,7 +61,6 @@ export function BlockTopBand({ spoken, width, top, safeTop, block, back, diary, 
 
   return (
     <View testID="block-top-band" pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top, alignItems: 'center' }}>
-      <View accessible={false} onStartShouldSetResponder={() => true} style={{ position: 'absolute', inset: 0 }} />
       <View pointerEvents="box-none" style={{ width: columnWidth(width), height: top, direction: rtl ? 'rtl' : 'ltr' }}>
         {spoken ? <NativeText testID="block-title-spoken" accessibilityRole="header"
           style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{spoken}</NativeText> : null}

@@ -37,7 +37,8 @@ import { useBlockChromeLook } from './blockChromeLook';
 import { dockRooms, registryRooms, roomIcon, useRegistry } from './registry';
 import { Icon } from '../design/icons';
 import { useShownMessages } from './debugMode';
-import { Composer, MessageBubble, TypingBubble } from './her';
+import { ActivityRow, TimeLine } from './activity';
+import { Composer, lastShown, MessageBubble } from './her';
 import { entryFromRoute } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
@@ -230,6 +231,7 @@ export function ChatScreen() {
   const bottom = useBottomInset(isBase);
   const s = useTheme().semantic;
   const scroll = useRef<ScrollViewInstance>(null);
+  const lastId = lastShown(messages);
   const [more, setMore] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   return (
@@ -250,14 +252,15 @@ export function ChatScreen() {
           </Button>
         ) : null}
         {messages.length ? (
-          messages.map((m) => (
+          messages.map((m, i) => (
             <View key={m.id} style={{ gap: space.xs }}>
+              <TimeLine at={m.at} before={messages[i - 1]?.at} />
               <Pressable
                 onLongPress={m.from === 'system' ? undefined : () => setSelected(m.id)}
                 accessibilityActions={m.from === 'system' ? undefined : [{ name: 'delete', label: t('shell.chat_delete') }]}
                 onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && setSelected(m.id)}
               >
-                <MessageBubble m={m} />
+                <MessageBubble m={m} last={m.id === lastId} />
               </Pressable>
               {selected === m.id ? (
                 <View style={{ flexDirection: 'row', gap: space.s, alignSelf: m.from === 'user' ? 'flex-end' : 'flex-start' }}>
@@ -275,7 +278,7 @@ export function ChatScreen() {
             </Text>
           </View>
         )}
-        <TypingBubble />
+        <ActivityRow />
       </ScrollView>
       <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: shell.keyboardUp ? space.s : bottom }}>
         <Composer onSend={(text) => shell.conversation.send(text, { room: 'chat', page: '' })} />

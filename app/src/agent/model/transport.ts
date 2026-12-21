@@ -20,34 +20,84 @@ type FetchLike = (
   init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal },
 ) => Promise<{ status: number; headers: Headers; body: ReadableStream<Uint8Array> | null; text(): Promise<string> }>;
 
+/** How long a provider may take to accept a request. */
+export const ACCEPT_MS = 60_000;
+/** How long it may say nothing, before the first word (accepting it included) or between two. A phone that changes network can leave one open and dead. */
+export const SILENT_MS = 120_000;
+/** Both, for the user's own computer, which may have to load the model first. */
+export const LOCAL_MS = 180_000;
+
 /** A transport over any `fetch` whose response body is a readable byte stream. */
-export function fetchTransport(fetchImpl: FetchLike): Transport {
+export function fetchTransport(fetchImpl: FetchLike, silentMs = SILENT_MS, acceptMs = Math.min(ACCEPT_MS, silentMs)): Transport {
   return {
     async post(url, headers, body, signal) {
-      const res = await fetchImpl(url, { method: 'POST', headers, body, signal });
-      const stream = res.body;
-      return {
-        status: res.status,
-        headers: res.headers,
-        body: stream ? decode(stream) : once(res.text()),
-      };
+      const watch = watchdog(signal, silentMs);
+      const from = Date.now();
+      try {
+        const res = await watch.within(fetchImpl(url, { method: 'POST', headers, body, signal: watch.signal }), acceptMs);
+        const stream = res.body;
+        // At least half: the app may have been away meanwhile.
+        const firstMs = Math.max(silentMs / 2, silentMs - (Date.now() - from));
+        return {
+          status: res.status,
+          headers: res.headers,
+          body: stream ? decode(stream, watch, firstMs) : once(watch.within(res.text(), firstMs).finally(watch.end)),
+        };
+      } catch (error) {
+        watch.end();
+        throw error;
+      }
     },
   };
 }
 
-async function* decode(stream: ReadableStream<Uint8Array>): AsyncIterable<string> {
+interface Watchdog {
+  signal: AbortSignal;
+  /** Rejects when nothing comes in time, even if the connection ignores the abort. */
+  within<T>(work: Promise<T>, ms?: number): Promise<T>;
+  end(): void;
+}
+
+function watchdog(outer: AbortSignal, ms: number): Watchdog {
+  const inner = new AbortController();
+  const stop = () => inner.abort();
+  if (outer.aborted) stop();
+  else outer.addEventListener('abort', stop, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    signal: inner.signal,
+    within: (work, limit = ms) => new Promise((resolve, reject) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        reject(new Error(`The connection was silent for ${Math.round(limit / 1000)} s`));
+        stop();
+      }, limit);
+      work.then(resolve, reject).finally(() => clearTimeout(timer));
+    }),
+    end: () => {
+      clearTimeout(timer);
+      outer.removeEventListener('abort', stop);
+    },
+  };
+}
+
+async function* decode(stream: ReadableStream<Uint8Array>, watch: Watchdog, firstMs: number): AsyncIterable<string> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
+  let limit: number | undefined = firstMs;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await watch.within(reader.read(), limit);
+      limit = undefined;
       if (done) break;
       if (value) yield decoder.decode(value, { stream: true });
     }
     const rest = decoder.decode();
     if (rest) yield rest;
   } finally {
-    reader.releaseLock();
+    watch.end();
+    // A read that timed out may still be pending; releasing then throws.
+    try { reader.releaseLock(); } catch { /* the aborted request ends it */ }
   }
 }
 

@@ -37,7 +37,8 @@ import { HEADER_ROW, useBottomInset } from './chrome';
 import { atPointer, bodyBox, PEEK_WIDTH, STANDING, stepBody, type Band, type BodyAction, type BodyPlacement, type Point } from './body';
 import { finishBuilds, useBuildFocus, type Focus } from './builds';
 import { ROOMS, WORLD } from './config';
-import { useTyping, type Message, type SystemItem } from './conversation';
+import { ActivityRow } from './activity';
+import { type Message, type SystemItem } from './conversation';
 import { useShownMessages } from './debugMode';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
@@ -221,7 +222,11 @@ function MovableBody({ room }: { room: string }) {
 
 // ─── messages ──────────────────────────────────────────────────────────────
 
-export function MessageBubble({ m }: { m: Message }) {
+/** The last message that is not a line of the system's. */
+export const lastShown = (messages: Message[]) => messages.findLast((m) => m.from !== 'system')?.id;
+
+/** `last`: nothing came after it, so the user's own message says how far it got. */
+export function MessageBubble({ m, last }: { m: Message; last?: boolean }) {
   const s = useTheme().semantic;
   const type = useTypography('body');
   if (m.from === 'system') return <SystemRow m={m} />;
@@ -235,10 +240,9 @@ export function MessageBubble({ m }: { m: Message }) {
     );
   }
   return (
+    <View style={{ alignSelf: 'flex-end', maxWidth: '85%', alignItems: 'flex-end', gap: space.xs }}>
     <View
       style={{
-        alignSelf: 'flex-end',
-        maxWidth: '85%',
         backgroundColor: s['action-primary'],
         borderRadius: radius.l,
         borderTopEndRadius: radius.s,
@@ -248,7 +252,23 @@ export function MessageBubble({ m }: { m: Message }) {
     >
       <RNText style={{ ...type, color: s['ink-on-accent'] }}>{m.text}</RNText>
     </View>
+    <Receipt m={m} last={!!last} />
+    </View>
   );
+}
+
+function Receipt({ m, last }: { m: Extract<Message, { from: 'user' }>; last: boolean }) {
+  const shell = useShell();
+  const t = useT();
+  if (m.failed) {
+    const why = m.failed === 'unreachable' ? (m.state === 'read' ? 'broken' : 'undelivered') : m.failed.replace(/-/g, '_');
+    return (
+      <Pressable role="button" onPress={() => shell.conversation.retry(m.id)} style={{ paddingVertical: space.xs, minHeight: 32, justifyContent: 'center' }}>
+        <Text role="caption" color="danger" align="end">{t(`shell.message_${why}`, { name: shell.herName })}</Text>
+      </Pressable>
+    );
+  }
+  return last && m.state ? <Text role="caption" color="muted" align="end">{t(`shell.message_${m.state}`)}</Text> : null;
 }
 
 /** A system item, styled as the system and never as her (navigation §4.7). */
@@ -377,27 +397,13 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
   );
 }
 
-/** Her typing indicator: three dots in a bubble while a reply is on its way. */
-export function TypingBubble() {
-  const shell = useShell();
-  const typing = useTyping(shell.conversation);
-  const t = useT();
-  if (!typing) return null;
-  return (
-    <View style={{ alignSelf: 'flex-start' }} aria-label={t('shell.typing', { name: shell.herName })} role="status">
-      <Bubble>
-        <Text color="muted">•••</Text>
-      </Bubble>
-    </View>
-  );
-}
-
 /** Text input, microphone (not yet) and send; `extra` adds buttons at the end. */
 /** `inDialog`: this composer is in her dialog, not the chat. */
 export function Composer({ onSend, extra, inDialog }: { onSend: (text: string) => void; extra?: React.ReactNode; inDialog?: boolean }) {
   const t = useT();
   const s = useTheme().semantic;
   const type = useTypography('body');
+  const { conversation } = useShell();
   const [draft, setDraft] = useState('');
   const send = () => {
     if (!draft.trim()) return;
@@ -413,7 +419,7 @@ export function Composer({ onSend, extra, inDialog }: { onSend: (text: string) =
         placeholder={t('shell.message_placeholder')}
         placeholderTextColor={s['ink-muted']}
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={(text) => { setDraft(text); if (text.trim()) conversation.composing(); }}
         onSubmitEditing={send}
         returnKeyType="send"
         style={{
@@ -495,6 +501,7 @@ function DialogBody() {
   const safe = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const messages = useShownMessages(shell.conversation);
+  const lastId = lastShown(messages);
   const pop = usePop();
   const scroll = useRef<ScrollViewInstance>(null);
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -551,7 +558,7 @@ function DialogBody() {
               {messages.length ? (
                 messages.map((m) => (
                   <Fading key={m.id} scrollY={scrollY} fade={fade}>
-                    <MessageBubble m={m} />
+                    <MessageBubble m={m} last={m.id === lastId} />
                   </Fading>
                 ))
               ) : (
@@ -559,7 +566,7 @@ function DialogBody() {
                   <Text>{t('shell.chat_empty')}</Text>
                 </Bubble>
               )}
-              <TypingBubble />
+              <ActivityRow />
             </Animated.ScrollView>
           </View>
           <View style={{ alignSelf: 'flex-end' }}>

@@ -160,7 +160,7 @@ function KeyAndTest({ profile }: { profile: ModelProfile }) {
     abort.current = controller;
     setTest({ state: 'running' });
     const retries: Retry[] = [];
-    const client = appModelClient(profile, (_attempt, delayMs, error) => retries.push({ delayMs, kind: error.kind }));
+    const client = appModelClient(profile, { retry: (_attempt, delayMs, error) => retries.push({ delayMs, kind: error.kind }) });
     try {
       const result = await testConnection(client, profile.main, systemClock, controller.signal);
       if (!controller.signal.aborted) setTest({ state: 'done', result, retries });

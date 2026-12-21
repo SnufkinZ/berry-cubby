@@ -82,12 +82,36 @@ export interface ClientOptions {
   /** When set, every call is recorded (replay.ts). */
   record?: RecordSink;
   onRetry?: RetryObserver;
+  /** When the app last came to the front (retry.ts). */
+  backAt?: () => number;
 }
 
 /** adapter → retries → recording. Recording is outermost, so a record holds each call's final outcome. */
 export function createModelClient(profile: ModelProfile, options: ClientOptions): ModelAdapter {
-  const adapter = withRetries(baseAdapter(profile, options), options.clock, options.onRetry);
+  let heard = -Infinity;
+  const transport = listening(options.transport, () => (heard = options.clock.now()));
+  const adapter = withRetries(baseAdapter(profile, { ...options, transport }), options.clock, options.onRetry, { heardAt: () => heard, backAt: options.backAt });
   return options.record ? recording(adapter, options.record) : adapter;
+}
+
+/** Tells of every word of a provider that accepted the request; accepting it is not one. */
+function listening(transport: Transport, heard: () => void): Transport {
+  return {
+    async post(...args) {
+      const res = await transport.post(...args);
+      if (res.status < 200 || res.status >= 300) return res;
+      const body = res.body;
+      return {
+        ...res,
+        body: (async function* () {
+          for await (const chunk of body) {
+            heard();
+            yield chunk;
+          }
+        })(),
+      };
+    },
+  };
 }
 
 function baseAdapter(profile: ModelProfile, options: ClientOptions): ModelAdapter {

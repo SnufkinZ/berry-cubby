@@ -33,7 +33,7 @@ export async function finishPicture(image: SkImage, texts: readonly PlacedText[]
           paragraph.layout(t.box.w);
           paragraph.paint(canvas, t.box.x, t.box.y + (t.box.h - paragraph.getHeight()) / 2);
           paragraph.dispose();
-          builder.dispose();
+          // The phone's builder has no dispose(), whatever its type says; it goes with the garbage.
         }
         edge.dispose();
       }

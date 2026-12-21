@@ -20,6 +20,8 @@ export interface IndexEntry {
   lastUsed?: string;
   /** Not in the summary yet. */
   unsummarized?: true;
+  /** The conversation went on after it was read: read up to here (ISO time). */
+  through?: string;
 }
 
 export interface Claim {
@@ -95,10 +97,10 @@ export class MemoryStore {
     await this.files.write(this.path('index.json'), JSON.stringify(index));
   }
 
-  async writeSession(session: string, text: string): Promise<void> {
+  async writeSession(session: string, text: string, through?: string): Promise<void> {
     await this.files.write(this.path(`sessions/${session}.md`), text);
     const index = await this.index();
-    index[session] = { session, generatedAt: this.now(), uses: index[session]?.uses ?? 0, lastUsed: index[session]?.lastUsed, unsummarized: true };
+    index[session] = { session, generatedAt: this.now(), uses: index[session]?.uses ?? 0, lastUsed: index[session]?.lastUsed, unsummarized: true, ...(through && { through }) };
     await this.saveIndex(index);
   }
 
@@ -106,6 +108,14 @@ export class MemoryStore {
   async summarized(sessions: string[]): Promise<void> {
     const index = await this.index();
     for (const session of sessions) if (index[session]) delete index[session].unsummarized;
+    await this.saveIndex(index);
+  }
+
+  /** The conversation is over and all of it has been read. */
+  async closeSession(session: string): Promise<void> {
+    const index = await this.index();
+    if (!index[session]?.through) return;
+    delete index[session].through;
     await this.saveIndex(index);
   }
 
@@ -127,6 +137,10 @@ export class MemoryStore {
   async setSessionClaims(session: string, claims: Omit<Claim, 'session'>[]): Promise<void> {
     const kept = (await this.claims()).filter((c) => c.session !== session);
     await this.saveClaims([...kept, ...claims.map((c) => ({ ...c, session }))]);
+  }
+
+  async addSessionClaims(session: string, claims: Omit<Claim, 'session'>[]): Promise<void> {
+    await this.saveClaims([...(await this.claims()), ...claims.map((c) => ({ ...c, session }))]);
   }
 
   // ─── her tools: list, read, write ────────────────────────────────────

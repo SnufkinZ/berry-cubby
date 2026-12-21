@@ -352,7 +352,7 @@ export function roomTools(d: RoomToolDeps): Tool[] {
         } catch (e) {
           if (e instanceof ViewError) return { ok: false, output: e.message };
           console.warn('[agent] room.look failed', e);
-          return { ok: false, output: 'The picture could not be drawn.' };
+          return { ok: false, output: `The picture could not be drawn: ${e instanceof Error ? e.message : 'unknown error'}` };
         }
       },
     },

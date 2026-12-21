@@ -3,25 +3,47 @@
  * platform and the key from the key store. `expo/fetch` streams response
  * bodies on Android and iOS; on web the browser's fetch does.
  */
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { fetch as expoFetch } from 'expo/fetch';
 import { systemClock } from './foundation/clock';
 import { keyStore } from './keys';
 import type { RetryObserver } from './model/retry';
 import { createModelClient, OPENAI_PROFILE, type ModelProfile } from './model/client';
-import { fetchTransport, type Transport } from './model/transport';
+import { fetchTransport, LOCAL_MS, type Transport } from './model/transport';
 import type { ModelAdapter, ModelRequest } from './model/types';
 
-export function appTransport(): Transport {
+/** While the app is away its connections die and its timers stand still. */
+let backAt = -Infinity;
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') backAt = systemClock.now();
+});
+
+/** `patienceMs`: how long the provider may be silent, when not the usual. */
+export function appTransport(patienceMs?: number): Transport {
   const impl = Platform.OS === 'web' ? globalThis.fetch.bind(globalThis) : expoFetch;
-  return fetchTransport(impl as never);
+  return fetchTransport(impl as never, patienceMs, patienceMs);
 }
+
+/** What the chat shows of the connection. */
+export interface LinkObserver {
+  /** The provider accepted a request: she has the message. */
+  open?: () => void;
+  retry?: RetryObserver;
+}
+
+const noticing = (transport: Transport, open: () => void): Transport => ({
+  async post(...args) {
+    const res = await transport.post(...args);
+    if (res.status >= 200 && res.status < 300 && !args[3].aborted) open();
+    return res;
+  },
+});
 
 /**
  * With a function, every request reads the profile then, so a saved endpoint
  * that loads later, or a changed one, is used without a restart.
  */
-export function appModelClient(profile: ModelProfile | (() => ModelProfile) = OPENAI_PROFILE, onRetry?: RetryObserver): ModelAdapter {
+export function appModelClient(profile: ModelProfile | (() => ModelProfile) = OPENAI_PROFILE, on: LinkObserver = {}): ModelAdapter {
   if (typeof profile === 'function') {
     const now = profile;
     return {
@@ -29,14 +51,17 @@ export function appModelClient(profile: ModelProfile | (() => ModelProfile) = OP
       get kind() {
         return now().adapter;
       },
-      stream: (req: ModelRequest, signal: AbortSignal) => appModelClient(now(), onRetry).stream(req, signal),
+      stream: (req: ModelRequest, signal: AbortSignal) => appModelClient(now(), on).stream(req, signal),
     };
   }
+  // The user's own computer may load the model first.
+  const transport = appTransport(profile.keyOptional ? LOCAL_MS : undefined);
   return createModelClient(profile, {
     getKey: () => profileKey(profile),
-    transport: appTransport(),
+    transport: on.open ? noticing(transport, on.open) : transport,
     clock: systemClock,
-    ...(onRetry && { onRetry }),
+    backAt: () => backAt,
+    ...(on.retry && { onRetry: on.retry }),
   });
 }
 

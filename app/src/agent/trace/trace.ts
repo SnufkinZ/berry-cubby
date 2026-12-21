@@ -22,7 +22,7 @@ export interface TraceTurn {
   reason?: string;
   ms?: number;
   samples: TraceSample[];
-  tools: { name: string; args: string; ok?: boolean; output?: string }[];
+  tools: { name: string; args: string; ok?: boolean; output?: string; ms?: number }[];
   versions: { room: string; version: number }[];
   /** The model's own summary of its reasoning. */
   reasoning: string[];
@@ -47,7 +47,7 @@ export function traceOf(lines: LogLine[]): TraceTurn[] {
       if (item.type === 'tool-call') open.tools.push({ name: item.name, args: redact(item.args) });
       else if (item.type === 'tool-output') {
         const call = open.tools.find((x) => x.output === undefined);
-        if (call) Object.assign(call, { ok: item.ok, output: redact(item.output) });
+        if (call) Object.assign(call, { ok: item.ok, output: redact(item.output), ...(line.ms !== undefined && { ms: line.ms }) });
       } else if (item.type === 'reasoning' && item.summary) open.reasoning.push(redact(item.summary));
     } else if (line.t === 'undo' && line.deed.kind === 'room' && line.deed.version !== undefined) {
       open.versions.push({ room: line.deed.room, version: line.deed.version });

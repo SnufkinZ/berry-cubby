@@ -54,12 +54,20 @@ export interface Withdrawn {
   text: string;
 }
 
-export type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budget-reached' | 'helpline' | 'reply-failed';
+export type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'provider-busy' | 'rate-limited' | 'budget-reached' | 'helpline' | 'reply-failed';
 
 export type TurnEndReason = 'done' | 'interrupted' | 'failed' | 'step-cap' | 'budget';
 
 export type MindEvent =
   | { kind: 'turn-start'; turn: string }
+  /** The model has her request, with these messages of the user's for the first time. */
+  | { kind: 'read'; messages: string[] }
+  /** The connection dropped; the request goes out again after `ms`. */
+  | { kind: 'reconnecting'; ms: number }
+  /** She is at work in this turn, not only talking. */
+  | { kind: 'working' }
+  /** What she says she is busy with, in her own words; empty: nothing. */
+  | { kind: 'doing'; text: string }
   | { kind: 'say-delta'; message: string; text: string }
   | { kind: 'say'; message: string; text: string; turn: string }
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }

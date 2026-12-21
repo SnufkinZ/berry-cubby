@@ -68,20 +68,24 @@ describe('mind conversation', () => {
     const s = setup();
     await flush();
     s.c.send('hi', { room: 'today', page: 'main' });
-    expect(s.c.typing).toBe(true);
+    const sent = () => s.c.messages.find((m) => m.from === 'user');
+    expect([s.c.activity, sent()]).toMatchObject(['none', { state: 'sent' }]);
     s.mind.emit({ kind: 'turn-start', turn: 't1' });
+    expect(s.c.activity).toBe('none');
+    s.mind.emit({ kind: 'read', messages: ['id1'] });
+    expect([s.c.activity, sent()]).toMatchObject(['typing', { state: 'read' }]);
     s.mind.emit({ kind: 'say', message: 'm1', text: 'Hello there.\n\nHow was it?', turn: 't1' });
     s.mind.emit({ kind: 'turn-end', turn: 't1', reason: 'done' });
     const texts = () => s.c.messages.filter((m) => m.from === 'her').map((m) => (m as { text: string }).text);
     expect(texts()).toEqual([]);
     s.advance(typingMs('Hello there.', pacing));
     expect(texts()).toEqual(['Hello there.']);
-    expect(s.c.typing).toBe(true);
+    expect(s.c.activity).toBe('typing');
     s.advance(typingMs('How was it?', pacing) + pacing.pauseMs - 1);
     expect(texts()).toEqual(['Hello there.']);
     s.advance(1);
     expect(texts()).toEqual(['Hello there.', 'How was it?']);
-    expect(s.c.typing).toBe(false);
+    expect(s.c.activity).toBe('none');
     expect(s.c.messages.map((m) => m.id)).toEqual(['id1', 'm1#0', 'm1#1']);
   });
 
@@ -107,20 +111,69 @@ describe('mind conversation', () => {
     s.advance(60_000);
     expect(s.c.messages.filter((m) => m.from === 'her').map((m) => (m as { text: string }).text)).toEqual(['One.']);
     expect(s.perceived.at(-1)).toMatchObject({ kind: 'message', text: 'wait', withdrawn: [{ message: 'm1', from: 1, text: 'Two.\n\nThree.' }] });
-    expect(s.c.typing).toBe(true);
   });
 
-  it('shows notices as system items and retries the kept message', async () => {
+  it('marks the message a failure is about, tries it again, and forgets the mark once she has it', async () => {
     const s = setup();
     await flush();
     s.c.send('hi', { room: 'chat', page: '' });
+    s.mind.emit({ kind: 'turn-start', turn: 't' });
     s.mind.emit({ kind: 'notice', level: 'warning', code: 'unreachable', replyTo: 'id1' });
     s.mind.emit({ kind: 'turn-end', turn: 't', reason: 'failed' });
-    const notice = s.c.messages.at(-1)!;
-    expect(notice).toMatchObject({ from: 'system', replyTo: 'id1', item: { kind: 'notice', code: 'unreachable', retry: 'id1' } });
+    expect(s.c.messages).toMatchObject([{ id: 'id1', state: 'sent', failed: 'unreachable' }]);
     s.c.retry('id1');
     expect(s.retried).toEqual(['id1']);
-    expect(s.c.messages.at(-1)).toMatchObject({ item: { retry: undefined } });
+    expect(s.c.messages[0]).toMatchObject({ failed: undefined });
+    s.mind.emit({ kind: 'notice', level: 'warning', code: 'unreachable', replyTo: 'id1' });
+    s.mind.emit({ kind: 'read', messages: [] });
+    expect(s.c.messages[0]).toMatchObject({ failed: undefined });
+    // What the user must fix in settings stays a line of the system's.
+    s.mind.emit({ kind: 'notice', level: 'warning', code: 'bad-key', replyTo: 'id1' });
+    expect(s.c.messages.at(-1)).toMatchObject({ from: 'system', item: { code: 'bad-key', retry: 'id1' } });
+  });
+
+  it('shows her at work with her own words, typing when she speaks, and a lost connection', async () => {
+    const s = setup();
+    await flush();
+    const now = () => [s.c.activity, s.c.doing];
+    s.mind.emit({ kind: 'turn-start', turn: 't' });
+    s.mind.emit({ kind: 'read', messages: [] });
+    s.mind.emit({ kind: 'say', message: 'm', text: 'On it.', turn: 't' });
+    s.mind.emit({ kind: 'doing', text: 'measuring the window' });
+    // The words before the work are typed first.
+    expect(now()).toEqual(['typing', 'measuring the window']);
+    s.advance(5000);
+    expect(now()).toEqual(['working', 'measuring the window']);
+    s.mind.emit({ kind: 'reconnecting', ms: 1000 });
+    expect(now()[0]).toBe('reconnecting');
+    s.advance(4000);
+    expect(now()[0]).toBe('working');
+    s.mind.emit({ kind: 'doing', text: '' });
+    expect(now()).toEqual(['working', '']);
+    s.mind.emit({ kind: 'say-delta', message: 'm2', text: 'Do' });
+    expect(now()[0]).toBe('typing');
+    s.mind.emit({ kind: 'turn-end', turn: 't', reason: 'done' });
+    expect(now()).toEqual(['none', '']);
+  });
+
+  it('has what she would have sent when the app comes back, and holds a bubble while the user types', async () => {
+    const f = fakeMind();
+    const t = fakeTimers();
+    let clock = 0;
+    const c = createMindConversation({ mind: f.mind, pacing: () => pacing, newId: () => 'x', timers: t.timers, now: () => new Date(clock) });
+    await flush();
+    const said = () => c.messages.map((m) => (m as { text: string }).text);
+    f.mind.emit({ kind: 'say', message: 'm', text: 'One.\n\nTwo.\n\nThree.', turn: 't' });
+    c.catchUp(600 + 1600);
+    expect(said()).toEqual(['One.', 'Two.']);
+    clock = 10_000;
+    c.composing();
+    t.advance(1600);
+    expect(said()).toHaveLength(2);
+    clock = 13_000;
+    t.advance(2000);
+    expect(said()).toEqual(['One.', 'Two.', 'Three.']);
+    expect(c.activity).toBe('none');
   });
 
   it('restores the session after a restart', async () => {
@@ -142,14 +195,33 @@ describe('mind conversation', () => {
     expect(s.deleted).toEqual([['id1']]);
   });
 
-  it('offers Retry again for a failure notice that was the last word before a restart', async () => {
+  it('marks the message again when its failure was the last word before a restart, and not when she got over it', async () => {
     const s = setup([
       { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z' },
       { id: 'n1', from: 'system', at: '2026-11-28T09:00:01.000Z', code: 'unreachable', replyTo: 'u1' },
     ]);
     await flush();
     await flush();
-    expect(s.c.messages.at(-1)).toMatchObject({ item: { code: 'unreachable', retry: 'u1' } });
+    expect(s.c.messages).toMatchObject([{ id: 'u1', failed: 'unreachable' }]);
+    const later = setup([
+      { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z', read: true },
+      { id: 'n1', from: 'system', at: '2026-11-28T09:00:01.000Z', code: 'unreachable', replyTo: 'u1' },
+      { id: 'm1#0', from: 'her', text: 'Back.', at: '2026-11-28T09:01:00.000Z', turn: 't1', message: 'm1', index: 0 },
+    ]);
+    await flush();
+    await flush();
+    expect(later.c.messages.map((m) => m.id)).toEqual(['u1', 'm1#0']);
+    expect(later.c.messages[0]).toMatchObject({ state: 'read' });
+    expect(later.c.messages[0]).not.toHaveProperty('failed');
+    // She got it and left it on read.
+    const quiet = setup([
+      { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z', read: true },
+      { id: 'n1', from: 'system', at: '2026-11-28T09:00:01.000Z', code: 'unreachable', replyTo: 'u1', over: true },
+    ]);
+    await flush();
+    await flush();
+    expect(quiet.c.messages).toHaveLength(1);
+    expect(quiet.c.messages[0]).not.toHaveProperty('failed');
   });
 });
 

@@ -22,13 +22,16 @@ export type LogLine =
   /** Something she did that the user can take back (§4.5). */
   | { t: 'undo'; at: string; notice: string; deed: Deed; action: UndoAction }
   | { t: 'undone'; at: string; notice: string }
-  | { t: 'item'; item: Item }
+  /** `ms`: how long a tool took, on its output. */
+  | { t: 'item'; item: Item; ms?: number }
   /** `edited`: hashes of the prompt parts the author had reworded (prompts/edits.ts). */
   | { t: 'turn-start'; turn: string; at: string; cause: string; edited?: Record<string, string> }
   | { t: 'turn-end'; turn: string; at: string; reason: TurnEndReason }
   | { t: 'usage'; turn: string; at: string; model: string; input: number; cachedInput: number; output: number; reasoning: number }
   | { t: 'withdrawn'; at: string; withdrawn: Withdrawn[] }
   | { t: 'deleted'; at: string; ids: string[] }
+  /** The model got these messages (navigation §4.7). */
+  | { t: 'read'; at: string; ids: string[] }
   /** One sampling request, for the trace (§4.9). `layers` are estimated tokens. */
   | { t: 'sample'; turn: string; at: string; ms: number; model: string; effort: Effort; layers: Record<string, number>; outcome: string }
   /** What moderation said of a message (§5.8). */
@@ -50,9 +53,9 @@ export interface SessionRef {
 
 /** A message as the user sees it, after the read filter. */
 export type LoggedMessage =
-  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string } }
+  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string }; read?: true }
   | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
-  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null }
+  | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null; /** A later turn got through. */ over?: true }
   | { id: string; from: 'system'; at: string; act: MemoryAct }
   | { id: string; from: 'system'; at: string; consent: ConsentLine; state: ItemState }
   | { id: string; from: 'system'; at: string; undo: UndoLine; state: ItemState; restore?: boolean };
@@ -149,12 +152,18 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
     }
   }
   const answers = new Map(lines.flatMap((l) => (l.t === 'consent-answer' ? [[l.request, l.granted] as const] : [])));
+  const read = new Set(lines.flatMap((l) => (l.t === 'read' ? l.ids : [])));
   const undone = new Set(lines.flatMap((l) => (l.t === 'undone' ? [l.notice] : [])));
   const worked = new Set(lines.flatMap((l) => (l.t === 'item' && l.item.type === 'tool-output' && l.item.ok ? [l.item.call] : [])));
   const out: LoggedMessage[] = [];
   /** Items of a turn come under what she said in it. */
   let held: LoggedMessage[] = [];
+  /** How much of `out` was there when the running turn began. */
+  let before = 0;
   for (const line of lines) {
+    if (line.t === 'turn-start') before = out.length;
+    // She may have answered with silence, so what she said does not tell.
+    if (line.t === 'turn-end' && line.reason !== 'failed') out.forEach((m, i) => { if (i < before && 'code' in m) m.over = true; });
     if (line.t === 'consent') {
       const granted = answers.get(line.request);
       held.push({ id: line.request, from: 'system', at: line.at, consent: line, state: granted === undefined ? 'open' : granted ? 'allowed' : 'declined' });
@@ -166,7 +175,7 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
     } else if (line.t === 'perceived') {
       const p = line.perception;
       if (p.kind !== 'message') continue;
-      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context });
+      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context, ...(read.has(p.id) && { read: true as const }) });
     } else if (line.t === 'item' && line.item.type === 'tool-call') {
       const act = worked.has(line.item.call) ? memoryAct(line.item.name, line.item.args) : undefined;
       if (act) held.push({ id: memoryActId(line.item), from: 'system', at: line.item.meta.at, act });
@@ -300,6 +309,28 @@ export function unfinishedTurn(lines: LogLine[]): string | null {
 export function untakenMessages(lines: LogLine[]): TurnPerception[] {
   const taken = new Set(lines.flatMap((line) => (line.t === 'item' && line.item.meta.perception ? [line.item.meta.perception] : [])));
   return lines.flatMap((line) => (line.t === 'perceived' && !taken.has(perceptionId(line.perception)) ? [line.perception] : []));
+}
+
+/** Messages in her history that no request has carried yet: every one since she last spoke that is not marked read. */
+export function unreadMessages(lines: LogLine[]): string[] {
+  const untaken = new Set(untakenMessages(lines).map(perceptionId));
+  const shown = readMessages(lines);
+  return shown.slice(shown.findLastIndex((m) => m.from === 'her') + 1).flatMap((m) => (m.from === 'user' && !m.read && !untaken.has(m.id) ? [m.id] : []));
+}
+
+export interface Failure {
+  code: NoticeCode;
+  at: string;
+}
+
+/** The last failure, if nothing was given to her since: she does not know of it (§4.7). */
+export function untoldFailure(lines: LogLine[]): Failure | null {
+  let failure: Failure | null = null;
+  for (const line of lines) {
+    if (line.t === 'notice' && line.code !== 'helpline') failure = { code: line.code, at: line.at };
+    if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'user') failure = null;
+  }
+  return failure;
 }
 
 export const perceptionId = (p: TurnPerception) => (p.kind === 'consent' ? p.request : p.kind === 'wake' ? `wake:${p.wake}` : p.id);

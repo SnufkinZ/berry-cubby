@@ -41,6 +41,19 @@ jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', regionCode: 'US' }],
   getCalendars: () => [{ timeZone: 'UTC', uses24hourClock: false }],
 }));
+jest.mock('../../agent/log/appFiles', () => ({ appFiles: () => jest.requireActual('../../agent/log/files').memoryFiles() }));
+// Without words to say there is no key, and nothing is asked of a model.
+let mockSays: string | null = null;
+async function* mockStream(req: { history: unknown[] }) {
+  // Her own turns, such as the greeting, say something else.
+  yield { kind: 'message', text: JSON.stringify(req.history.at(-1)).includes('are you there?') ? mockSays : 'Hm.' };
+  yield { kind: 'done', stop: 'end' };
+}
+jest.mock('../../agent/appClient', () => ({
+  ...jest.requireActual('../../agent/appClient'),
+  profileKey: async () => (mockSays === null ? null : 'key'),
+  appModelClient: () => ({ kind: 'openai-responses', stream: mockStream }),
+}));
 jest.mock('../../design/fonts', () => ({ useAppFonts: () => true }));
 jest.mock('expo-battery', () => ({ useLowPowerMode: () => false }));
 // React Native's status bar keeps its pending update as a module-level setImmediate handle.
@@ -309,6 +322,35 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(dockShown()).toBe(false);
     await expectRoomForKeyboard('active-page-ready');
   });
+
+  it('goes on answering while the user leaves Chat for a room', async () => {
+    const r = await launch();
+    await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
+    await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
+    mockSays = 'Here all along.';
+    // The timer that waits for a quiet conversation would keep Jest running.
+    const real = setTimeout;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      const timer = real(fn, ms);
+      if ((ms ?? 0) > 60_000) timer.unref();
+      return timer;
+    }) as typeof setTimeout);
+    try {
+      await fireEvent.changeText(screen.getByLabelText('Message'), 'are you there?');
+      await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+      await testRouter.back('/room/today');
+      expect(screen.queryByText('Here all along.')).toBeNull();
+      // Long enough to read it and type, with Chat closed.
+      await act(async () => void (await new Promise((done) => setTimeout(done, 6000))));
+      await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
+      // There at once: it was not waiting for Chat to open.
+      expect(screen.getByText('Here all along.')).toBeOnTheScreen();
+    } finally {
+      mockSays = null;
+      timers.mockRestore();
+    }
+  }, 40_000);
 
   it('moves and pins the shell body through accessibility actions across room visits', async () => {
     await launch();

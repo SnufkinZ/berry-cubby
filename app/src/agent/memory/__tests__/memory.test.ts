@@ -80,7 +80,7 @@ function world() {
     return (p as { id: string }).id;
   };
   const refreshSummary = async () => (summary = await store.summary());
-  return { files, clock, log, store, chat, pipeline, mind, send, requests, refreshSummary };
+  return { files, clock, log, store, chat, pipeline, mind, send, requests, refreshSummary, client: model };
 }
 
 describe('memory store', () => {
@@ -201,6 +201,61 @@ describe('memory pipeline', () => {
     expect((await w.store.claims())[0]).toMatchObject({ text: 'They said: I drink jasmine tea every morning' });
     expect(await w.store.summary()).toContain('jasmine tea');
     expect(await w.store.hasDiary('2026-11-28')).toBe(true);
+  });
+
+  it('reads a quiet conversation into memory while it lasts, then only what came after', async () => {
+    const w = world();
+    const asked: string[] = [];
+    const summaries: boolean[] = [];
+    const answer = (ids: string[]) => JSON.stringify({ account: `About ${ids.join(' ')}.`, recap: 'Tea talk.', claims: ids.map((id) => ({ text: `claim ${id}`, messages: [id, 'made-up'] })) });
+    const pipeline = new MemoryPipeline({
+      log: w.log, store: w.store, client: w.client, profile: () => OPENAI_PROFILE, character: CHARACTERS[0], clock: w.clock, currentSession: () => w.mind.currentSession(),
+      aside: async (q) => (asked.push(q), answer([...q.matchAll(/^\[(u\d+)\]/gm)].map((m) => m[1]))),
+      onSummary: (_text, current) => void summaries.push(current),
+    });
+    const a = await w.send('I like tea');
+    w.clock.advance(1000);
+    await pipeline.note();
+    expect(asked).toHaveLength(1);
+    // Nothing new was said, so nothing is asked.
+    await pipeline.note();
+    expect(asked).toHaveLength(1);
+    const b = await w.send('Green tea, really');
+    w.clock.advance(1000);
+    await pipeline.note();
+    expect(asked[1]).toContain('Green tea');
+    expect(asked[1]).not.toContain('I like tea');
+    expect((await w.store.claims()).map((c) => c.messages)).toEqual([[a], [b]]);
+    const [ref] = await w.log.sessions();
+    expect(await w.store.readSession(ref.session)).toMatch(/^# Tea talk\.[\s\S]*About u\d+\.[\s\S]*About u\d+\./);
+    // The running conversation knows this already: layer 4 may wait.
+    expect(summaries).toEqual([true, true]);
+
+    // What was said after the last quiet moment is read once the session is over, and nothing twice.
+    await w.send('Bye, tea time');
+    w.clock.advance(26 * 60 * 60 * 1000);
+    expect(await pipeline.waiting()).toBe(1);
+    await pipeline.caughtUp();
+    expect(summaries.at(-1)).toBe(false);
+    expect(await w.store.claims()).toHaveLength(3);
+    expect(await pipeline.waiting()).toBe(0);
+    const before = w.requests.length;
+    await pipeline.trigger(true);
+    await pipeline.trigger(true);
+    expect(w.requests.filter((r, i) => i >= before && r.layers.constitution.includes('You read one conversation'))).toHaveLength(0);
+  });
+
+  it('reads the log instead when her answer in a quiet moment is no use', async () => {
+    const w = world();
+    const pipeline = new MemoryPipeline({
+      log: w.log, store: w.store, client: w.client, profile: () => OPENAI_PROFILE, character: CHARACTERS[0], clock: w.clock, currentSession: () => w.mind.currentSession(),
+      aside: async () => 'Hm?',
+    });
+    await w.send('I like tea');
+    w.clock.advance(1000);
+    await pipeline.note();
+    expect((await w.store.claims())[0]).toMatchObject({ text: 'They said: I like tea' });
+    expect(await w.store.summary()).toContain('tea');
   });
 
   it('deleting a message takes the words from the chat, not from what she already remembers', async () => {

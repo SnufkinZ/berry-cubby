@@ -268,7 +268,7 @@ describe('a turn she starts', () => {
     expect((t.requests[0].history.at(-1) as { text: string }).text).toContain('Self-started turns left today: 4.');
     expect((t.requests[0].history.at(-1) as { text: string }).text).toContain('was skipped ("x")');
     expect(t.byMessage).toEqual([false]);
-    expect(t.events.map((e) => e.kind)).toEqual(['turn-start', 'act', 'turn-end']);
+    expect(t.events.map((e) => e.kind)).toEqual(['turn-start', 'read', 'act', 'read', 'turn-end']);
     expect(t.events.at(-1)).toMatchObject({ reason: 'done' });
   });
 
@@ -293,14 +293,15 @@ describe('a turn she starts', () => {
     ]);
   });
 
-  it('greets with the small model, no tools and only its own line; an answer is a full turn again', async () => {
+  it('greets like any turn, with the conversation and her tools, so she can look things up first', async () => {
     const t = awake([say('Earlier.'), say('Morning!'), say('Sure.')]);
     t.mind.perceive(message('before'));
     await t.turns(1);
     t.mind.perceive({ kind: 'greeting', id: 'greeting:d', at: new Date(NINE).toISOString() });
     await t.turns(2);
-    expect(t.requests[1]).toMatchObject({ model: OPENAI_PROFILE.aux, tools: [], effort: 'low' });
-    expect(t.requests[1].history).toHaveLength(1);
+    expect(t.requests[1]).toMatchObject({ model: OPENAI_PROFILE.main, effort: 'low' });
+    expect(t.requests[1].tools).toHaveLength(1);
+    expect(JSON.stringify(t.requests[1].history)).toContain('before');
     t.mind.perceive(message('thanks'));
     await t.turns(3);
     expect(t.requests[2].model).toBe(OPENAI_PROFILE.main);

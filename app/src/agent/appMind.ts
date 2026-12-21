@@ -16,7 +16,8 @@ import { appFiles } from './log/appFiles';
 import { serialized } from './log/files';
 import { SessionLog } from './log/sessionLog';
 import { currentProfile, loadProfile, subscribeProfile } from './profiles';
-import { CHARACTERS, characterById, type Character } from './prompts';
+import type { Perception } from './mind';
+import { CHARACTERS, characterById, shippedTexts, type Character } from './prompts';
 import { currentTexts } from './prompts/edits';
 import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
@@ -31,6 +32,7 @@ import { wakeTools } from './wakes/wakeTools';
 import { Wakes } from './wakes/wakes';
 import { buildingTools, deeds } from './tools/app';
 import { memoryTools } from './tools/memoryTools';
+import { meTools } from './tools/meTools';
 import { presence } from './tools/presence';
 import { demoClient } from '../demo/session';
 import { DEMO_KNOWN } from '../demo/script';
@@ -42,6 +44,16 @@ const ids = seededRandom(freshSeed());
 
 /** Ids for the user's messages (their perception ids). */
 export const newMessageId = () => ids.id('u');
+/** She answers once the user has stopped for this long. */
+const SETTLE_MS = 2000;
+/** Quiet for this long, the conversation is read into her memory. Providers keep a cache for 5 minutes or more. */
+const QUIET_MS = 4.5 * 60_000;
+/** Switching apps back and forth reads it at most this often. */
+const LEAVING_GAP_MS = 10 * 60_000;
+/** A greeting waits no longer than this for her memory. */
+const RECALL_MS = 60_000;
+let leftAt = -Infinity;
+
 const minds = new Map<string, AgentMind>();
 const wakesOf = new Map<string, Wakes>();
 // Replaced code must not wake her too (design_agent §4.13).
@@ -57,30 +69,51 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   if (mind) return mind;
   void loadProfile();
   // The demo plays her recorded side and calls no model (design_agent §4.10).
-  const client = DEMO ? demoClient() : innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile), keepThought) : appModelClient(currentProfile);
+  const link = {
+    open: () => mind?.opened(),
+    retry: (_attempt: number, ms: number, error: { kind: string }) => { if (error.kind === 'network') mind?.reconnecting(ms); },
+  };
+  const clientWith = (on?: typeof link) => (innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile, on), keepThought) : appModelClient(currentProfile, on));
+  const client = DEMO ? demoClient() : clientWith(link);
   const log = new SessionLog(files, `agent/${character.id}`, systemClock);
   const store = new MemoryStore(files, `agent/${character.id}/memory`, systemClock);
+  /** What layer 4 says, and what it will say from the next session on. */
   let summary = '';
+  let latest = '';
   // In the demo she has lived here a while: no first meeting (design_agent §4.10).
-  void store.summary().then((text) => (summary = text || (DEMO ? DEMO_KNOWN : '')));
+  const loadedSummary = store.summary().then((text) => void (summary = latest = text || (DEMO ? DEMO_KNOWN : ''))).catch(() => undefined);
+  const prompts = () => loadedSummary.then(() => (DEMO ? shippedTexts(character) : currentTexts(character)));
   const chat = new ChatIndex(log, () => mind?.currentSession() ?? null);
   const pipeline = new MemoryPipeline({
     log,
     store,
-    client,
+    client: DEMO ? client : appModelClient(currentProfile),
+    aside: (question) => mind!.aside(question),
     profile: currentProfile,
     character,
-    prompts: DEMO ? undefined : () => currentTexts(character),
+    prompts,
     clock: systemClock,
     currentSession: () => mind?.currentSession() ?? null,
-    onSummary: (text) => (summary = text),
+    onSummary: (text, current) => {
+      latest = text;
+      if (!current) summary = text;
+    },
   });
+  /** She remembers first, then says hello. Someone who writes meanwhile gets an answer instead. */
+  const greet = async (p: Extract<Perception, { kind: 'greeting' }>) => {
+    await Promise.race([pipeline.caughtUp(), new Promise((done) => setTimeout(done, RECALL_MS))]);
+    if (((await mind!.lastUserAt()) ?? 0) < Date.parse(p.at)) mind!.perceive(p);
+  };
   const wakes = new Wakes({
     files,
     path: `agent/${character.id}/wakes.json`,
     clock: systemClock,
     random: seededRandom(freshSeed()),
     fire: (p) => {
+      if (p.kind === 'greeting' && !DEMO) {
+        void greet(p);
+        return;
+      }
       mind!.perceive(p);
       if (p.kind === 'wake') void notifications.dismiss('wakes', p.wake.slice(0, p.wake.lastIndexOf(':') + 1));
     },
@@ -97,9 +130,11 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   });
   mind = new AgentMind({
     client,
+    asideClient: DEMO ? client : clientWith(),
     profile: currentProfile,
     character,
-    prompts: DEMO ? undefined : () => currentTexts(character),
+    prompts,
+    settleMs: DEMO ? 0 : SETTLE_MS,
     log,
     clock: systemClock,
     random: seededRandom(freshSeed()),
@@ -108,7 +143,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     stableCallKeys: DEMO,
     innerVoice: innerVoiceOn(),
     hasKey: async () => DEMO || !!(await profileKey(currentProfile())),
-    tools: [...memoryTools(store, chat), ...buildingTools, ...wakeTools(wakes, async (w) => {
+    tools: [...memoryTools(store, chat), ...meTools, ...buildingTools, ...wakeTools(wakes, async (w) => {
       void offerNotifications();
       return noteLine(w, await wakes.list());
     })],
@@ -130,9 +165,19 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     locale,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     onAppOpened: () => void runIfKeyed(pipeline),
-    onSessionOpened: () => void runIfKeyed(pipeline),
+    onSessionOpened: () => {
+      summary = latest;
+      void runIfKeyed(pipeline);
+    },
     // What she remembers stays (§5.6); she can no longer look the words up.
     onDeleted: (_ids, ref) => chat.invalidate(ref.session),
+  });
+  // Once they have been quiet a while, what was said goes into her memory, while the provider still has it cached.
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  mind.subscribe((e) => {
+    if (e.kind !== 'turn-start' && e.kind !== 'turn-end') return;
+    clearTimeout(quiet);
+    if (e.kind === 'turn-end' && !DEMO) quiet = setTimeout(() => void noteIfKeyed(pipeline), QUIET_MS);
   });
   const refresh = () => {
     void mind!.refreshKey();
@@ -162,10 +207,19 @@ export const loadDiary = async () => {
   return m ? readDiary(m.store) : [];
 };
 
+/** The app goes to the background, where nothing runs on time: she keeps what was said now. */
+export function leaving(): void {
+  const m = memories.get(currentCharacter().id);
+  if (!m || DEMO || Date.now() - leftAt < LEAVING_GAP_MS) return;
+  leftAt = Date.now();
+  void noteIfKeyed(m.pipeline);
+}
+
 /** Consolidates now, on the user's key. False when no model can be called. */
 export async function consolidateNow(): Promise<boolean> {
   const m = memories.get(currentCharacter().id);
   if (!m || DEMO || !(await profileKey(currentProfile()))) return false;
+  await m.pipeline.note();
   await m.pipeline.trigger(true);
   return true;
 }
@@ -208,6 +262,10 @@ export function followNotificationSettings(locale: () => string): () => void {
 async function runIfKeyed(pipeline: MemoryPipeline) {
   if (DEMO) return;
   if (await profileKey(currentProfile())) await pipeline.trigger();
+}
+
+async function noteIfKeyed(pipeline: MemoryPipeline) {
+  if (await profileKey(currentProfile())) await pipeline.note();
 }
 
 // ─── the chosen character ──────────────────────────────────────────────────

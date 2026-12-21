@@ -34,8 +34,11 @@ async function lit(render: Render): Promise<LitContrast[]> {
   return checkShaderContrast(page, render.pack, WARM_CABIN_SHADER, 'authored', blockPt(render.variant.density), render.variant.textScale);
 }
 
+/** A phone lays out and lights the pages several times slower than a computer. */
+const PHONE_CHECK_TIMEOUT_MS = 60_000;
+
 const checker = createChecker({
-  ...(DEMO && { timeoutMs: DEMO_CHECK_TIMEOUT_MS }),
+  ...(DEMO ? { timeoutMs: DEMO_CHECK_TIMEOUT_MS } : Platform.OS !== 'web' && { timeoutMs: PHONE_CHECK_TIMEOUT_MS }),
   head: room => roomHistory.head(room),
   pins: room => roomHistory.pins(room),
   provenance: (room, node) => roomHistory.provenance(room, node),

@@ -19,7 +19,7 @@ import { DEMO } from '../profile/profile';
 import { lastBuildAt, useBuildMarks } from '../shell/builds';
 import { DOCK_GAP, DOCK_HEIGHT } from '../shell/chromeGeometry';
 import { ROOMS } from '../shell/config';
-import { useTyping } from '../shell/conversation';
+import { useActivity } from '../shell/conversation';
 import { dockSlots, useRegistry } from '../shell/registry';
 import { useShell } from '../shell/ShellProvider';
 import { nextLine, restartDemo, sendFollowUp, sendLine, takenRecording, useDemo, useOwnKey } from './session';
@@ -230,10 +230,10 @@ export function DemoLine({ onSend, inDialog = false }: { onSend: (text: string) 
   const s = useTheme().semantic;
   const shell = useShell();
   // Only once her last bubble has arrived, not when the model is done.
-  const typing = useTyping(shell.conversation);
-  const line = DEMO && demo.phase === 'ready' && !typing ? nextLine() : undefined;
+  const busy = useActivity(shell.conversation) !== 'none';
+  const line = DEMO && demo.phase === 'ready' && !busy ? nextLine() : undefined;
   // A follow-up of the line goes by itself, a moment after her last bubble.
-  const follow = DEMO && demo.phase === 'following' && !typing && shell.dialogOpen === inDialog;
+  const follow = DEMO && demo.phase === 'following' && !busy && shell.dialogOpen === inDialog;
   useEffect(() => {
     if (!follow) return;
     const timer = setTimeout(() => sendFollowUp(onSend), 900);
