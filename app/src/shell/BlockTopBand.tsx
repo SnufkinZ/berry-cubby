@@ -9,6 +9,7 @@ import { useDirection, useT } from '../i18n';
 import { columnWidth } from '../render/layout/RoomFrame';
 import { ChromeArt } from './ChromeArt';
 import { CHROME_BUTTON } from './chromeGeometry';
+import { DiaryBook } from './diaryPage';
 import { ProfileMenu } from './ProfileMenu';
 import { useBlockChromeLook } from './blockChromeLook';
 import { useShell } from './ShellProvider';
@@ -23,7 +24,7 @@ function ButtonFace({ size, children }: { size: number; children: ReactNode }) {
 }
 
 /** The band over a block page: the back and profile buttons, and no title (navigation §5.10). */
-export function BlockTopBand({ spoken, width, top, safeTop, block, back, arranging, onArrange }: {
+export function BlockTopBand({ spoken, width, top, safeTop, block, back, diary, arranging, onArrange }: {
   /** The room's or the page's title, for screen readers only. */
   spoken?: string;
   width: number;
@@ -31,6 +32,8 @@ export function BlockTopBand({ spoken, width, top, safeTop, block, back, arrangi
   safeTop: number;
   block: number;
   back: boolean;
+  /** Her room: her diary lies beside the profile button. */
+  diary?: boolean;
   arranging: boolean;
   onArrange?: () => void;
 }) {
@@ -75,6 +78,10 @@ export function BlockTopBand({ spoken, width, top, safeTop, block, back, arrangi
             </View>
           ) : <ButtonFace size={BACK_FACE_PT}>{glyph('back')}</ButtonFace>}
         </Pressable> : null}
+        {diary && !arranging ? <Pressable role="button" aria-label={t('shell.diary_title', { name: shell.herName })} onPress={shell.openDiary} style={{
+          position: 'absolute', top: safeTop, end: space.m + CHROME_BUTTON + space.s, width: CHROME_BUTTON, height: CHROME_BUTTON,
+          alignItems: 'center', justifyContent: 'center',
+        }}><DiaryBook pack={pack} unit={half} /></Pressable> : null}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: safeTop, end: space.m, width: CHROME_BUTTON, height: CHROME_BUTTON }}>
           {arranging ? (
             <Pressable role="button" aria-label={t('shell.arrange_done')} onPress={onArrange}

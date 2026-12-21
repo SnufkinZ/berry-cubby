@@ -8,7 +8,7 @@
 import { isAbortError, type Clock } from '../foundation/clock';
 import type { Random } from '../foundation/random';
 import {
-  hasCompaction, lastMessageAt, lineAt, messageTurn, perceptionId, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages,
+  hasCompaction, lastMessageAt, lineAt, memoryActId, messageTurn, perceptionId, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages,
   type ConsentLine, type LoggedMessage, type LogLine, type SessionLog, type SessionRef, type TurnPerception, type UndoLine,
 } from '../log/sessionLog';
 import { hashObject } from '../../history/objects';
@@ -16,6 +16,7 @@ import { capabilityFor } from '../model/capabilities';
 import { compact, compactionThreshold, dropOldestTurns, estimateTokens, requestTokens } from './compaction';
 import type { ConsentTarget, Deeds, UndoAction } from '../tools/deeds';
 import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Perception, TurnEndReason, Withdrawn } from '../mind';
+import { memoryAct } from '../memory/acts';
 import type { ModelProfile } from '../model/client';
 import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
@@ -98,7 +99,7 @@ export interface AgentMindOptions {
   compactionCap?: number;
   /** A new session opened; `previous` has ended (memory pipeline trigger, §5.6). */
   onSessionOpened?: (previous: SessionRef | null) => void;
-  /** Messages were deleted from `session` (§5.6 "Deletion"). */
+  /** Messages were deleted from `session` (§4.7). */
   onDeleted?: (ids: string[], session: SessionRef) => void;
   /** The app was opened (memory pipeline trigger, §5.6). */
   onAppOpened?: () => void;
@@ -325,7 +326,7 @@ export class AgentMind implements Mind {
 
   private withItems(messages: LoggedMessage[], ref: SessionRef): LoggedMessage[] {
     return messages.map((m) => {
-      if (m.from !== 'system' || 'code' in m) return m;
+      if (m.from !== 'system' || 'code' in m || 'act' in m) return m;
       const item = this.register('consent' in m ? m.consent : m.undo, ref, m.state === 'open' ? undefined : m.state);
       const state = this.stateOf(item);
       item.shown = JSON.stringify(state);
@@ -773,6 +774,8 @@ export class AgentMind implements Mind {
     if (result.undo) await this.offerUndo(key, result.undo);
     const output = result.output.length > OUTPUT_LIMIT ? `${result.output.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]` : result.output;
     await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, ...(result.picture && { picture: result.picture }), meta: this.meta(turn, 'tool') });
+    const act = result.ok ? memoryAct(call.name, call.args) : undefined;
+    if (act) this.emit({ kind: 'memory', id: memoryActId(call), act });
     this.emit({ kind: 'act', call: call.call, tool: call.name, summary: call.name, ok: result.ok });
   }
 

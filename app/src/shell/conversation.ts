@@ -14,6 +14,7 @@ import type { Deed, ItemState, Mind, MindEvent, MindStatus, NoticeCode, Withdraw
 import { bubbleId, bubbles } from '../agent/mind';
 import { helplinesFor } from '../agent/crisis/helplines';
 import { helplinePlace, type LoggedMessage } from '../agent/log/sessionLog';
+import type { MemoryAct } from '../agent/memory/acts';
 import type { Pacing } from '../agent/prompts';
 import { appClock } from '../time/appClock';
 
@@ -21,6 +22,7 @@ export type SystemItem =
   | { kind: 'notice'; level: 'info' | 'warning'; code: NoticeCode; retry?: string }
   | { kind: 'consent'; request: string; question: string; about: Deed; state: ItemState }
   | { kind: 'undo'; notice: string; deed: Deed; state: ItemState; restore?: boolean }
+  | { kind: 'memory'; act: MemoryAct }
   | { kind: 'notifications'; state: 'open' | 'allowed' | 'declined' | 'blocked' }
   | { kind: 'helpline'; region: string; lines: { name: string; contact: string }[] };
 
@@ -181,6 +183,9 @@ export function createMindConversation(options: {
       case 'undo-offer':
         held.push({ id: event.notice, from: 'system', at: now(), item: { kind: 'undo', notice: event.notice, deed: event.deed, state: 'open' } });
         break;
+      case 'memory':
+        held.push({ id: event.id, from: 'system', at: now(), item: { kind: 'memory', act: event.act } });
+        break;
       case 'item-state': {
         const { id, state, restore } = event;
         const next = (m: Message): Message =>
@@ -224,9 +229,10 @@ export function createMindConversation(options: {
   void mind.start().then(async () => {
     const restored = (await mind.messages()).map(fromLog);
     // A failure notice that is still the last word offers Retry again.
-    const last = restored.at(-1);
+    const lastAt = restored.findLastIndex((m) => !isMemoryAct(m));
+    const last = restored[lastAt];
     if (last?.from === 'system' && last.item.kind === 'notice' && last.replyTo && RETRYABLE.includes(last.item.code)) {
-      restored[restored.length - 1] = { ...last, item: { ...last.item, retry: last.replyTo } };
+      restored[lastAt] = { ...last, item: { ...last.item, retry: last.replyTo } };
     }
     store.prepend(restored.filter((m) => !store.has(m.id)));
     sync();
@@ -303,6 +309,7 @@ function fromLog(m: LoggedMessage): Message {
     return { id: m.id, from: 'system', at, item: { kind: 'consent', request, question, about, state: m.state } };
   }
   if ('undo' in m) return { id: m.id, from: 'system', at, item: { kind: 'undo', notice: m.undo.notice, deed: m.undo.deed, state: m.state, restore: m.restore } };
+  if ('act' in m) return { id: m.id, from: 'system', at, item: { kind: 'memory', act: m.act } };
   if (m.code === 'helpline') return { id: `helpline:${m.replyTo}`, from: 'system', at, replyTo: m.replyTo, item: { kind: 'helpline', region: m.region ?? '', lines: helplinesFor(m.region) } };
   return {
     id: m.id,
@@ -382,6 +389,9 @@ class Store {
   }
 }
 
+export const isMemoryAct = (m: Message) => m.from === 'system' && m.item.kind === 'memory';
+
+/** Every message; the chat shows them through `useShownMessages` (debugMode.ts). */
 export function useMessages(c: Pick<Conversation, 'messages' | 'subscribe'>): Message[] {
   return useSyncExternalStore(c.subscribe, () => c.messages);
 }

@@ -14,7 +14,7 @@ async function compactCopy(db: SQLiteDatabase): Promise<Uint8Array> {
   }
 }
 
-export const { store: deviceStore, backups, recovery } = createDevice((db) => ({
+export const { store: deviceStore, backups, recovery, archive } = createDevice((db) => ({
   execSync: sql => db.execSync(sql),
   runSync: (sql, ...params) => db.runSync(sql, ...params),
   getFirstSync: (sql, ...params) => db.getFirstSync(sql, ...params),

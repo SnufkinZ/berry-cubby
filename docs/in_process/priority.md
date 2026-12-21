@@ -1,6 +1,6 @@
 # Priority Board
 
-**Snapshot date:** 2026-12-20
+**Snapshot date:** 2026-12-21
 
 > Single source of truth for active prioritization (the installer stamps the
 > snapshot date). Refresh at sprint milestones: update the rows and the
@@ -13,7 +13,7 @@
 |---|---|---|---|
 | [plan_block_world.md](plan_block_world.md) | High | In progress | `docs/ui/design_block_world.md` 0.1.4 approved for implementation (Skia, ADR-0005). Next: block catalog v0 and pack v0 (settle edge and join rules), then the block renderer, starter layout, and the rebuild (§9 steps 5–6). Room history, undo and saved layouts belong to plan_patch_log. |
 | [plan_patch_log.md](plan_patch_log.md) | High | In progress | Room history: rooms copied from blueprints, linear content-addressed snapshots, undo/redo, restore, saved layouts (ADR-0006). `docs/design_patch_log.md` 0.3.0: storage, opening rooms from their history, reloading open rooms and a dev page are built (`codex/room-history`). Next: arrange mode, notices and her action pipeline use it, with the block world rebuild. |
-| [plan_agent.md](plan_agent.md) | High | In progress | Showcase brain (ADR-0007): an on-device BYOK agent ported from Codex. W1–W10 built on web, including the scripted demo (W9) and the Anthropic, Gemini and OpenAI-compatible adapters with a provider picker (W10); the repository is public, with LICENSE, NOTICE and README. Next: the device pass WD, then the rest of W11 (git-history audit, demo video). |
+| [plan_agent.md](plan_agent.md) | High | In progress | Showcase brain (ADR-0007): an on-device BYOK agent ported from Codex. W1–W10 built on web, including the scripted demo (W9) and the Anthropic, Gemini and OpenAI-compatible adapters with a provider picker (W10); the repository is public, with LICENSE, NOTICE and README. The first phone pass (WD) led to fixes, a debug view of her memory, her diary and the archive (2026-12-21). Next: check those on the phone, settle the package name and signing key, then the rest of W11 (git-history audit, demo video). |
 | [plan_her_scripts.md](plan_her_scripts.md) | High | In progress | She writes room code, web first. Approved 2026-12-03; S0 (trash and backups) first. W9 follows. |
 | [plan_roadmap.md](plan_roadmap.md) | High | In progress | Art direction chosen (pixel blocks, see plan_block_world). In parallel, measure the engine on a physical Android phone before setting limits, and validate the iOS build. |
 

@@ -2,6 +2,7 @@
 import { backupDatabaseAsync, deleteDatabaseAsync, deserializeDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { DEMO_GENERATION, demoDatabase, leftovers } from '../profile/profile';
 import { Backups, type BackupInfo, type BackupTag, type BackupVault, type OpenCopy } from './backups';
+import { ArchiveError, type ArchiveSources } from './archive';
 import { DATABASE_VERSION, DataStore, decodeRecord, RECORD_COLUMNS, type SqlConnection } from './store';
 
 // The demo opens its own files, so nothing of the user's is opened (design_agent §4.10).
@@ -30,10 +31,16 @@ export interface Recovery { time: string; backup: string | null; broken: string 
 interface Vault extends BackupVault {
   get(key: string): Promise<string | null>;
   set(key: string, value: string | null): Promise<void>;
+  /** All in one transaction; null removes. */
+  write(values: Record<string, string | null>): Promise<void>;
 }
 
 async function openVault(): Promise<Vault> {
   const db = await openDatabaseAsync(VAULT);
+  const set = async (key: string, value: string | null) => {
+    if (value === null) await db.runAsync('DELETE FROM meta WHERE key=?', key);
+    else await db.runAsync('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, value);
+  };
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY, time TEXT NOT NULL, key TEXT NOT NULL, tags TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
@@ -57,10 +64,10 @@ async function openVault(): Promise<Vault> {
     async get(key) {
       return (await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key=?', key))?.value ?? null;
     },
-    async set(key, value) {
-      if (value === null) await db.runAsync('DELETE FROM meta WHERE key=?', key);
-      else await db.runAsync('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, value);
-    },
+    set,
+    write: (values) => db.withTransactionAsync(async () => {
+      for (const [key, value] of Object.entries(values)) await set(key, value);
+    }),
   };
 }
 
@@ -194,5 +201,52 @@ export function createDevice(connect: (db: SQLiteDatabase) => SqlConnection, ser
     },
     dismiss: async () => (await theVault()).set('recovery', null),
   };
-  return { store, backups, recovery };
+  /** The parts of the archive that are database files (§5.12). `name`, `use` and `write` run before the main database opens. */
+  const archive: Pick<ArchiveSources, 'notes' | 'database'> = {
+    notes: {
+      get: async (key) => (await theVault()).get(key),
+      write: async (values) => (await theVault()).write(values),
+    },
+    database: {
+      async copy() {
+        await prepare();
+        return serialize(live!);
+      },
+      async check(bytes) {
+        let version: number;
+        try {
+          const copy = await openCopy(bytes);
+          try {
+            await copy.verify();
+            version = (await copy.db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'))!.user_version;
+          } finally {
+            await copy.close();
+          }
+        } catch {
+          throw new ArchiveError('damaged');
+        }
+        if (version > DATABASE_VERSION) throw new ArchiveError('newer');
+      },
+      name: async () => (await (await theVault()).get('database')) ?? MAIN,
+      use: async (name) => (await theVault()).set('database', name),
+      async write(bytes) {
+        const copy = await openCopy(bytes);
+        try {
+          const name = `rooms-${Date.now()}.db`;
+          const db = await openDatabaseAsync(name);
+          try {
+            await backupDatabaseAsync({ sourceDatabase: copy.db, destDatabase: db });
+            await healthy(db);
+          } finally {
+            await db.closeAsync();
+          }
+          return name;
+        } finally {
+          await copy.close();
+        }
+      },
+      drop: (name) => deleteDatabaseAsync(name).catch(() => undefined),
+    },
+  };
+  return { store, backups, recovery, archive };
 }

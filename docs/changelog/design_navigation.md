@@ -2,6 +2,12 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.7.0
+
+- §4.1: `/diary` and, in debug mode, `/memory`. §5.10: a book on her room's root page opens her diary.
+- §5.7, §5.8: the dialog's and Chat's inputs stay above the keyboard. §5.10: a covered base page draws no back button.
+- §4.7: debug mode's memory lines.
+
 ## 0.6.4
 
 - §4.7: in the demo bubbles are typed three times as fast, each in 0.3–2 s, with 0.4 s between them.

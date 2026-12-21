@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Bubble, Button, Me, Text } from '../design/components';
 import { helplineUrl } from '../agent/crisis/helplines';
+import type { MemoryAct } from '../agent/memory/acts';
 import { Icon } from '../design/icons';
 import { NATIVE, usePop, useReducedMotion, useTransition } from '../design/motion';
 import { useTheme, useTypography } from '../design/theme';
@@ -36,7 +37,8 @@ import { HEADER_ROW, useBottomInset } from './chrome';
 import { atPointer, bodyBox, PEEK_WIDTH, STANDING, stepBody, type Band, type BodyAction, type BodyPlacement, type Point } from './body';
 import { finishBuilds, useBuildFocus, type Focus } from './builds';
 import { ROOMS, WORLD } from './config';
-import { useMessages, useTyping, type Message, type SystemItem } from './conversation';
+import { useTyping, type Message, type SystemItem } from './conversation';
+import { useShownMessages } from './debugMode';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
 import { DemoLine } from '../demo/DemoBar';
@@ -257,6 +259,7 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
   if (m.item.kind === 'consent' || m.item.kind === 'undo') return <DeedRow item={m.item} />;
   if (m.item.kind === 'notifications') return <NotificationsRow state={m.item.state} />;
   if (m.item.kind === 'helpline') return <HelplineCard lines={m.item.lines} />;
+  if (m.item.kind === 'memory') return <MemoryActRow act={m.item.act} />;
   if (m.item.kind !== 'notice') return null;
   const { code, retry } = m.item;
   const toSettings = code === 'no-key' || code === 'bad-key';
@@ -272,6 +275,16 @@ function SystemRow({ m }: { m: Extract<Message, { from: 'system' }> }) {
           {retry ? <Button size="small" tone="ghost" onPress={() => shell.conversation.retry(retry)}>{t('shell.notice_retry')}</Button> : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** Debug mode: what she just did with her memory. She never sees this line. */
+function MemoryActRow({ act }: { act: MemoryAct }) {
+  const t = useT();
+  return (
+    <View testID="memory-act" style={{ alignSelf: 'center', maxWidth: '92%' }}>
+      <Text role="caption" color="muted" align="center">{t(`shell.memory_act_${act.op}`, { target: act.target, text: act.text ?? '' })}</Text>
     </View>
   );
 }
@@ -481,7 +494,7 @@ function DialogBody() {
   const s = useTheme().semantic;
   const safe = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const messages = useMessages(shell.conversation);
+  const messages = useShownMessages(shell.conversation);
   const pop = usePop();
   const scroll = useRef<ScrollViewInstance>(null);
   const [scrollY] = useState(() => new Animated.Value(0));

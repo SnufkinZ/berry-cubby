@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.9.0
+> **Version:** 0.10.0
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -70,7 +70,7 @@ How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
 | `tools/parallel.rs` `failure_response`: tool errors go back to the model | Invariant §6.4 | Ported |
 | `compact.rs` + `prompts/templates/compact`: summary plus recent user messages replace history | Compaction §5.4 | Adapted: first-person framing (§6.8) |
 | `agents_md.rs` layered instructions; `skills` named by a one-line description, body read when used | Prefix layers and the manual §4.4 | Adapted |
-| `memories/`: phase 1 extracts per session, phase 2 consolidates into `memory_summary.md`; ranked by use; deleted sources drop their claims | Memory pipeline §5.6 | Adapted: a single model call, not a sub-agent |
+| `memories/`: phase 1 extracts per session, phase 2 consolidates into `memory_summary.md`; ranked by use; deleted sources drop their claims | Memory pipeline §5.6 | Adapted: a single model call, not a sub-agent; deleting chat leaves what she remembers |
 | `rollout` session JSONL | Session log §4.7 | Adapted |
 | Patch and exec approvals | Consent flow §4.6 | Adapted |
 | Shell and exec, OS sandboxes, MCP, TUI, cloud tasks, git and worktrees, plugins, realtime voice, multi-agent | — | Dropped |
@@ -161,6 +161,8 @@ type MindEvent =
   | { kind: 'say-delta'; message: string; text: string }   // streaming text of one message
   | { kind: 'say'; message: string; text: string }         // that message, final
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
+  /** She wrote a note, read a memory file or searched the chat; shown in debug mode only (§4.9). */
+  | { kind: 'memory'; id: string; act: { op: 'write' | 'read' | 'search'; target: string; text?: string } }
   | { kind: 'consent-request'; request: string; question: string; tool: string; about: Deed }
   | { kind: 'undo-offer'; notice: string; deed: Deed }
   | { kind: 'item-state'; id: string; state: 'open' | 'allowed' | 'declined' | 'undone' | 'expired'
@@ -631,8 +633,7 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   The id is on its item's `meta`, in the chat index and in every phase-1 claim
   that rests on it (§5.6).
 - **Deletions.** Deleting messages appends a `deleted` record listing their
-  ids to the log of the session they belong to, and writes the ids to a
-  deletion table. The log is never rewritten.
+  ids to the log of the session they belong to. The log is never rewritten.
 - **One read filter.** Every path that reads messages back drops deleted
   ids, through the same filter:
   - resuming a session (§5.1), which also drops withdrawn bubbles (§4.1);
@@ -643,12 +644,16 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   - the chat index;
   - demo recordings and the trace view.
 
-  A summary item or compaction made before the deletion is regenerated
-  (§5.6).
-- **Chat index.** A SQLite FTS table of user and her messages (text, time,
-  session, item, message id). It is agent-owned and is not a user record.
-  `chat.search` reads it. Deleting messages deletes their index rows and
-  triggers §5.6's deletion handling.
+  A compacted session is compacted again after a deletion. What she already
+  remembers stays (§5.6).
+- **Copies that leave the device** (data layer §5.12) carry the logs without
+  the words of deleted messages: in the message itself, where a later session
+  or a compaction repeats it, and, for anything longer than a word or two, in
+  tool outputs that quote it. Every record keeps its place, so the copy reads
+  as the log does.
+- **Chat index.** User and her messages across sessions, read through the
+  filter and kept in memory; the current session is read again on every
+  search. `chat.search` matches words, and single characters in CJK text.
 
 ### 4.8 Memory files
 
@@ -658,15 +663,22 @@ agent/memory/
   sessions/<session>.md       # phase-1 output per session: a faithful account plus a one-line recap
   notebook/*.md               # her own notes; she reads and writes them with her tools
   diary/YYYY-MM-DD.md         # her diary, one per day she was with the user
+  index.json                  # per sessions/ file: source session, when generated, uses, lastUsed, whether the summary has it
+  claims.json                 # phase-1 claims with the ids of the messages they rest on
+  status.json                 # when the last pipeline run ended or failed, and why
 ```
 
 - `summary.md` has the sections `## About you`, `## What you've asked of me`,
   `## Open threads` and `## Our history`. The last one holds pointers to
   `sessions/` files, each with one sentence saying when it matters.
-- An index table (SQLite) keeps, per `sessions/` file: its source session,
-  when it was generated, `uses` and `lastUsed`.
+- Her tools see the summary, the notebook, the diary and the `sessions/`
+  files, never the three tables.
 - Diary and chat are what the user may export (SPEC §5). The notebook and the
   summary are hers in the story but readable on the device (ADR-0007).
+- **The user reads the diary** in the app, at any time: the book in her room
+  opens it (navigation §5.10). One entry per day, newest first, read only.
+  There is no intimacy to earn it with here; the diary prompt tells her it may
+  be read.
 
 ### 4.9 Trace view
 
@@ -680,6 +692,21 @@ A development and showcase screen. Per turn it shows:
 - latency and an estimated cost.
 
 It reads the session log only. It never shows the key.
+
+**Debug mode** shows the user what she remembers. A switch in settings, off by
+default and in every build, asks for a code to turn on and stays on until it is
+turned off. The code keeps it out of an ordinary user's way; it is in the
+public source and protects nothing. While it is on:
+
+- settings open **her memory**, read only: the summary and its earlier
+  versions, the claims with the messages each rests on (one the user deleted
+  says so), the notebook, the session accounts with their uses, and the diary.
+  It also shows when the pipeline last ran, how many ended sessions have not
+  reached the summary, the last failure, and a button that runs it now on the
+  user's key. Looking counts no use;
+- the chat shows one small system line under her turn for each note she wrote,
+  file she read and search she made (`memory` events; restored from the log).
+  She never sees these lines.
 
 ### 4.10 Demo mode
 
@@ -1095,23 +1122,23 @@ rules, recast for a companion:
   private.
 
 The output is written to `sessions/<session>.md` and indexed. The claims
-and their message ids also go to a claims table.
+and their message ids also go to `claims.json`.
 
-**Phase 2: consolidation.** When new `sessions/` files exist, or some were
-deleted, one request gets:
+**Phase 2: consolidation.** When some `sessions/` files are not in the summary
+yet, one request gets:
 
 - the current `summary.md`;
-- the new phase-1 outputs;
-- the claims that lost all their messages to deletion, quoted. Claims that
-  keep some messages are not listed: they still stand;
+- those files;
 - the index ranks.
+
+They count as summarized only once `summary.md` is written, so a run that
+fails leaves them for the next one.
 
 It returns the new `summary.md`, at most 8 KB, with these rules:
 
 - ground every claim in a source;
 - later corrections win;
-- remove the quoted claims and anything that rests only on them;
-- never restore a corrected or deleted claim.
+- never restore a corrected claim.
 
 The previous version is kept as `summary.<n>.md`, the last 5 versions.
 
@@ -1120,21 +1147,16 @@ The previous version is kept as `summary.<n>.md`, the last 5 versions.
 90 days are left out of consolidation. They stay on disk and in the chat
 index.
 
-**Deletion.** When the user deletes chat messages (§4.7):
+**Deletion.** Deleting chat messages (§4.7) takes their words out of the chat,
+not what she remembers: she heard them all the same. The account, the claims,
+the summary, her notes and her diary stay. The words themselves can no longer
+be shown, searched or replayed to her. A message deleted before phase 1 reads
+its session is never learned, and a session with nothing left gets no file.
 
-1. Claims whose messages are now all deleted are marked lost in the claims
-   table.
-2. The affected sessions' phase-1 files are regenerated from what remains. A
-   session with nothing left loses its file. A compaction or recap made
-   from the deleted messages is regenerated the same way.
-3. Phase 2 runs with the lost claims quoted, so impressions distilled from
-   deleted chat disappear (SPEC §5).
-
-This works the same for one message as for a whole session.
-
-**Diary.** On the first app open of a day that follows a day with sessions,
-one request in her persona writes `diary/<that day>.md`. It works from that
-day's recaps and her notebook.
+**Diary.** Every past day with sessions gets `diary/<that day>.md`, written by
+one request in her persona from that day's recaps and her notebook. A run
+writes the newest missing days first, at most 3, so days missed while the app
+was closed or a run failed are caught up over the next ones.
 
 ### 5.7 Settings
 
@@ -1154,6 +1176,13 @@ day's recaps and her notebook.
   works the same for every profile. Until a profile has its key (unless
   the key is optional), both model ids and a base URL, the test is
   unavailable and settings name what is missing.
+- **A restored address needs a yes.** Keys stay on the device and archives
+  bring addresses (data layer §5.12), so a file could point a saved key, and
+  the chat, at someone else's server. Before a restore replaces the settings,
+  the app remembers each provider's address in use. A provider whose address
+  then differs sends nothing, not even to a server that needs no key, until the
+  user confirms the address in settings or types another.
+- **Debug mode** (§4.9) has its switch here.
 - **Characters.** Four ship: a woman and a man, each in a calm and a lively
   version. Each is a persona file: name, sex, temperament, voice, example
   exchanges, and pacing (characters per second while typing, and the pause
@@ -1221,8 +1250,7 @@ build. No classifier is used (§8).
    sampling request. If the turn fails, it stays, and the next successful
    turn answers it.
 10. **The summary is grounded.** Every claim in `summary.md` has a source in
-    `sessions/`. After a source is deleted, the next consolidation removes
-    claims that only it supported.
+    `sessions/`. Deleting chat messages removes neither.
 11. **The helpline follows every flagged message**, whether the flag came
     before, during or after the turn that answered it (§5.8).
 12. **No server.** The agent talks only to the configured model and
@@ -1244,7 +1272,7 @@ build. No classifier is used (§8).
 | `room.change` stale, pinned or refused by the checker | Returned to her with details (§4.5) |
 | Context too long | Compact, then retry once (§4.3, §5.4) |
 | Compaction fails | Drop the oldest turns (§5.4) |
-| Memory pipeline fails | Retried at the next trigger. Never surfaced in chat |
+| Memory pipeline fails | The next trigger picks up what it left. Never surfaced in chat; the memory page shows the failure (§4.9) |
 | Malformed log line | Skipped, with a warning in the trace. Never a crash |
 | Daily cap reached | The turn ends `budget`, with a `budget-reached` notice |
 
@@ -1269,12 +1297,14 @@ build. No classifier is used (§8).
   covers flags before the reply, during it, after the turn ended, and after
   an interrupt. Each gets exactly one card when her reply lacks the
   helpline.
-- **The memory pipeline:** deleting a session's chat removes claims supported
-  only by it, using a fixed recorded consolidation.
-- **Deleting one message:** delete one stated preference, then restart, page
-  back with `loadEarlier`, open a new session and regenerate the summary.
-  The message appears nowhere, and the preference is gone from
-  `summary.md`. Claims resting on other messages stay.
+- **The memory pipeline:** a run whose summary fails is finished by the next
+  one and shows as failed until then; five missed diary days are written over
+  two runs.
+- **Deleting one message:** delete one stated preference after it was
+  consolidated. The words are gone from the history, search, `loadEarlier` and
+  a copy that leaves the device; the summary keeps the preference. Deleted
+  before consolidation, it is never learned.
+- **A restored address** gets no key and no request until it is confirmed.
 - **Record rights:**
   - in a `message` turn, updating a user's task is direct, and its notice's
     Undo restores the previous values;

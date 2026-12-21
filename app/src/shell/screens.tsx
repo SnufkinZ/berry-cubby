@@ -36,13 +36,15 @@ import { ChromeArt } from './ChromeArt';
 import { useBlockChromeLook } from './blockChromeLook';
 import { dockRooms, registryRooms, roomIcon, useRegistry } from './registry';
 import { Icon } from '../design/icons';
-import { useMessages } from './conversation';
+import { useShownMessages } from './debugMode';
 import { Composer, MessageBubble, TypingBubble } from './her';
 import { entryFromRoute } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
 import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
+import { DiaryPage } from './diaryPage';
+import { DebugSettingsCard, MemoryPage } from './memoryPage';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
 
@@ -57,10 +59,13 @@ function ScreenFrame({ title, kind = 'service', children }: { title?: string; ki
   const bottom = useBottomInset(isBase);
   return (
     <View style={{ flex: 1 }}>
-      <RoomFrame kind={kind} scroll insets={{ top: safe.top, bottom }}>
-        <HeaderRow title={title} profile={isBase} reserveBack={hasBack} />
-        <View testID={isTop ? 'active-page-ready' : undefined} style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
-      </RoomFrame>
+      {/* Android scrolls a focused field into the space that is left; iOS does it through the scroll view's own insets. */}
+      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'android'} style={{ flex: 1 }}>
+        <RoomFrame kind={kind} scroll keyboardInsets insets={{ top: safe.top, bottom }}>
+          <HeaderRow title={title} profile={isBase} reserveBack={hasBack} />
+          <View testID={isTop ? 'active-page-ready' : undefined} style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
+        </RoomFrame>
+      </KeyboardAvoidingView>
       {hasBack ? <BackButton /> : null}
     </View>
   );
@@ -182,7 +187,7 @@ export function RoomScreen() {
             overlay: (title) => <>
               <BlockTopBand spoken={spokenTitle(title)}
                 width={width} top={chrome.top * block} safeTop={safe.top} block={block}
-                back={hasBack} arranging={arranging}
+                back={hasBack} arranging={arranging} diary={config.kind === 'her' && rootPage}
                 onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
               <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
                 style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
@@ -217,7 +222,7 @@ export function ChatScreen() {
   const t = useT();
   const route = useRoute();
   const safe = useSafeAreaInsets();
-  const messages = useMessages(shell.conversation);
+  const messages = useShownMessages(shell.conversation);
   const isTop = shell.top?.key === route.key;
   const isBase = shell.onBase && isTop;
   const hasBack = shell.baseKey !== route.key;
@@ -329,6 +334,20 @@ export function RoomsScreen() {
   );
 }
 
+/** Her diary; the book in her room opens it (§5.10). */
+export function DiaryScreen() {
+  const { herName } = useShell();
+  const t = useT();
+  return <ScreenFrame title={t('shell.diary_title', { name: herName })}><DiaryPage /></ScreenFrame>;
+}
+
+/** What she remembers, in debug mode (design_agent §4.9). */
+export function MemoryScreen() {
+  const { herName } = useShell();
+  const t = useT();
+  return <ScreenFrame title={t('shell.memory_title', { name: herName })}><MemoryPage /></ScreenFrame>;
+}
+
 export function SettingsScreen() {
   const { barPreference, setBarPreference } = useShell();
   const router = useRouter();
@@ -340,6 +359,7 @@ export function SettingsScreen() {
       <MusicSettingsCard />
       <ModelSettingsCard />
       <DataSettingsCard />
+      <DebugSettingsCard />
       {__DEV__ ? (
         <>
           <Card padding="m">

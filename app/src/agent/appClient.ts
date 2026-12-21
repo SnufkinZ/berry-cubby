@@ -40,7 +40,8 @@ export function appModelClient(profile: ModelProfile | (() => ModelProfile) = OP
   });
 }
 
-/** The key a request sends: the saved one, or a stand-in for a local server that needs none. */
+/** The key a request sends: the saved one, or a stand-in for a local server that needs none. None for an address the user has not confirmed. */
 export async function profileKey(profile: ModelProfile): Promise<string | null> {
+  if (profile.unconfirmed) return null;
   return (await keyStore.get(profile.id)) ?? (profile.keyOptional ? 'local' : null);
 }

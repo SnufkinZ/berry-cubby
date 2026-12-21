@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.6.4
+> **Version:** 0.7.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -139,7 +139,9 @@ A base entry whose page is gone shows the room's first page.
 | `/room/[roomId]/[page]` | A sub-page; `?…` carries its params | Pushed |
 | `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet (native stack sheet presentation) |
 | `/chat` | The Chat room | Base (dock) |
-| `/profile`, `/settings` | Platform screens. Settings also hold her model settings (design_agent §5.7) | Pushed |
+| `/profile`, `/settings` | Platform screens. Settings also hold her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
+| `/diary` | Her diary (design_agent §4.8), opened from the book in her room (§5.10) | Pushed |
+| `/memory` | What she remembers, in debug mode only (design_agent §4.9) | Pushed |
 | `/dev` | Component gallery and sample rooms; the block canvas demo, sample block pages and the shader spike (tabs) | Pushed; development builds only |
 
 The floating dialog is not a route: it overlays whatever is on top and closes
@@ -371,7 +373,9 @@ the user was looking at.
     chip shows its answer; an expired one is disabled;
   - an **undo** notice under her message, naming the record and the change.
     Its Undo is offered while `state` is `open`;
-  - the **helpline card**, at most one per user message.
+  - the **helpline card**, at most one per user message;
+  - in debug mode, a small line for each use of her memory (design_agent
+    §4.9). Otherwise it is not shown.
 - **Persistence.** After a restart, `messages` holds the current session's
   messages; `loadEarlier` reads earlier sessions (design_agent §4.7).
   Deleted messages never reappear.
@@ -632,7 +636,9 @@ this section uses: peeking, standing, walking, being dragged and pinned;
 - Message bubbles keep their own component colors (hers: `bubble`; the
   user's: `action-primary` with `ink-on-accent`), so readability does not
   depend on the room underneath.
-- The input is not focused on open, so the history is visible first.
+- The input is not focused on open, so the history is visible first. With the
+  keyboard up, the dialog stands above it and the history gives way, never the
+  input.
 - In the demo, the input row carries the demo's bar and next line, as
   Chat's does (design_agent §4.10).
 - **Close:** tap the scrim above the history, swipe down, or back.
@@ -650,7 +656,8 @@ this section uses: peeking, standing, walking, being dragged and pinned;
 Chat is a platform room at `/chat` and the last dock entry; it is a base when
 opened from the dock and a pushed page when opened from the dialog. It shows the full
 conversation with the same input; later it also hosts groups and friends.
-The peeking figure is not shown there. Its content is the chat design's.
+The peeking figure is not shown there. The input stays above the keyboard. Its
+content is the chat design's.
 
 ### 5.9 Language, direction and text size
 
@@ -783,7 +790,12 @@ with no scenery uses `<page clear="chrome" padding="3">`.
   profile menu of §5.5 on root and sub-pages. While arranging it shows
   **Done** in the same place.
 - **Back button** on sub-pages, at the top start, fixed (§5.5), drawn in
-  the bar's variant.
+  the bar's variant. A base page covered by a sheet or a pushed page stays a
+  base and draws none.
+- **Her diary**, on her room's root page only: a small book in half blocks
+  beside the profile button, which opens `/diary`. It is the platform's and
+  not part of the room, since the room is hers to change and an existing room
+  takes no update from the app. It is hidden while arranging.
 - **Status bar.** Its icons are light or dark by the lightness of what is
   drawn under the band: her art there, lit by the sky of the moment
   (`skyAt`), estimated on the render side from block colours. It is

@@ -9,6 +9,7 @@ import type { StoredRecord } from '../data/store';
 import { Button, Card, Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useFormat, useT } from '../i18n';
+import { ArchiveSection } from './archive';
 
 const SHOWN = 20;
 
@@ -105,6 +106,7 @@ export function DataSettingsCard() {
         </View>
       )) : null}
       {note ? <Text role="caption">{note}</Text> : null}
+      <ArchiveSection />
     </Card>
   );
 }

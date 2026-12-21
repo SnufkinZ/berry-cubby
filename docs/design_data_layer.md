@@ -1,7 +1,7 @@
 # On-Device Data Layer (Records, Room State and the `db` Socket)
 
-> **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup.
-> **Version:** 0.1.4
+> **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup, and the archive that carries everything the app keeps.
+> **Version:** 0.2.0
 > **Status:** Partially built
 > **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
 > **Location:** `docs/design_data_layer.md`
@@ -83,6 +83,7 @@ A room reads records and computes what it needs itself.
 | Storage engine: `expo-sqlite`, one database file | `app/src/data/sqlite.ts` |
 | Shared record and checkpoint types, storage-facing package identity and data limits | `app/src/protocol/persistence.ts`, imported by both the store and the engine |
 | Calling `DataStore` at turn commit; scheduling data turns | Engine host (`app/src/engine/host/`) |
+| The archive (§5.12): its format, checks and restore | `app/src/data/archive.ts`; its screens and file pickers `app/src/shell/archive*` |
 | The script API (`useQuery`, `useRecord`, `db`) and write buffering | Guest runtime (`app/src/engine/guest/`) |
 | A room's manifest | Its package (§4.4); bundled packages declare it in the `.room` source |
 | Formatting record values for display | Render layer and i18n, as for all values |
@@ -593,6 +594,41 @@ her care: neither can reach what this section stores.
 - **Who sees it.** Nothing is shown unless the user opens Data in the settings,
   or asks her. Her tools are in design_agent §4.5.
 
+### 5.12 The archive: everything in one file
+
+The backups of §5.11 live inside the app and go with it. The archive is the
+copy the user holds: it outlives removing the app, a new phone, and a change of
+the app's package name or signing key.
+
+- **What it holds.** One JSON file, `{ format: 'berrycubby-archive', version,
+  createdAt, files, settings, database }`: a checked copy of the main database
+  (base64), every character's files (chats, memory, diary), and the settings.
+  Not in it: API keys; the words of deleted messages (design_agent §4.7); what
+  belongs to this device or run (its notification ledger, the demo, the
+  addresses it trusts); `backups.db`. It is not encrypted, and settings say who
+  can read it. SPEC §5 exports only the diary and chat; the showcase keeps all
+  of it on the device (ADR-0007), so there all of it can leave with the user.
+- **Saving** goes to a folder the user picks, and the file is read back before
+  it counts as saved. The web downloads it. The user starts it; nothing is
+  saved by itself.
+- **Checking.** A file is refused, with nothing changed, when it is not an
+  archive, is cut short, names a path outside her files or a setting that does
+  not travel, comes from a newer format or database version, or holds a
+  database that does not pass its check.
+- **Restoring replaces everything,** so it never runs under a live app. The
+  checked file is staged in `backups.db` and the app starts again. Before
+  anything reads the user's data, it records what it found, writes the
+  database to a new file, replaces files and settings, points to the new
+  database, and settles the records in one transaction. Then it starts once
+  more. An older database migrates when it opens (§5.7).
+- **Going back** to what was here before the last restore works the same way,
+  and is offered until it is used or another restore takes its place.
+- **When it goes wrong,** either way: stopped halfway, it runs again from the
+  start and still knows what it first found; failing, it puts that back and
+  says so. If even that fails, the app does not open on half of each: it says
+  so and offers another try. A database file goes only when nothing can come
+  back to it.
+
 ## 6. Invariants
 
 1. A room's persisted state, its record writes and their change-log entries
@@ -614,6 +650,8 @@ her care: neither can reach what this section stores.
    a failed upgrade load leaves it untouched.
 11. System fields (`id`, `type`, `owner`, times) are set only by the host.
 12. The data layer provides no domain logic (§5.10).
+13. After a restore, or a failed one, the database, files and settings all come
+   from the same side.
 
 ## 7. Failure Modes and Validation
 
@@ -628,6 +666,7 @@ her care: neither can reach what this section stores.
 | App killed during a commit | SQLite rolls the transaction back; the next launch shows the previous commit |
 | App killed after commit, before publication | The next launch shows the committed state |
 | Upgrade load fails | Room suspended; persisted state untouched |
+| An archive cannot be restored | Refused with its reason, or undone; the earlier data stays (§5.12) |
 
 **Automated tests** (Node and the WebAssembly engine, with SQLite in memory
 or a temporary file):
@@ -660,6 +699,9 @@ or a temporary file):
 - ids are unique across turns and rooms and identical under replay;
 - migrations from every earlier version produce the same schema as a fresh
   store.
+- the archive (§5.12): every step of a restore and of going back fails or stops
+  once, and the data is whole on one side; a file that is foreign, cut short,
+  newer, or names a path or setting it may not is refused;
 - making free room grows the file once, after which a 1 MB write does not grow
   it; with the room already there it writes nothing.
 
@@ -685,7 +727,7 @@ room state return as of that backup.
   justifies them.
 - Our end-to-end encrypted backup and multi-device sync, built on the change
   log.
-- Exporting the user's data.
+- Archives made by themselves, and encrypted ones.
 - What she may read from the device for conversation, and how it leaves the
   device (chat and memory design).
 

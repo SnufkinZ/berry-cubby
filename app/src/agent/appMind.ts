@@ -20,6 +20,7 @@ import { CHARACTERS, characterById, type Character } from './prompts';
 import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
 import { MemoryPipeline } from './memory/pipeline';
+import { readDiary, readMemory } from './memory/snapshot';
 import { MemoryStore } from './memory/store';
 import { deviceStore } from '../data/sqlite';
 import { greetingOn, loadGreeting } from './greeting';
@@ -34,7 +35,8 @@ import { demoClient } from '../demo/session';
 import { DEMO_KNOWN } from '../demo/script';
 import { DEMO } from '../profile/profile';
 
-const files = serialized(appFiles());
+/** Her files, every character's (§4.7, §4.8). */
+export const files = serialized(appFiles());
 const ids = seededRandom(freshSeed());
 
 /** Ids for the user's messages (their perception ids). */
@@ -99,7 +101,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     clock: systemClock,
     random: seededRandom(freshSeed()),
     region: () => getLocales()[0]?.regionCode ?? null,
-    moderate: DEMO ? undefined : openAiModeration({ profile: currentProfile, getKey: () => keyStore.get(currentProfile().id), transport: appTransport(), clock: systemClock }),
+    moderate: DEMO ? undefined : openAiModeration({ profile: currentProfile, getKey: () => profileKey(currentProfile()), transport: appTransport(), clock: systemClock }),
     stableCallKeys: DEMO,
     innerVoice: innerVoiceOn(),
     hasKey: async () => DEMO || !!(await profileKey(currentProfile())),
@@ -126,10 +128,8 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     onAppOpened: () => void runIfKeyed(pipeline),
     onSessionOpened: () => void runIfKeyed(pipeline),
-    onDeleted: (ids, ref) => {
-      chat.invalidate(ref.session);
-      void pipeline.deleted(ids, ref);
-    },
+    // What she remembers stays (§5.6); she can no longer look the words up.
+    onDeleted: (_ids, ref) => chat.invalidate(ref.session),
   });
   const refresh = () => {
     void mind!.refreshKey();
@@ -139,8 +139,32 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   // Another provider may have a key where the last had none, or none at all.
   subscribeProfile(refresh);
   minds.set(character.id, mind);
+  memories.set(character.id, { store, pipeline, log });
   wakesOf.set(character.id, wakes);
   return mind;
+}
+
+// ─── the memory page (§4.9) ────────────────────────────────────────────────
+
+const memories = new Map<string, { store: MemoryStore; pipeline: MemoryPipeline; log: SessionLog }>();
+
+export const loadMemory = async () => {
+  const m = memories.get(currentCharacter().id);
+  return m ? readMemory(m.store, m.pipeline, m.log) : null;
+};
+
+/** The chosen character's diary (§4.8). */
+export const loadDiary = async () => {
+  const m = memories.get(currentCharacter().id);
+  return m ? readDiary(m.store) : [];
+};
+
+/** Consolidates now, on the user's key. False when no model can be called. */
+export async function consolidateNow(): Promise<boolean> {
+  const m = memories.get(currentCharacter().id);
+  if (!m || DEMO || !(await profileKey(currentProfile()))) return false;
+  await m.pipeline.trigger(true);
+  return true;
 }
 
 /** The chosen character's log, for the trace view (§4.9). */

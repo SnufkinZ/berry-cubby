@@ -4,23 +4,31 @@
  *
  * - phase 1, per ended session: a faithful account, a one-line recap and
  *   claims that list the message ids they rest on;
- * - phase 2, consolidation: a new `summary.md` from the old one, the new
- *   accounts and the claims that lost all their messages to deletion;
- * - the diary: on the first open of a day that follows a day with sessions.
+ * - phase 2, consolidation: a new `summary.md` from the old one and the new
+ *   accounts;
+ * - the diary: on the first open of a day that follows a day with sessions,
+ *   and, a few a run, any earlier day still without one.
+ *
+ * Deleting chat messages leaves what she already remembers: a session
+ * is read once, through the read filter, so only a message deleted before
+ * that is never learned.
  *
  * It never blocks a turn. Failures are retried at the next trigger and
- * never surface in chat (§7).
+ * never surface in chat (§7); the memory page shows the last one.
  */
 import type { Clock } from '../foundation/clock';
 import { lineAt, readMessages, sessionEnded, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
 import type { ModelProfile } from '../model/client';
+import { redact } from '../model/redact';
 import type { Item, ModelAdapter, ModelRequest } from '../model/types';
 import { CONSTITUTION, personaLayer, type Character } from '../prompts';
-import { SUMMARY_LIMIT, type Claim, type IndexEntry, type MemoryStore } from './store';
+import { SUMMARY_LIMIT, type IndexEntry, type MemoryStore } from './store';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const FORGET_DAYS = 90;
+/** Diary entries one run may write; each is a request on the user's key. */
+const DIARY_PER_RUN = 3;
 
 export interface PipelineOptions {
   log: SessionLog;
@@ -44,8 +52,6 @@ export interface Phase1Output {
 export class MemoryPipeline {
   private running: Promise<void> | null = null;
   private lastRun = -Infinity;
-  /** Ended sessions to regenerate after a deletion. */
-  private readonly stale = new Set<string>();
 
   constructor(private readonly o: PipelineOptions) {}
 
@@ -54,58 +60,53 @@ export class MemoryPipeline {
     if (this.running) return this.running;
     if (!force && this.o.clock.now() - this.lastRun < HOUR) return Promise.resolve();
     this.lastRun = this.o.clock.now();
+    const { store } = this.o;
+    const now = () => new Date(this.o.clock.now()).toISOString();
     this.running = this.run()
-      .catch((error) => console.warn('[memory] pipeline failed; it runs again at the next trigger', error))
+      .then(() => store.setStatus({ doneAt: now() }))
+      .catch(async (error) => {
+        console.warn('[memory] pipeline failed; it runs again at the next trigger', error);
+        const { doneAt } = await store.status();
+        await store.setStatus({ doneAt, failedAt: now(), error: redact(error instanceof Error ? error.message : String(error)).slice(0, 300) });
+      })
+      .catch((error) => console.warn('[memory] status not saved', error))
       .finally(() => {
         this.running = null;
       });
     return this.running;
   }
 
-  /** Message deletions (§5.6 "Deletion"): lose claims, regenerate affected accounts, consolidate. */
-  async deleted(ids: string[], ref: SessionRef): Promise<void> {
-    await this.o.store.markLost(new Set(await this.allDeleted(ref, ids)));
-    if (await this.o.store.readSession(ref.session)) this.stale.add(ref.session);
-    if (this.running) await this.running;
-    await this.trigger(true);
-  }
-
-  private async allDeleted(ref: SessionRef, ids: string[]) {
-    const lines = await this.o.log.read(ref);
-    return [...ids, ...lines.flatMap((line) => (line.t === 'deleted' ? line.ids : []))];
+  /** Ended sessions with something said that has not reached the summary yet. */
+  async waiting(): Promise<number> {
+    const index = await this.o.store.index();
+    let n = Object.values(index).filter((e) => e.unsummarized).length;
+    for (const ref of await this.endedSessions()) {
+      if (!index[ref.session] && transcriptOf(await this.o.log.read(ref)).ids.size) n++;
+    }
+    return n;
   }
 
   async run(): Promise<void> {
-    const changed = await this.phase1();
-    const lost = (await this.o.store.claims()).filter((c) => c.lost);
-    if (changed.length || lost.length) await this.phase2(changed, lost);
+    await this.phase1();
+    // Also those a failed run left behind.
+    const fresh = Object.values(await this.o.store.index()).filter((e) => e.unsummarized).map((e) => e.session);
+    if (fresh.length) await this.phase2(fresh);
     await this.diary();
   }
 
   // ─── phase 1 ────────────────────────────────────────────────────────────
 
-  private async phase1(): Promise<string[]> {
+  private async phase1(): Promise<void> {
     const index = await this.o.store.index();
-    const changed: string[] = [];
     for (const ref of await this.endedSessions()) {
-      const regenerate = this.stale.has(ref.session);
-      if (index[ref.session] && !regenerate) continue;
-      const lines = await this.o.log.read(ref);
-      const transcript = transcriptOf(lines);
-      this.stale.delete(ref.session);
-      if (!transcript.ids.size) {
-        // Nothing left: the session loses its file (§5.6 "Deletion").
-        if (index[ref.session]) await this.o.store.removeSession(ref.session);
-        await this.o.store.setSessionClaims(ref.session, []);
-        changed.push(ref.session);
-        continue;
-      }
+      if (index[ref.session]) continue;
+      const transcript = transcriptOf(await this.o.log.read(ref));
+      if (!transcript.ids.size) continue;
       const output = await this.extract(transcript.text, transcript.ids);
-      await this.o.store.writeSession(ref.session, sessionFile(ref, output));
+      // The index entry comes last: with it, the session counts as read.
       await this.o.store.setSessionClaims(ref.session, output.claims);
-      changed.push(ref.session);
+      await this.o.store.writeSession(ref.session, sessionFile(ref, output));
     }
-    return changed;
   }
 
   private async extract(transcript: string, ids: Set<string>): Promise<Phase1Output> {
@@ -137,7 +138,7 @@ export class MemoryPipeline {
 
   // ─── phase 2 ────────────────────────────────────────────────────────────
 
-  private async phase2(changed: string[], lost: Claim[]): Promise<void> {
+  private async phase2(changed: string[]): Promise<void> {
     const store = this.o.store;
     const index = await store.index();
     const now = this.o.clock.now();
@@ -152,14 +153,12 @@ export class MemoryPipeline {
     const input = [
       `## Current summary.md\n${(await store.summary()) || '(empty)'}`,
       `## New accounts\n${fresh.join('\n\n') || '(none)'}`,
-      `## Claims to remove (their messages were deleted by the user)\n${lost.map((c) => `- "${c.text}"`).join('\n') || '(none)'}`,
       `## Session files by importance\n${ranked || '(none)'}`,
     ].join('\n\n');
     const summary = (await this.ask(this.o.profile().main, PHASE2_INSTRUCTIONS, input)).trim();
     if (!summary) throw new Error('Consolidation returned nothing');
     await store.writeSummary(summary.slice(0, SUMMARY_LIMIT));
-    // Lost claims are handled once; drop them from the table.
-    if (lost.length) await store.saveClaims((await store.claims()).filter((c) => !c.lost));
+    await store.summarized(changed);
     this.o.onSummary?.(await store.summary());
   }
 
@@ -173,20 +172,23 @@ export class MemoryPipeline {
       const day = localDay(Date.parse(ref.startedAt));
       if (day < today) byDay.set(day, [...(byDay.get(day) ?? []), ref]);
     }
-    const day = [...byDay.keys()].sort().at(-1);
-    if (!day || (await this.o.store.hasDiary(day))) return;
-    const refs = byDay.get(day)!;
-    if (refs.some((r) => !index[r.session])) return; // wait for phase 1
-    const recaps: string[] = [];
-    for (const r of refs) {
-      const file = await this.o.store.readSession(r.session);
-      if (file) recaps.push(file.split('\n')[0].replace(/^#+\s*/, ''));
+    let written = 0;
+    for (const day of [...byDay.keys()].sort().reverse()) {
+      if (written === DIARY_PER_RUN) return;
+      if (await this.o.store.hasDiary(day)) continue;
+      const recaps: string[] = [];
+      for (const r of byDay.get(day)!) {
+        // No account: everything said was deleted before it was read.
+        const file = index[r.session] && (await this.o.store.readSession(r.session));
+        if (file) recaps.push(file.split('\n')[0].replace(/^#+\s*/, ''));
+      }
+      if (!recaps.length) continue;
+      const notebook = await this.o.store.notebook();
+      const input = `Day: ${day}\n\nWhat happened, session by session:\n${recaps.map((r) => `- ${r}`).join('\n')}\n\nYour notebook:\n${notebook || '(empty)'}`;
+      const text = await this.ask(this.o.profile().main, DIARY_INSTRUCTIONS, input, true);
+      if (text.trim()) await this.o.store.writeDiary(day, text.trim());
+      written++;
     }
-    if (!recaps.length) return;
-    const notebook = await this.o.store.notebook();
-    const input = `Day: ${day}\n\nWhat happened, session by session:\n${recaps.map((r) => `- ${r}`).join('\n')}\n\nYour notebook:\n${notebook || '(empty)'}`;
-    const text = await this.ask(this.o.profile().main, DIARY_INSTRUCTIONS, input, true);
-    if (text.trim()) await this.o.store.writeDiary(day, text.trim());
   }
 
   // ─── one request ────────────────────────────────────────────────────────
@@ -230,7 +232,7 @@ Rules:
 Answer with JSON only, no prose around it:
 {"account": "a faithful account of the conversation, a few short paragraphs", "recap": "one sentence: when this conversation matters", "claims": [{"text": "one fact about the user, their plans or requests", "messages": ["the ids of the messages it rests on"]}]}`;
 
-export const PHASE2_INSTRUCTIONS = `You maintain summary.md: what a companion knows about the user. You get the current summary.md, new accounts of conversations, claims to remove, and the session files ranked by importance.
+export const PHASE2_INSTRUCTIONS = `You maintain summary.md: what a companion knows about the user. You get the current summary.md, new accounts of conversations, and the session files ranked by importance.
 
 Write the new summary.md, at most 8 KB, in Markdown with exactly these sections:
 ## About you
@@ -241,7 +243,7 @@ Write the new summary.md, at most 8 KB, in Markdown with exactly these sections:
 Rules:
 - Ground every line in a source: the current summary or a new account.
 - Later corrections win over earlier statements.
-- Remove the claims listed for removal, and anything that rests only on them. Never restore a corrected or removed claim.
+- Never restore a corrected claim.
 - "Our history" holds pointers like "sessions/<id>.md: when it matters", most important first.
 - Write it as yourself, the companion, addressing the user as "you".
 

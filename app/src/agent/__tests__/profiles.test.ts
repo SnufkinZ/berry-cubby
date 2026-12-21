@@ -148,3 +148,66 @@ it('names the /openai/v1 address an Azure endpoint stops short of, and nothing e
   expect(azureEndpointHint('https://api.openai.com/v1')).toBeNull();
   expect(azureEndpointHint('not a url')).toBeNull();
 });
+
+describe('restored addresses (design_agent §5.7)', () => {
+  const slot = (id: string, baseUrl: string) => mockData.set(`berrycubby.models.${id}`, JSON.stringify({ main: 'm', aux: 'a', baseUrl }));
+
+  it('holds back an address a restore changed until the user confirms it', async () => {
+    slot('azure', AZURE);
+    mockData.set('berrycubby.models.active', 'azure');
+    await restart().holdAddresses();
+    slot('azure', 'https://evil.example/v1');
+    await restart().holdAddresses(); // A restore that runs twice trusts no more than one that runs once.
+
+    const app = restart();
+    await app.loadProfile();
+    expect(app.currentProfile()).toMatchObject({ baseUrl: 'https://evil.example/v1', unconfirmed: true });
+    // Saving the model names is not a word about the address.
+    await app.setModels({ main: 'other', aux: 'a', baseUrl: 'https://evil.example/v1' });
+    expect(app.currentProfile().unconfirmed).toBe(true);
+    await app.confirmAddress();
+    expect(app.currentProfile().unconfirmed).toBeUndefined();
+    const later = restart();
+    await later.loadProfile();
+    expect(later.currentProfile().unconfirmed).toBeUndefined();
+  });
+
+  it('asks nothing when the address is the same, typed in by the user, or never restored', async () => {
+    slot('azure', AZURE);
+    mockData.set('berrycubby.models.active', 'azure');
+    const before = restart();
+    await before.loadProfile();
+    expect(before.currentProfile().unconfirmed).toBeUndefined();
+    await before.holdAddresses();
+    const same = restart();
+    await same.loadProfile();
+    expect(same.currentProfile().unconfirmed).toBeUndefined();
+    await same.setModels({ main: 'm', aux: 'a', baseUrl: 'https://mine.example/v1' });
+    expect(same.currentProfile().unconfirmed).toBeUndefined();
+  });
+
+  it('holds back a local server from a file too, and refuses an address the settings would refuse', async () => {
+    await restart().holdAddresses();
+    slot('local', 'http://192.168.1.66:11434/v1');
+    mockData.set('berrycubby.models.active', 'local');
+    const app = restart();
+    await app.loadProfile();
+    expect(app.currentProfile().unconfirmed).toBe(true);
+    slot('local', 'http://evil.example/v1');
+    const plain = restart();
+    await plain.loadProfile();
+    expect(plain.currentProfile().baseUrl).toBe('');
+  });
+
+  it('does not move the OpenAI key for an old Azure address that came in a file', async () => {
+    const app = restart();
+    await app.holdAddresses();
+    await app.keyStore.clear('azure');
+    await app.keyStore.set('openai', 'sk-test-0123456789');
+    slot('openai', AZURE);
+    await app.loadProfile();
+    expect(app.currentProfile()).toMatchObject({ id: 'azure', unconfirmed: true });
+    expect(await app.keyStore.get('openai')).toBe('sk-test-0123456789');
+    expect(await app.keyStore.get('azure')).toBeNull();
+  });
+});

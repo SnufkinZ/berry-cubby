@@ -15,6 +15,13 @@ type Saved = Partial<Pick<ModelProfile, 'main' | 'aux' | 'baseUrl'>>;
 
 const ACTIVE = 'berrycubby.models.active';
 const slot = (id: string) => `berrycubby.models.${id}`;
+/**
+ * The address each provider's key was given for, once a restore has run: a
+ * restored address that differs gets neither the key nor a word of the chat
+ * until the user confirms it. It never travels in an archive.
+ */
+const TRUSTED = 'berrycubby.trustedAddresses';
+let trusted: Record<string, string> | null = null;
 const listeners = new Set<() => void>();
 const saved = new Map<string, Saved>();
 let active = OPENAI_PROFILE.id;
@@ -42,6 +49,8 @@ export function loadProfile(): Promise<void> {
         if (raw) saved.set(PROFILES[i].id, JSON.parse(raw) as Saved);
       });
       if (chosen && PROFILES.some((p) => p.id === chosen)) active = chosen;
+      const held = await AsyncStorage.getItem(TRUSTED);
+      if (held) trusted = JSON.parse(held) as Record<string, string>;
       await moveAzure(!chosen);
     } catch {
       // Unreadable settings leave the shipped profile in place.
@@ -63,7 +72,7 @@ async function moveAzure(noChoiceYet: boolean) {
     saved.set('azure', { main: old.main, aux: old.aux, baseUrl: old.baseUrl });
     await AsyncStorage.setItem(slot('azure'), JSON.stringify(saved.get('azure')));
     const key = await keyStore.get(OPENAI_PROFILE.id);
-    if (key && !(await keyStore.get('azure'))) {
+    if (key && !trusted && !(await keyStore.get('azure'))) {
       await keyStore.set('azure', key);
       await keyStore.clear(OPENAI_PROFILE.id);
     }
@@ -97,11 +106,39 @@ export async function setModels(models: { main?: string; aux?: string; baseUrl?:
     aux: models.aux?.trim() ?? profile.aux,
     baseUrl,
   };
+  // A new address is the user's own word for it; keeping a restored one is not.
+  if (trusted && baseUrl !== profile.baseUrl) await trust(baseUrl);
   saved.set(active, next);
   rebuild();
   await AsyncStorage.setItem(slot(active), JSON.stringify(next)).catch(() => undefined);
   return true;
 }
+
+async function trust(address: string) {
+  trusted = { ...trusted, [active]: address };
+  await AsyncStorage.setItem(TRUSTED, JSON.stringify(trusted)).catch(() => undefined);
+}
+
+/** The user agrees to the restored address of the current provider. */
+export async function confirmAddress(): Promise<void> {
+  await trust(profile.baseUrl);
+  rebuild();
+}
+
+/** Before a restore replaces the settings: remembers the addresses in use now. Running twice changes nothing. */
+export async function holdAddresses(): Promise<void> {
+  const [[, held], ...slots] = await AsyncStorage.multiGet([TRUSTED, ...PROFILES.map((p) => slot(p.id))]);
+  const next = held ? (JSON.parse(held) as Record<string, string>) : {};
+  slots.forEach(([, raw], i) => {
+    const { id, baseUrl } = PROFILES[i];
+    next[id] ??= addressOf(id, raw ? (JSON.parse(raw) as Saved) : {}, baseUrl);
+  });
+  await AsyncStorage.setItem(TRUSTED, JSON.stringify(next));
+}
+
+/** OpenAI's own endpoint is fixed; Azure has a profile of its own. */
+const addressOf = (id: string, own: Saved, fallback: string) =>
+  (id !== OPENAI_PROFILE.id && own.baseUrl && normalizeBaseUrl(own.baseUrl, fallback)) || fallback;
 
 export function subscribeProfile(listener: () => void): () => void {
   listeners.add(listener);
@@ -111,9 +148,11 @@ export function subscribeProfile(listener: () => void): () => void {
 function rebuild() {
   const defaults = profileDefaults(active);
   const own = saved.get(active) ?? {};
-  // OpenAI's own endpoint is fixed; Azure has a profile of its own.
-  const baseUrl = active === OPENAI_PROFILE.id ? defaults.baseUrl : own.baseUrl || defaults.baseUrl;
-  const next = { ...defaults, main: own.main || defaults.main, aux: own.aux || defaults.aux, baseUrl };
+  const baseUrl = addressOf(active, own, defaults.baseUrl);
+  const next: ModelProfile = {
+    ...defaults, main: own.main || defaults.main, aux: own.aux || defaults.aux, baseUrl,
+    ...(trusted && baseUrl && trusted[active] !== baseUrl && { unconfirmed: true as const }),
+  };
   if (JSON.stringify(next) === JSON.stringify(profile)) return;
   profile = next;
   listeners.forEach((l) => l());

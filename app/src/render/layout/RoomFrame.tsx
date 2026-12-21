@@ -53,6 +53,7 @@ export function RoomFrame({
   onViewportHeight,
   scrollThrottle = 100,
   edgeToEdge = false,
+  keyboardInsets = false,
   children,
 }: {
   kind: RoomKind;
@@ -66,6 +67,8 @@ export function RoomFrame({
   onViewportHeight?: (height: number) => void;
   scrollThrottle?: number;
   edgeToEdge?: boolean;
+  /** iOS: scrolls a focused field clear of the keyboard. */
+  keyboardInsets?: boolean;
   children: ReactNode;
 }) {
   const background = useRoomBackground(kind);
@@ -160,6 +163,7 @@ export function RoomFrame({
       ref={scrollRef}
       testID={edgeToEdge ? 'block-page-scroll' : undefined}
       nestedScrollEnabled
+      automaticallyAdjustKeyboardInsets={keyboardInsets}
       contentInsetAdjustmentBehavior={edgeToEdge ? 'never' : undefined}
       automaticallyAdjustContentInsets={edgeToEdge ? false : undefined}
       scrollEnabled={scrollEnabled}

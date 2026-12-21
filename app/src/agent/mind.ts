@@ -5,6 +5,7 @@
 import type { Json } from '../protocol';
 import type { TypeName } from '../protocol/persistence';
 import type { HistoryEntry } from '../history/types';
+import type { MemoryAct } from './memory/acts';
 import type { BodyEvent } from '../shell/body';
 
 export type Perception =
@@ -62,6 +63,8 @@ export type MindEvent =
   | { kind: 'say-delta'; message: string; text: string }
   | { kind: 'say'; message: string; text: string; turn: string }
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
+  /** She used her memory; shown in debug mode only. */
+  | { kind: 'memory'; id: string; act: MemoryAct }
   | { kind: 'consent-request'; request: string; question: string; tool: string; about: Deed }
   | { kind: 'undo-offer'; notice: string; deed: Deed }
   /** An open consent or undo item changed. */

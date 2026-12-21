@@ -15,6 +15,8 @@ export const ROUTE = {
   profile: 'profile',
   settings: 'settings',
   rooms: 'rooms',
+  memory: 'memory',
+  diary: 'diary',
   dev: 'dev',
 } as const;
 
@@ -59,6 +61,8 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
     case ROUTE.profile:
     case ROUTE.settings:
     case ROUTE.rooms:
+    case ROUTE.memory:
+    case ROUTE.diary:
     case ROUTE.dev:
       return { kind: 'screen', name };
     default:

@@ -2,6 +2,14 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.10.0
+
+- §5.6: deleting chat messages no longer removes what she remembers from them (the author's decision, 2026-12-21). Before, their claims, accounts and lines in the summary were taken out. A message deleted before consolidation is still never learned.
+- §5.6: a consolidation that fails is finished by the next run, and missed diary days are caught up, 3 a run.
+- §4.9: debug mode, behind a code: a read-only page of everything she remembers, the pipeline's state, and a line in the chat for each use of her memory. `Mind` emits `memory` events for it.
+- §4.8: the user reads her diary in the app. The index, claims and status are JSON files, and the chat index is in memory; the text said SQLite.
+- §5.7: an address that a restored archive changed gets no key and no request until the user confirms it. §4.7: copies that leave the device carry no words of deleted messages.
+
 ## 0.9.0
 
 - The Anthropic, Gemini and OpenAI-chat adapters are built; §4.3.3 records how each maps the interface, and the capability records now say whether an OpenAI-compatible model takes several system messages and which models get `reasoning_content` back.

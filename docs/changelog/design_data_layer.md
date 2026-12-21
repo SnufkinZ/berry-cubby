@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.2.0
+
+- §5.12: the archive. The user saves everything the app keeps, without API keys, to one file and restores it, on this device or another; a restore can be taken back.
+
 ## 0.1.4
 
 - The web store isolates with `require-corp`, since Safari does not isolate with `credentialless`. On opening, it keeps 16 MB of free pages in the file before any synchronous call, because a synchronous write that grows the file stalls in Safari. Web backups copy the database without that room.

@@ -25,6 +25,8 @@ export interface ModelProfile {
   /** The provider offers OpenAI's moderation endpoint (design_agent §5.8). */
   moderation: boolean;
   /** A local server may need no key; one is sent only when saved. */
+  /** Its address came from a restored file and the user has not said yes to it: nothing is sent there (§5.7). */
+  unconfirmed?: true;
   keyOptional?: boolean;
 }
 

@@ -1,4 +1,4 @@
-import type { LoggedMessage } from '../../agent/log/sessionLog';
+import { readMessages, type LoggedMessage, type LogLine } from '../../agent/log/sessionLog';
 import type { Deed, MindEvent, MindStatus, Perception } from '../../agent/mind';
 import { demoPacing } from '../../demo/recording';
 import { createMindConversation, typingMs, type MindBinding, type Timers } from '../conversation';
@@ -197,4 +197,38 @@ it('asks about notifications under what she says, once, and shows the answer', a
   await c.allowNotifications(true);
   expect(answers).toEqual([true]);
   expect(c.messages[1]).toMatchObject({ item: { kind: 'notifications', state: 'blocked' } });
+});
+
+it('puts her memory acts under what she says in the turn, and finds them again in the log', async () => {
+  const act = { op: 'write' as const, target: 'notebook/people.md', text: 'Jay is allergic to peanuts.' };
+  const { c, mind, advance } = setup();
+  await flush();
+  mind.emit({ kind: 'turn-start', turn: 't' });
+  mind.emit({ kind: 'memory', id: 'memory:t:c1', act });
+  mind.emit({ kind: 'say', message: 'm', text: 'Got it.', turn: 't' });
+  mind.emit({ kind: 'turn-end', turn: 't', reason: 'done' });
+  advance(20_000);
+  expect(c.messages.map((m) => (m.from === 'system' ? m.item : m.from))).toEqual(['her', { kind: 'memory', act }]);
+
+  const at = '2026-12-21T09:00:00.000Z';
+  const meta = { turn: 't', at, source: 'her' as const };
+  const call = (id: string, name: string, args: object, ok: boolean): LogLine[] => [
+    { t: 'item', item: { type: 'tool-call', call: id, name, args: JSON.stringify(args), meta } },
+    { t: 'item', item: { type: 'tool-output', call: id, ok, output: '', meta } },
+  ];
+  const logged = readMessages([
+    { t: 'turn-start', turn: 't', at, cause: 'message' },
+    ...call('c1', 'memory.write', { path: act.target, content: act.text, mode: 'append' }, true),
+    ...call('c2', 'memory.write', { path: 'summary.md', content: 'x', mode: 'replace' }, false),
+    ...call('c3', 'memory.list', {}, true),
+    ...call('c4', 'chat.search', { query: 'Jay' }, true),
+    { t: 'turn-end', turn: 't', at, reason: 'done' },
+  ]);
+  expect(logged).toEqual([
+    { id: 'memory:t:c1', from: 'system', at, act },
+    { id: 'memory:t:c4', from: 'system', at, act: { op: 'search', target: 'Jay' } },
+  ]);
+  const again = setup(logged);
+  await flush();
+  expect(again.c.messages[0]).toMatchObject({ id: 'memory:t:c1', item: { kind: 'memory', act } });
 });

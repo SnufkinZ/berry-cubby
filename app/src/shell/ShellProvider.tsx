@@ -69,6 +69,7 @@ interface ShellValue {
   openProfile(): void;
   /** The rooms list (navigation §4.2). */
   openRooms(): void;
+  openDiary(): void;
   /** Pushes a room's root page (the rooms list). */
   openRoom(room: string): void;
   openSettings(): void;
@@ -447,6 +448,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       },
       openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
       openRooms: () => execute({ type: 'push', entry: { kind: 'screen', name: 'rooms' } }),
+      openDiary: () => execute({ type: 'push', entry: { kind: 'screen', name: 'diary' } }),
       openRoom: (room) => apply(room, runningLink(entries, WORLD, roomRoot(room)), 'rooms'),
       openSettings: () => {
         setDialogFor(null);

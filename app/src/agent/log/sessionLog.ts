@@ -7,6 +7,7 @@
  */
 import type { Clock } from '../foundation/clock';
 import { bubbleId, bubbles, type Deed, type ItemState, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
+import { memoryAct, type MemoryAct } from '../memory/acts';
 import type { Effort, Item } from '../model/types';
 import type { ConsentTarget, UndoAction } from '../tools/deeds';
 import type { Files } from './files';
@@ -51,6 +52,7 @@ export type LoggedMessage =
   | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string } }
   | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
   | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null }
+  | { id: string; from: 'system'; at: string; act: MemoryAct }
   | { id: string; from: 'system'; at: string; consent: ConsentLine; state: ItemState }
   | { id: string; from: 'system'; at: string; undo: UndoLine; state: ItemState; restore?: boolean };
 
@@ -147,6 +149,7 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
   }
   const answers = new Map(lines.flatMap((l) => (l.t === 'consent-answer' ? [[l.request, l.granted] as const] : [])));
   const undone = new Set(lines.flatMap((l) => (l.t === 'undone' ? [l.notice] : [])));
+  const worked = new Set(lines.flatMap((l) => (l.t === 'item' && l.item.type === 'tool-output' && l.item.ok ? [l.item.call] : [])));
   const out: LoggedMessage[] = [];
   /** Items of a turn come under what she said in it. */
   let held: LoggedMessage[] = [];
@@ -163,6 +166,9 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
       const p = line.perception;
       if (p.kind !== 'message') continue;
       if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context });
+    } else if (line.t === 'item' && line.item.type === 'tool-call') {
+      const act = worked.has(line.item.call) ? memoryAct(line.item.name, line.item.args) : undefined;
+      if (act) held.push({ id: memoryActId(line.item), from: 'system', at: line.item.meta.at, act });
     } else if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'assistant' && line.item.meta.message) {
       const { message, turn, at } = line.item.meta;
       const cut = withdrawnFrom.get(message) ?? Infinity;
@@ -176,6 +182,8 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
   }
   return placeHelplines([...out, ...held]);
 }
+
+export const memoryActId = (call: Extract<Item, { type: 'tool-call' }>) => `memory:${call.meta.turn}:${call.call}`;
 
 /** A helpline card sits under its message and its answer, however late it came (§5.8). */
 export function helplinePlace(list: { id: string; from: string }[], replyTo: string | undefined): number {
@@ -216,6 +224,60 @@ function isDeleted(item: Item, deleted: Set<string>): boolean {
   if (item.type !== 'message') return false;
   const id = item.role === 'user' ? item.meta.perception ?? item.meta.message : item.meta.message;
   return !!id && (deleted.has(id) || deleted.has(id.split('#')[0]));
+}
+
+const GONE = '-';
+
+/**
+ * Her files with the words of deleted messages taken out, for a copy that
+ * leaves the device: the log itself is never rewritten (§4.7). A deleted
+ * message may be repeated in a later session, a compaction or a search
+ * result. Records keep their places, so the copy reads as the log does.
+ */
+export function withoutDeleted(files: Record<string, string>): Record<string, string> {
+  const parsed = new Map<string, unknown[]>();
+  const byCharacter = new Map<string, { ids: Set<string>; words: Set<string> }>();
+  for (const [path, text] of Object.entries(files)) {
+    const who = /^agent\/([^/]+)\/sessions\/.+\.jsonl$/.exec(path)?.[1];
+    if (!who) continue;
+    const lines = text.split('\n').flatMap((line) => {
+      try {
+        return line.trim() ? [JSON.parse(line) as LogLine] : [];
+      } catch {
+        return []; // Unreadable to the app as well.
+      }
+    });
+    parsed.set(path, lines);
+    const gone = byCharacter.get(who) ?? { ids: new Set(), words: new Set() };
+    byCharacter.set(who, gone);
+    const here = new Set(lines.flatMap((l) => (l.t === 'deleted' ? l.ids : [])));
+    here.forEach((id) => gone.ids.add(id));
+    const shown = readMessages(lines.filter((l) => l.t !== 'deleted'));
+    // A word or two may be anyone's; only something longer is looked for elsewhere.
+    for (const m of shown) if (m.from !== 'system' && here.has(m.id) && m.text.length >= 4) gone.words.add(m.text);
+  }
+  const out = { ...files };
+  for (const [path, lines] of parsed) {
+    const { ids, words } = byCharacter.get(path.split('/')[1])!;
+    if (!ids.size) continue;
+    const quoted = (text: string) => [...words].reduce((t, w) => t.split(w).join(GONE), text);
+    const item = (i: Item): Item => {
+      if (i.type === 'tool-output') return { ...i, output: quoted(i.output) };
+      if (i.type !== 'message') return i;
+      if (isDeleted(i, ids)) return { ...i, text: GONE };
+      const { message } = i.meta;
+      if (i.role !== 'assistant' || !message) return i;
+      const kept = bubbles(i.text);
+      return kept.some((_, n) => ids.has(bubbleId(message, n))) ? { ...i, text: kept.map((b, n) => (ids.has(bubbleId(message, n)) ? GONE : b)).join('\n\n') } : i;
+    };
+    out[path] = (lines as LogLine[]).map((line): LogLine => {
+      if (line.t === 'item') return { ...line, item: item(line.item) };
+      if (line.t === 'compaction') return { ...line, items: line.items.map(item) };
+      if (line.t === 'perceived' && line.perception.kind === 'message' && ids.has(line.perception.id)) return { ...line, perception: { ...line.perception, text: GONE } };
+      return line;
+    }).map((line) => JSON.stringify(line) + '\n').join('');
+  }
+  return out;
 }
 
 /** Whether the session has been compacted. */

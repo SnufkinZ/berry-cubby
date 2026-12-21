@@ -18,6 +18,7 @@ import { MusicRecord } from '../shell/MusicRecord';
 import { ScoreSheet } from '../shell/ScoreSheet';
 import { ROUTE } from '../shell/routes';
 import { OneHome } from '../shell/OneHomeGate';
+import { RestoreGate, RestoreNotice } from '../shell/archive';
 import { RecoveryNotice } from '../shell/dataSettings';
 import { DemoBar } from '../demo/DemoBar';
 import { ShellProvider } from '../shell/ShellProvider';
@@ -37,6 +38,7 @@ export default function RootLayout() {
       <I18nProvider>
         <DesignProvider>
           <OneHome>
+            <RestoreGate>
             <ShellProvider>
               <ShellRoot>
                 <PageStack>
@@ -63,9 +65,11 @@ export default function RootLayout() {
                 <FloatingDialog />
                 <MeasureHost />
                 <RecoveryNotice />
+                <RestoreNotice />
                 <DemoBar />
               </ShellRoot>
             </ShellProvider>
+            </RestoreGate>
           </OneHome>
         </DesignProvider>
       </I18nProvider>

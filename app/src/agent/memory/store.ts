@@ -8,6 +8,7 @@
  *   diary/YYYY-MM-DD.md   her diary
  *   index.json            per session file: source session, generated, uses, lastUsed
  *   claims.json           phase-1 claims and the message ids they rest on
+ *   status.json           how the last consolidation went
  */
 import type { Clock } from '../foundation/clock';
 import type { Files } from '../log/files';
@@ -17,14 +18,22 @@ export interface IndexEntry {
   generatedAt: string;
   uses: number;
   lastUsed?: string;
+  /** Not in the summary yet. */
+  unsummarized?: true;
 }
 
 export interface Claim {
   session: string;
   text: string;
+  /** Kept when the user deletes a message: she heard it all the same. */
   messages: string[];
-  /** All its messages were deleted (§5.6 "Deletion"). */
-  lost: boolean;
+}
+
+/** How the last consolidation went, for the memory page. */
+export interface MemoryStatus {
+  doneAt?: string;
+  failedAt?: string;
+  error?: string;
 }
 
 export const SUMMARY_LIMIT = 8 * 1024;
@@ -62,6 +71,20 @@ export class MemoryStore {
     await this.files.write(this.path('summary.md'), clip(text, SUMMARY_LIMIT));
   }
 
+  /** The versions before the current one, newest first. */
+  async olderSummaries(): Promise<string[]> {
+    const all = await Promise.all(Array.from({ length: SUMMARY_VERSIONS }, (_, i) => this.files.read(this.path(`summary.${i + 1}.md`))));
+    return all.filter((text): text is string => !!text);
+  }
+
+  async status(): Promise<MemoryStatus> {
+    return parseJson(await this.files.read(this.path('status.json')), {});
+  }
+
+  async setStatus(status: MemoryStatus): Promise<void> {
+    await this.files.write(this.path('status.json'), JSON.stringify(status));
+  }
+
   // ─── phase-1 session files and their index ───────────────────────────
 
   async index(): Promise<Record<string, IndexEntry>> {
@@ -75,14 +98,14 @@ export class MemoryStore {
   async writeSession(session: string, text: string): Promise<void> {
     await this.files.write(this.path(`sessions/${session}.md`), text);
     const index = await this.index();
-    index[session] = { session, generatedAt: this.now(), uses: index[session]?.uses ?? 0, lastUsed: index[session]?.lastUsed };
+    index[session] = { session, generatedAt: this.now(), uses: index[session]?.uses ?? 0, lastUsed: index[session]?.lastUsed, unsummarized: true };
     await this.saveIndex(index);
   }
 
-  async removeSession(session: string): Promise<void> {
-    await this.files.remove(this.path(`sessions/${session}.md`));
+  /** These accounts are in the summary now. */
+  async summarized(sessions: string[]): Promise<void> {
     const index = await this.index();
-    delete index[session];
+    for (const session of sessions) if (index[session]) delete index[session].unsummarized;
     await this.saveIndex(index);
   }
 
@@ -100,24 +123,10 @@ export class MemoryStore {
     await this.files.write(this.path('claims.json'), JSON.stringify(claims));
   }
 
-  /** Replaces one session's claims. Lost claims stay until consolidation has removed them (§5.6). */
-  async setSessionClaims(session: string, claims: Omit<Claim, 'session' | 'lost'>[]): Promise<void> {
-    const kept = (await this.claims()).filter((c) => c.session !== session || c.lost);
-    await this.saveClaims([...kept, ...claims.map((c) => ({ ...c, session, lost: false }))]);
-  }
-
-  /** Marks claims whose messages are now all deleted; returns the newly lost ones. */
-  async markLost(deleted: Set<string>): Promise<Claim[]> {
-    const claims = await this.claims();
-    const lost: Claim[] = [];
-    for (const claim of claims) {
-      if (!claim.lost && claim.messages.length > 0 && claim.messages.every((id) => deleted.has(id))) {
-        claim.lost = true;
-        lost.push(claim);
-      }
-    }
-    if (lost.length) await this.saveClaims(claims);
-    return lost;
+  /** Replaces one session's claims. */
+  async setSessionClaims(session: string, claims: Omit<Claim, 'session'>[]): Promise<void> {
+    const kept = (await this.claims()).filter((c) => c.session !== session);
+    await this.saveClaims([...kept, ...claims.map((c) => ({ ...c, session }))]);
   }
 
   // ─── her tools: list, read, write ────────────────────────────────────

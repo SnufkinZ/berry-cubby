@@ -1,7 +1,7 @@
 import { ManualClock } from '../../foundation/clock';
 import { seededRandom } from '../../foundation/random';
 import { memoryFiles } from '../../log/files';
-import { readHistory, readMessages, SessionLog } from '../../log/sessionLog';
+import { readHistory, readMessages, SessionLog, withoutDeleted, type LogLine } from '../../log/sessionLog';
 import type { MindEvent, Perception } from '../../mind';
 import { OPENAI_PROFILE } from '../../model/client';
 import type { ModelAdapter, ModelEvent, ModelRequest } from '../../model/types';
@@ -11,6 +11,7 @@ import { compactionThreshold, dropOldestTurns, replacement, SUMMARY_PREFIX } fro
 import { memoryTools } from '../../tools/memoryTools';
 import { ChatIndex } from '../chatIndex';
 import { MemoryPipeline, parsePhase1, rank } from '../pipeline';
+import { readDiary, readMemory } from '../snapshot';
 import { MemoryStore, safePath } from '../store';
 
 const say = (text: string): ModelEvent[] => [{ kind: 'text-delta', text }, { kind: 'message', text }, { kind: 'done', stop: 'end' }];
@@ -56,7 +57,6 @@ function world() {
   const chat = new ChatIndex(log, () => mind.currentSession());
   const pipeline = new MemoryPipeline({ log, store, client: model, profile: () => OPENAI_PROFILE, character: CHARACTERS[0], clock, currentSession: () => mind.currentSession() });
   let summary = '';
-  let deletion: Promise<void> = Promise.resolve();
   const events: MindEvent[] = [];
   mind = new AgentMind({
     client: model,
@@ -68,10 +68,7 @@ function world() {
     hasKey: async () => true,
     tools: memoryTools(store, chat),
     known: () => summary,
-    onDeleted: (ids, ref) => {
-      chat.invalidate(ref.session);
-      deletion = pipeline.deleted(ids, ref);
-    },
+    onDeleted: (_ids, ref) => chat.invalidate(ref.session),
   });
   mind.subscribe((e) => events.push(e));
   let n = 0;
@@ -83,7 +80,7 @@ function world() {
     return (p as { id: string }).id;
   };
   const refreshSummary = async () => (summary = await store.summary());
-  return { files, clock, log, store, chat, pipeline, mind, send, requests, refreshSummary, deletion: () => deletion };
+  return { files, clock, log, store, chat, pipeline, mind, send, requests, refreshSummary };
 }
 
 describe('memory store', () => {
@@ -201,39 +198,122 @@ describe('memory pipeline', () => {
     await w.pipeline.trigger(true);
     const [ref] = await w.log.sessions();
     expect(await w.store.readSession(ref.session)).toMatch(/^# A morning chat\./);
-    expect((await w.store.claims())[0]).toMatchObject({ text: 'They said: I drink jasmine tea every morning', lost: false });
+    expect((await w.store.claims())[0]).toMatchObject({ text: 'They said: I drink jasmine tea every morning' });
     expect(await w.store.summary()).toContain('jasmine tea');
     expect(await w.store.hasDiary('2026-11-28')).toBe(true);
   });
 
-  it('deleting a stated preference removes it everywhere: history, search, session file, claims and summary', async () => {
+  it('deleting a message takes the words from the chat, not from what she already remembers', async () => {
     const w = world();
     const pref = await w.send('I hate coffee, never suggest it');
     await w.send('I like jasmine tea');
     w.clock.advance(26 * 60 * 60 * 1000);
     await w.pipeline.trigger(true);
-    expect(await w.store.summary()).toContain('coffee');
+    const before = w.requests.length;
 
     await w.mind.deleteMessages([pref]);
-    await w.deletion();
+    await w.pipeline.trigger(true);
 
-    const [ref] = await w.log.sessions();
-    const lines = await w.log.read(ref);
-    const visible = JSON.stringify([readMessages(lines), readHistory(lines)]);
-    expect(visible).not.toContain('coffee');
+    const lines = await w.log.read((await w.log.sessions())[0]);
+    expect(JSON.stringify([readMessages(lines), readHistory(lines)])).not.toContain('coffee');
     expect(await w.chat.search('coffee')).toEqual([]);
-    expect(await w.store.readSession(ref.session)).not.toContain('coffee');
-    expect(JSON.stringify(await w.store.claims())).not.toContain('coffee');
-    const summary = await w.store.summary();
-    expect(summary).not.toContain('coffee');
-    expect(summary).toContain('jasmine tea');
+    expect(await w.store.summary()).toContain('coffee');
+    expect(w.requests).toHaveLength(before);
 
-    // A new session carries over the last messages through the same filter.
+    const { facts } = await readMemory(w.store, w.pipeline, w.log);
+    expect(facts.map((f) => [f.text, f.sources.map((s) => s?.text ?? null)])).toEqual([
+      ['They said: I hate coffee, never suggest it', [null]],
+      ['They said: I like jasmine tea', ['I like jasmine tea']],
+    ]);
+
+    // A new session still carries the summary, and no deleted words.
     await w.refreshSummary();
     await w.send('morning!');
     const last = w.requests.filter((r) => r.layers.constitution.includes('You are a companion')).at(-1)!;
     expect(JSON.stringify(last.history)).not.toContain('coffee');
-    expect(last.layers.known).not.toContain('coffee');
+    expect(last.layers.known).toContain('coffee');
+  });
+
+  it('never learns a message deleted before the session was read, and a fully deleted session holds nothing up', async () => {
+    const w = world();
+    const a = await w.send('I hate coffee');
+    const lines = await w.log.read((await w.log.sessions())[0]);
+    await w.mind.deleteMessages([a, ...readMessages(lines).map((m) => m.id)]);
+    w.clock.advance(4 * 60 * 60 * 1000);
+    await w.send('I like tea');
+    w.clock.advance(26 * 60 * 60 * 1000);
+    expect(await w.pipeline.waiting()).toBe(1);
+    await w.pipeline.trigger(true);
+    expect(await w.pipeline.waiting()).toBe(0);
+    expect(JSON.stringify([await w.store.summary(), await w.store.claims()])).not.toContain('coffee');
+    expect(await w.store.hasDiary('2026-11-28')).toBe(true);
+    const calls = w.requests.length;
+    await w.pipeline.trigger(true);
+    expect(w.requests).toHaveLength(calls);
+  });
+
+  it('puts a session into the summary on the next run when the summary failed', async () => {
+    const w = world();
+    await w.send('I drink jasmine tea');
+    w.clock.advance(26 * 60 * 60 * 1000);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(w.store, 'writeSummary').mockRejectedValueOnce(new Error('disk'));
+    await w.pipeline.trigger(true);
+    expect((await w.store.status()).error).toBe('disk');
+    expect(await w.pipeline.waiting()).toBe(1);
+    await w.pipeline.trigger(true);
+    expect(await w.store.summary()).toContain('jasmine tea');
+    expect(await w.pipeline.waiting()).toBe(0);
+    expect((await w.store.status()).error).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('catches up on missed diary days, a few a run', async () => {
+    const w = world();
+    for (let i = 0; i < 5; i++) {
+      await w.send(`tea ${i}`);
+      w.clock.advance(24 * 60 * 60 * 1000);
+    }
+    const days = async () => (await readDiary(w.store)).map((d) => d.day);
+    await w.pipeline.trigger(true);
+    expect(await days()).toEqual(['2026-12-02', '2026-12-01', '2026-11-30']);
+    await w.pipeline.trigger(true);
+    expect(await days()).toHaveLength(5);
+    const calls = w.requests.length;
+    await w.pipeline.trigger(true);
+    expect(w.requests).toHaveLength(calls);
+  });
+
+  it('takes deleted words out of a copy that leaves the device, and nothing else', async () => {
+    const w = world();
+    const gone = await w.send('the SECRETWORD is here');
+    await w.send('I like tea');
+    w.clock.advance(4 * 60 * 60 * 1000);
+    await w.send('morning'); // carries the last messages over
+    await w.mind.deleteMessages([gone]);
+    const raw = w.files.dump();
+    expect(JSON.stringify(raw)).toContain('SECRETWORD');
+    const copy = withoutDeleted(raw);
+    expect(JSON.stringify(copy)).not.toContain('SECRETWORD');
+    expect(Object.keys(copy)).toEqual(Object.keys(raw));
+    for (const ref of await w.log.sessions()) {
+      const lines = (text: string) => text.split('\n').filter(Boolean).map((l) => JSON.parse(l) as LogLine);
+      expect(readMessages(lines(copy[ref.path]))).toEqual(readMessages(lines(raw[ref.path])));
+    }
+  });
+
+  it('keeps how the last run went, without a key in the error', async () => {
+    const w = world();
+    await w.send('tea');
+    w.clock.advance(26 * 60 * 60 * 1000);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const read = jest.spyOn(w.store, 'writeSession').mockRejectedValueOnce(new Error('refused sk-test-0123456789'));
+    await w.pipeline.trigger(true);
+    expect(await w.store.status()).toMatchObject({ error: 'refused [key]', failedAt: expect.any(String) });
+    await w.pipeline.trigger(true);
+    expect(await w.store.status()).toEqual({ doneAt: expect.any(String) });
+    read.mockRestore();
+    warn.mockRestore();
   });
 
   it('a simulated week produces a summary and one diary per day with sessions', async () => {
@@ -245,6 +325,10 @@ describe('memory pipeline', () => {
     }
     const diaries = (await w.files.list('agent/juni/memory/diary')).length;
     expect(diaries).toBeGreaterThanOrEqual(6);
+    const read = await readDiary(w.store);
+    expect(read).toHaveLength(diaries);
+    expect(read.map((d) => d.day)).toEqual(read.map((d) => d.day).sort().reverse());
+    expect(read[0].text).toContain('We had tea');
     expect(await w.store.summary()).toContain('## About you');
     expect(Object.keys(await w.store.index())).toHaveLength(7);
   });

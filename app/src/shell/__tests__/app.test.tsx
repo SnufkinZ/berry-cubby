@@ -217,9 +217,15 @@ describe('navigation shell (design_navigation §5)', () => {
   it('keeps a dock room’s state when switching away and back, and shows no figure in her room', async () => {
     const r = await launch();
     expect(screen.getAllByRole('button', { name: 'Talk to Juni' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: "Juni's diary" })).toBeNull();
     await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/me'), { timeout: 15000 });
     await see('Watered 0 times');
+    // Her diary lies in her room, and only there.
+    await fireEvent.press(screen.getByRole('button', { name: "Juni's diary" }));
+    await waitFor(() => expect(r.getPathname()).toBe('/diary'), { timeout: 15000 });
+    await see("Juni hasn't written anything yet. An entry appears the day after you two talk.");
+    await testRouter.back('/room/me');
     await activate(screen.getByRole('button', { name: 'Water the plant' }));
     await see('Watered 1 time');
     // Only her own `me` in the scene; the peeking figure is not shown in her room.

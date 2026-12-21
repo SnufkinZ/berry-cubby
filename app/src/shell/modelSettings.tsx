@@ -12,7 +12,7 @@ import { appModelClient } from '../agent/appClient';
 import { systemClock } from '../agent/foundation/clock';
 import { keyPlace, keyHint, keyStore } from '../agent/keys';
 import { OPENAI_PROFILE, type ModelProfile } from '../agent/model/client';
-import { azureEndpointHint, currentProfile, loadProfile, missing, profileDefaults, setModels, setProvider, subscribeProfile } from '../agent/profiles';
+import { azureEndpointHint, confirmAddress, currentProfile, loadProfile, missing, profileDefaults, setModels, setProvider, subscribeProfile } from '../agent/profiles';
 import { testConnection, type ConnectionResult } from '../agent/model/connectionTest';
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
@@ -73,6 +73,12 @@ export function ModelSettingsCard() {
       </View>
       <Providers current={profile.id} />
       {!profile.verified ? <Text role="caption" color="warning">{t('shell.model_unverified')}</Text> : null}
+      {profile.unconfirmed ? (
+        <View style={{ gap: space.s }}>
+          <Text role="caption" color="danger">{t('shell.model_address_restored', { url: profile.baseUrl })}</Text>
+          <View style={{ flexDirection: 'row' }}><Button size="small" onPress={() => void confirmAddress()}>{t('shell.model_address_confirm')}</Button></View>
+        </View>
+      ) : null}
       {/* Keyed by provider: each has its own key, fields and test result. */}
       <KeyAndTest key={profile.id} profile={profile} />
       <ModelFields key={`${profile.id}|${profile.main}|${profile.aux}|${profile.baseUrl}`} profile={profile} />
@@ -166,7 +172,7 @@ function KeyAndTest({ profile }: { profile: ModelProfile }) {
   };
 
   const testButton = (
-    <Button tone="primary" disabled={test.state === 'running' || lacking.length > 0} onPress={run}>
+    <Button tone="primary" disabled={test.state === 'running' || lacking.length > 0 || !!profile.unconfirmed} onPress={run}>
       {test.state === 'running' ? t('shell.model_testing') : t('shell.model_test')}
     </Button>
   );
