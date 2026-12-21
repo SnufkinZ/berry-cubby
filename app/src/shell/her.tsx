@@ -8,6 +8,7 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import {
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Modal,
   PanResponder,
   Platform,
@@ -509,11 +510,13 @@ function DialogBody() {
       <Animated.View style={{ position: 'absolute', inset: 0, backgroundColor: scrim, opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }) }}>
         <Pressable role="button" aria-label={t('shell.dialog_close')} onPress={shell.hideDialog} style={{ flex: 1 }} />
       </Animated.View>
+      {/* Neither platform resizes the window for the keyboard, so the dialog makes room itself. */}
+      <KeyboardAvoidingView testID="dialog-frame" behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end', paddingTop: safe.top }}>
       <Animated.View
         {...pan.panHandlers}
         style={{
-          position: 'absolute',
-          bottom: safe.bottom + space.m,
+          flexShrink: 1,
+          marginBottom: shell.keyboardUp ? space.s : safe.bottom + space.m,
           alignSelf: 'center',
           width: col,
           paddingHorizontal: space.m,
@@ -522,11 +525,11 @@ function DialogBody() {
           transform: [{ translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.s }}>
+        <View style={{ flexDirection: 'row', flexShrink: 1, gap: space.s }}>
           <View style={{ flex: 1, maxHeight: historyMax }}>
             <Animated.ScrollView
               ref={scroll}
-              contentContainerStyle={{ gap: space.s, paddingTop: fade }}
+              contentContainerStyle={{ gap: space.s, paddingTop: fade, flexGrow: 1, justifyContent: 'flex-end' }}
               onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: NATIVE })}
               scrollEventThrottle={16}
               showsVerticalScrollIndicator={false}
@@ -546,7 +549,9 @@ function DialogBody() {
               <TypingBubble />
             </Animated.ScrollView>
           </View>
-          <Me size="l" />
+          <View style={{ alignSelf: 'flex-end' }}>
+            <Me size="l" />
+          </View>
         </View>
         <Composer
           inDialog
@@ -554,6 +559,7 @@ function DialogBody() {
           extra={<RoundButton icon="expand" label={t('shell.dialog_open_chat')} onPress={shell.openChat} />}
         />
       </Animated.View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

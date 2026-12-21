@@ -6,7 +6,7 @@
 import { render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, renderRouter, screen, testRouter, waitFor } from 'expo-router/testing-library';
-import { BackHandler, ScrollView, StyleSheet, Text } from 'react-native';
+import { BackHandler, DeviceEventEmitter, ScrollView, StyleSheet, Text } from 'react-native';
 
 import * as i18n from '../../i18n/store';
 import type { SqlConnection } from '../../data/store';
@@ -175,6 +175,20 @@ async function type(field: ReturnType<typeof screen.getByRole>, text: string) {
   await act(() => field.props.onChangeText(text));
 }
 
+/** A 300-high keyboard over an 800-high window pads the frame by 300, and hiding it gives the room back. */
+async function expectRoomForKeyboard(testID: string) {
+  const padding = () => StyleSheet.flatten(screen.getByTestId(testID).props.style).paddingBottom ?? 0;
+  const keyboard = (events: string[], screenY: number) => act(async () => {
+    const endCoordinates = { screenX: 0, screenY, width: 400, height: 800 - screenY };
+    for (const e of events) DeviceEventEmitter.emit(e, { duration: 0, easing: 'keyboard', endCoordinates });
+  });
+  await fireEvent(screen.getByTestId(testID), 'layout', { persist() {}, nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } });
+  await keyboard(['keyboardWillShow', 'keyboardDidShow'], 500);
+  await waitFor(() => expect(padding()).toBe(300));
+  await keyboard(['keyboardWillHide', 'keyboardDidHide'], 800);
+  await waitFor(() => expect(padding()).toBe(0));
+}
+
 describe('navigation shell (design_navigation §5)', () => {
   it('opens on Today with the dock; checks a task; the add sheet hides the dock and adds a task', async () => {
     const r = await launch();
@@ -189,6 +203,8 @@ describe('navigation shell (design_navigation §5)', () => {
     await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
     await see('Save');
     expect(dockShown()).toBe(false);
+    // Today is still the base under the sheet, so it must not grow a back button.
+    expect(screen.queryAllByRole('button', { name: 'Back', includeHiddenElements: true })).toHaveLength(0);
     await type(screen.getByLabelText('Task'), 'Call home');
     await settle(() => !screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled);
     await activate(screen.getByRole('button', { name: 'Save' }));
@@ -235,6 +251,7 @@ describe('navigation shell (design_navigation §5)', () => {
     const [figure] = screen.getAllByRole('button', { name: 'Talk to Juni' });
     await activate(figure);
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
+    await expectRoomForKeyboard('dialog-frame');
 
     expect(await pressBack()).toBe(true);
     expect(screen.queryByLabelText('Message')).toBeNull();
@@ -247,6 +264,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
     await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
     expect(dockShown()).toBe(false);
+    await expectRoomForKeyboard('active-page-ready');
   });
 
   it('moves and pins the shell body through accessibility actions across room visits', async () => {

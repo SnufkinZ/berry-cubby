@@ -53,14 +53,15 @@ function ScreenFrame({ title, kind = 'service', children }: { title?: string; ki
   const safe = useSafeAreaInsets();
   const isTop = shell.top?.key === route.key;
   const isBase = shell.onBase && isTop;
+  const hasBack = shell.baseKey !== route.key;
   const bottom = useBottomInset(isBase);
   return (
     <View style={{ flex: 1 }}>
       <RoomFrame kind={kind} scroll insets={{ top: safe.top, bottom }}>
-        <HeaderRow title={title} profile={isBase} reserveBack={!isBase} />
+        <HeaderRow title={title} profile={isBase} reserveBack={hasBack} />
         <View testID={isTop ? 'active-page-ready' : undefined} style={{ paddingHorizontal: space.m, gap: space.m }}>{children}</View>
       </RoomFrame>
-      {!isBase ? <BackButton /> : null}
+      {hasBack ? <BackButton /> : null}
     </View>
   );
 }
@@ -76,6 +77,16 @@ function refusalKey(code: FindingCode) {
   }
 }
 
+/** The sheet's grabber (§5.5). The platform draws one on iOS only. */
+function Grabber() {
+  const s = useTheme().semantic;
+  return (
+    <View testID="sheet-grabber" pointerEvents="none" style={{ position: 'absolute', top: space.s, left: 0, right: 0, alignItems: 'center' }}>
+      <View style={{ width: 36, height: 5, borderRadius: radius.full, backgroundColor: s['surface-raised'], borderWidth: 1, borderColor: s['control-border'] }} />
+    </View>
+  );
+}
+
 export function RoomScreen() {
   const shell = useShell();
   const route = useRoute();
@@ -88,6 +99,7 @@ export function RoomScreen() {
   const exists = !!config && !!WORLD.rooms[room];
   const sheet = entry?.kind === 'room' && !!entry.sheet;
   const isBase = shell.onBase && shell.top?.key === route.key;
+  const hasBack = shell.baseKey !== route.key;
   const isTop = shell.top?.key === route.key;
   const [headerHeight, measureHeader] = useState(0);
   const bottom = useBottomInset(isBase);
@@ -147,7 +159,7 @@ export function RoomScreen() {
 
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
   const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
-        <HeaderRow spoken={spokenTitle(title)} profile={blocks || isBase} reserveBack={!isBase} onHeight={measureHeader}
+        <HeaderRow spoken={spokenTitle(title)} profile={blocks || isBase} reserveBack={hasBack} onHeight={measureHeader}
           arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
       );
 
@@ -170,7 +182,7 @@ export function RoomScreen() {
             overlay: (title) => <>
               <BlockTopBand spoken={spokenTitle(title)}
                 width={width} top={chrome.top * block} safeTop={safe.top} block={block}
-                back={!isBase} arranging={arranging}
+                back={hasBack} arranging={arranging}
                 onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
               <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
                 style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
@@ -194,7 +206,8 @@ export function RoomScreen() {
           </View>
         </View>
       ) : null}
-      {!isBase && !nativeSheet && !blockChrome ? <BackButton /> : null}
+      {hasBack && !nativeSheet && !blockChrome ? <BackButton /> : null}
+      {nativeSheet && Platform.OS === 'android' ? <Grabber /> : null}
     </View>
   );
 }
@@ -207,6 +220,7 @@ export function ChatScreen() {
   const messages = useMessages(shell.conversation);
   const isTop = shell.top?.key === route.key;
   const isBase = shell.onBase && isTop;
+  const hasBack = shell.baseKey !== route.key;
   const bottom = useBottomInset(isBase);
   const s = useTheme().semantic;
   const scroll = useRef<ScrollViewInstance>(null);
@@ -214,13 +228,14 @@ export function ChatScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <KeyboardAvoidingView testID={isTop ? 'active-page-ready' : undefined}
-      style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior="padding">
       <View style={{ paddingTop: safe.top }}>
-        <HeaderRow title={t('shell.chat')} profile={isBase} reserveBack={!isBase} />
+        <HeaderRow title={t('shell.chat')} profile={isBase} reserveBack={hasBack} />
       </View>
       <ScrollView
         ref={scroll}
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+        onLayout={() => { if (shell.keyboardUp) scroll.current?.scrollToEnd({ animated: false }); }}
         contentContainerStyle={{ padding: space.m, gap: space.s, flexGrow: 1, justifyContent: 'flex-end' }}
       >
         {more ? (
@@ -256,10 +271,10 @@ export function ChatScreen() {
         )}
         <TypingBubble />
       </ScrollView>
-      <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: bottom }}>
+      <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: shell.keyboardUp ? space.s : bottom }}>
         <Composer onSend={(text) => shell.conversation.send(text, { room: 'chat', page: '' })} />
       </View>
-      {!isBase ? <BackButton /> : null}
+      {hasBack ? <BackButton /> : null}
     </KeyboardAvoidingView>
   );
 }

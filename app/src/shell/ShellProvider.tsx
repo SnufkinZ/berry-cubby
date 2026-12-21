@@ -60,6 +60,8 @@ interface ShellValue {
   top: StackItem | undefined;
   /** The dock shows: a base is the only entry. */
   onBase: boolean;
+  /** The bottom page's key when it is a base: it stays a base, with no way back, while something covers it. */
+  baseKey: string | undefined;
   sessionFor(room: string): RoomSession | null;
   instanceFor(routeKey: string): string | null;
   dockTap(target: string): void;
@@ -435,6 +437,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       body, headerHeight, setHeaderHeight, barPreference, setBarPreference,
       // The dock may change under the same stack.
       onBase: registry >= 0 && stack.length === 1 && isBase(WORLD, stack[0].entry),
+      baseKey: registry >= 0 && stack[0] && isBase(WORLD, stack[0].entry) ? stack[0].key : undefined,
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
       dockTap: (target) => apply(target, dockTap(entries, WORLD, target), 'dock'),
