@@ -56,7 +56,7 @@ function Turn({ turn, prices }: { turn: TraceTurn; prices: Record<string, Price>
   const cost = costOf(turn.samples, prices);
   return (
     <Card padding="m" gap="s">
-      <Text role="label">{`${new Date(turn.at).toLocaleTimeString()} · ${turn.cause} · ${turn.reason ?? 'running'}${turn.ms === undefined ? '' : ` · ${(turn.ms / 1000).toFixed(1)} s`}`}</Text>
+      <Text role="label">{`${new Date(turn.at).toLocaleTimeString()} · ${turn.cause} · ${turn.reason ?? 'running'}${turn.ms === undefined ? '' : ` · ${(turn.ms / 1000).toFixed(1)} s`}${turn.edited ? ` · edited ${Object.entries(turn.edited).map((e) => e.join(' ')).join(', ')}` : ''}`}</Text>
       <Text role="caption" color="muted">{cost === null ? 'Cost: set the prices below' : `Estimated cost: $${cost.toFixed(4)}`}</Text>
       {turn.samples.map((s, i) => (
         <View key={i} style={{ gap: space.xs }}>

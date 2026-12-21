@@ -3,6 +3,7 @@
  * routes and layout, the official rooms running in the engine (QuickJS as
  * WebAssembly in a worker thread).
  */
+import { turnOffDebug, turnOnDebug } from '../debugMode';
 import { render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, renderRouter, screen, testRouter, waitFor } from 'expo-router/testing-library';
@@ -237,6 +238,42 @@ describe('navigation shell (design_navigation §5)', () => {
     await see('Watered 1 time');
   });
 
+  it('rewords her prompts in debug mode: keeps the draft, saves, goes back; the fixed rules cannot be typed in', async () => {
+    const r = await launch();
+    await testRouter.push('/prompts');
+    await see('Turn on debug mode in Settings to see this page.');
+    await act(async () => void (await turnOnDebug('1221')));
+    await see('As shipped');
+    const field = () => screen.getByLabelText('Character');
+    expect(field().props.value).toContain('You are Juni');
+    await fireEvent.changeText(field(), 'You are Juni, and you whisper.');
+    await see('Not saved yet');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Basics' }));
+    await see('Fixed safety rules');
+    expect(screen.getByLabelText('Basics').props.value).not.toContain('# Safety floors');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Character' }));
+    expect(field().props.value).toBe('You are Juni, and you whisper.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await see('Changed');
+
+    // Typed while a slow save runs: the newer text stays, still to be saved.
+    let stored = () => {};
+    jest.mocked(AsyncStorage.setItem).mockImplementationOnce(() => new Promise((done) => (stored = () => done())));
+    await fireEvent.changeText(field(), 'You sing.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.changeText(field(), 'You sing softly.');
+    await act(async () => stored());
+    expect(field().props.value).toBe('You sing softly.');
+    await see('Not saved yet');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Go back to the shipped text' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Tap again to delete your version' }));
+    await see('As shipped');
+    expect(field().props.value).toContain('You rarely say');
+    await act(() => turnOffDebug());
+    expect(r.getPathname()).toBe('/prompts');
+  });
+
   it('opens the dialog from her; Android back closes it before anything else; Open Chat pushes Chat', async () => {
     // The shell's hardware-back listener, as Android would call it.
     type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
@@ -291,6 +328,15 @@ describe('navigation shell (design_navigation §5)', () => {
     await perform('unpin');
     await fireEvent.press(figure());
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
+  });
+
+  it.each(['/prompts', '/memory', '/diary'])('goes back to Today from a cold start on %s', async (url) => {
+    const r = await renderRouter(appDir, { initialUrl: url });
+    await act(async () => jest.runOnlyPendingTimers());
+    jest.useRealTimers();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Back' }).length).toBeGreaterThan(0), { timeout: 15000 });
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Back' }).at(-1)!);
+    await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
   });
 
   it('puts Today beneath a cold-start link to a sheet', async () => {

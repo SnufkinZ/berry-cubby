@@ -21,7 +21,7 @@ import { lineAt, readMessages, sessionEnded, type LogLine, type SessionLog, type
 import type { ModelProfile } from '../model/client';
 import { redact } from '../model/redact';
 import type { Item, ModelAdapter, ModelRequest } from '../model/types';
-import { CONSTITUTION, personaLayer, type Character } from '../prompts';
+import { personaLayer, shippedTexts, type Character, type PromptTexts } from '../prompts';
 import { SUMMARY_LIMIT, type IndexEntry, type MemoryStore } from './store';
 
 const HOUR = 60 * 60 * 1000;
@@ -36,6 +36,8 @@ export interface PipelineOptions {
   client: ModelAdapter;
   profile: () => ModelProfile;
   character: Character;
+  /** Her prompt texts, for the diary; the shipped ones when absent. */
+  prompts?: () => Promise<PromptTexts>;
   clock: Clock;
   /** The session the conversation is in now, never processed. */
   currentSession: () => string | null;
@@ -195,11 +197,12 @@ export class MemoryPipeline {
 
   private async ask(model: string, instructions: string, input: string, inCharacter = false): Promise<string> {
     const meta: Item['meta'] = { turn: 'memory', at: new Date(this.o.clock.now()).toISOString(), source: 'system' };
+    const texts = inCharacter ? ((await this.o.prompts?.()) ?? shippedTexts(this.o.character)) : null;
     const req: ModelRequest = {
       model,
       layers: {
-        constitution: inCharacter ? CONSTITUTION : instructions,
-        persona: inCharacter ? personaLayer(this.o.character) : '',
+        constitution: texts ? texts.constitution : instructions,
+        persona: texts ? personaLayer(texts) : '',
         manual: '',
         known: inCharacter ? instructions : '',
       },

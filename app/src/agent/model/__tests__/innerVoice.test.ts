@@ -1,5 +1,5 @@
 /** Spike: her inner voice never reaches what she says. */
-import { personaLayer } from '../../prompts';
+import { personaLayer, shippedTexts } from '../../prompts';
 import { juni } from '../../prompts/characters/juni';
 import { SAY_SPEC, withInnerVoice } from '../innerVoice';
 import type { ModelAdapter, ModelEvent, ModelRequest } from '../types';
@@ -40,6 +40,6 @@ it('offers no say tool in a turn without tools', async () => {
 });
 
 it('shows the thoughts in her examples only when she has an inner voice', () => {
-  expect(personaLayer(juni)).not.toContain('<thought>');
-  expect(personaLayer(juni, true)).toContain('<thought>');
+  expect(personaLayer(shippedTexts(juni))).not.toContain('<thought>');
+  expect(personaLayer(shippedTexts(juni), true)).toContain('<thought>');
 });

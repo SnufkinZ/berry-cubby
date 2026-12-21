@@ -30,7 +30,7 @@ export class ArchiveError extends Error {
 }
 
 /** Settings that belong to this device or this run, not to the user. */
-const DEVICE_ONLY = /^berrycubby\.(file:|key\.|profile$|openKey$|demo|home$|notifications\.ledger$|trustedAddresses$|thoughts$)/;
+const DEVICE_ONLY = /^berrycubby\.(file:|key\.|profile$|openKey$|demo|home$|notifications\.ledger$|trustedAddresses$|promptEdits$|debug$|thoughts$)/;
 export const travels = (key: string) => key.startsWith('berrycubby.') && !DEVICE_ONLY.test(key);
 const goodPath = (path: string) => path.startsWith('agent/') && safePath(path) === path;
 
@@ -49,6 +49,8 @@ export function readArchive(text: string): Archive {
   }
   if (raw?.format !== FORMAT || typeof raw.version !== 'number') throw new ArchiveError('not-ours');
   if (raw.version > VERSION) throw new ArchiveError('newer');
+  // Files made before the debug switch stayed on its device may carry it.
+  if (raw.settings && typeof raw.settings === 'object') delete (raw.settings as Record<string, unknown>)['berrycubby.debug'];
   const texts = (v: unknown, ok: (key: string) => boolean): v is Record<string, string> =>
     !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, x]) => typeof x === 'string' && ok(k));
   if (!texts(raw.files, goodPath) || !texts(raw.settings, travels) || typeof raw.database !== 'string' || !raw.database ||

@@ -45,6 +45,7 @@ import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
 import { DiaryPage } from './diaryPage';
 import { DebugSettingsCard, MemoryPage } from './memoryPage';
+import { PromptsPage } from './promptsPage';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
 
@@ -346,6 +347,13 @@ export function MemoryScreen() {
   const { herName } = useShell();
   const t = useT();
   return <ScreenFrame title={t('shell.memory_title', { name: herName })}><MemoryPage /></ScreenFrame>;
+}
+
+/** Her prompts, edited in debug mode (design_agent §4.9). */
+export function PromptsScreen() {
+  const { herName } = useShell();
+  const t = useT();
+  return <ScreenFrame title={t('shell.prompts_title', { name: herName })}><PromptsPage /></ScreenFrame>;
 }
 
 export function SettingsScreen() {

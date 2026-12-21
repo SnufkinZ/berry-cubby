@@ -51,7 +51,7 @@ it('round-trips bytes of every length', () => {
 });
 
 it('leaves keys, the demo and this device out of the settings', () => {
-  for (const k of ['berrycubby.key.openai', 'berrycubby.file:agent/x', 'berrycubby.profile', 'berrycubby.demoLast', 'berrycubby.home', 'berrycubby.notifications.ledger', 'berrycubby.trustedAddresses', 'other'])
+  for (const k of ['berrycubby.key.openai', 'berrycubby.file:agent/x', 'berrycubby.profile', 'berrycubby.demoLast', 'berrycubby.home', 'berrycubby.notifications.ledger', 'berrycubby.trustedAddresses', 'berrycubby.promptEdits', 'berrycubby.debug', 'other'])
     expect([k, travels(k)]).toEqual([k, false]);
   for (const k of ['berrycubby.models.azure', 'berrycubby.character', 'berrycubby.dock', 'berrycubby.notifications', 'berrycubby.languagePreference'])
     expect([k, travels(k)]).toEqual([k, true]);
@@ -81,6 +81,15 @@ it('refuses what it cannot trust', () => {
   for (const path of ['agent/../x', '/agent/x', 'rooms.db', 'agent/a//b']) expect([path, problem(edited((a) => { a.files = { [path]: 'x' }; }))]).toEqual([path, 'damaged']);
   expect(problem(edited((a) => { a.settings = { 'berrycubby.key.openai': 'x' }; }))).toBe('damaged');
   expect(problem(edited((a) => { a.database = '!!!!'; }))).toBe('damaged');
+});
+
+it('restores an older file that carries the debug switch, without the switch', async () => {
+  const older = JSON.parse(await device('new-db', NEW).archiver.export()) as { settings: Record<string, string> };
+  older.settings['berrycubby.debug'] = 'on';
+  const d = device('old-db', OLD);
+  await d.archiver.stage(JSON.stringify(older));
+  expect(await d.archiver.apply()).toBe('done');
+  expect(d.kept.settings).toEqual(NEW.settings);
 });
 
 it('moves everything to another device, and can go back', async () => {

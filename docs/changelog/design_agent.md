@@ -2,6 +2,11 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.11.0
+
+- §4.9: debug mode has a page that rewords her prompts: the character card, the shared rules and the constitution's basics. The floors stay fixed. An edit counts from the next turn while debug mode is on, and stays on the device.
+- §4.4, §4.7: the prompt texts are read once per turn, and `turn-start` names the reworded parts by hash.
+
 ## 0.10.0
 
 - §5.6: deleting chat messages no longer removes what she remembers from them (the author's decision, 2026-12-21). Before, their claims, accounts and lines in the summary were taken out. A message deleted before consolidation is still never learned.

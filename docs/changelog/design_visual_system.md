@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.5
+
+- §4.3: `Input` gains `height`: a multi-line field that scrolls inside (used for her prompts).
+
 ## 0.3.4
 
 - §4.3: `Input` gains `kind: 'secret'`: masked, with no autocorrect, capitalization or autofill (used for API keys).

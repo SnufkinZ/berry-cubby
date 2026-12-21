@@ -20,3 +20,15 @@ export interface Character {
   /** The persona card, second person, English. */
   card: string;
 }
+
+/** What may be reworded in debug mode: `card` is one character's, the other two are everyone's. */
+export type PromptPart = 'card' | 'shared' | 'base';
+
+/** What one turn is given. */
+export interface PromptTexts {
+  constitution: string;
+  shared: string;
+  card: string;
+  /** Hash of each edited part; absent when all is as shipped. */
+  edited?: Partial<Record<PromptPart, string>>;
+}

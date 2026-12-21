@@ -23,7 +23,8 @@ export type LogLine =
   | { t: 'undo'; at: string; notice: string; deed: Deed; action: UndoAction }
   | { t: 'undone'; at: string; notice: string }
   | { t: 'item'; item: Item }
-  | { t: 'turn-start'; turn: string; at: string; cause: string }
+  /** `edited`: hashes of the prompt parts the author had reworded (prompts/edits.ts). */
+  | { t: 'turn-start'; turn: string; at: string; cause: string; edited?: Record<string, string> }
   | { t: 'turn-end'; turn: string; at: string; reason: TurnEndReason }
   | { t: 'usage'; turn: string; at: string; model: string; input: number; cachedInput: number; output: number; reasoning: number }
   | { t: 'withdrawn'; at: string; withdrawn: Withdrawn[] }

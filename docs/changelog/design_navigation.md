@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.7.1
+
+- §4.1: `/prompts`, in debug mode.
+
 ## 0.7.0
 
 - §4.1: `/diary` and, in debug mode, `/memory`. §5.10: a book on her room's root page opens her diary.

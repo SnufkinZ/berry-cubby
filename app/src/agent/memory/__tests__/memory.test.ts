@@ -268,6 +268,25 @@ describe('memory pipeline', () => {
     warn.mockRestore();
   });
 
+  it('writes the diary with her current prompts, and sorts memories without them', async () => {
+    const files = memoryFiles();
+    const clock = new ManualClock(Date.UTC(2026, 10, 28, 9, 0, 0));
+    const log = new SessionLog(files, 'agent/juni', clock);
+    const { model, requests } = smartModel();
+    const ref = await log.open({ t: 'meta', session: 's1', character: 'juni', model: 'm', prompts: {}, at: new Date(clock.now()).toISOString() });
+    await log.append(ref, { t: 'perceived', at: new Date(clock.now()).toISOString(), perception: { kind: 'message', id: 'u1', text: 'hi', at: new Date(clock.now()).toISOString(), context: { room: 'today', page: 'main' } } });
+    clock.advance(26 * 60 * 60 * 1000);
+    const pipeline = new MemoryPipeline({
+      log, store: new MemoryStore(files, 'agent/juni/memory', clock), client: model, profile: () => OPENAI_PROFILE, character: CHARACTERS[0], clock, currentSession: () => null,
+      prompts: async () => ({ constitution: 'BASE', shared: 'SHARED', card: 'CARD' }),
+    });
+    await pipeline.trigger(true);
+    const own = requests.filter((r) => r.layers.constitution === 'BASE');
+    expect(own.map((r) => r.layers.persona)).toEqual(['SHARED\nCARD']);
+    expect(own[0].layers.known).toContain('Write your diary');
+    expect(requests.length).toBeGreaterThan(own.length);
+  });
+
   it('catches up on missed diary days, a few a run', async () => {
     const w = world();
     for (let i = 0; i < 5; i++) {

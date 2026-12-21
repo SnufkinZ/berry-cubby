@@ -15,6 +15,8 @@ export interface InputProps {
   disabled?: boolean;
   value?: string;
   onChangeText?: (v: string) => void;
+  /** A long text: a field this high that scrolls inside. Return breaks the line. */
+  height?: number;
   /** The keyboard's submit key was pressed. */
   onSubmit?: () => void;
 }
@@ -37,7 +39,7 @@ function ErrorMessage({ text }: { text: string }) {
   );
 }
 
-export function Input({ label, placeholder, error, kind = 'text', disabled = false, value, onChangeText, onSubmit }: InputProps) {
+export function Input({ label, placeholder, error, kind = 'text', disabled = false, value, onChangeText, height, onSubmit }: InputProps) {
   const s = useTheme().semantic;
   const typo = useTypography('body');
   const [focused, setFocused] = useState(false);
@@ -58,6 +60,7 @@ export function Input({ label, placeholder, error, kind = 'text', disabled = fal
         value={value}
         onChangeText={onChangeText}
         onSubmitEditing={onSubmit}
+        multiline={height !== undefined}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         keyboardType={kind === 'text' || kind === 'secret' ? 'default' : 'decimal-pad'}
@@ -70,6 +73,7 @@ export function Input({ label, placeholder, error, kind = 'text', disabled = fal
           ...typo,
           color: disabled ? s['ink-disabled'] : s.ink,
           minHeight: 48,
+          ...(height !== undefined && { height, textAlignVertical: 'top' as const }),
           paddingHorizontal: space.m,
           paddingVertical: space.s,
           borderRadius: radius.m,

@@ -32,6 +32,7 @@ export function DebugSettingsCard() {
       {on ? (
         <>
           <Button tone="soft" onPress={() => router.push('/memory')}>{t('shell.memory_title', { name: herName })}</Button>
+          <Button tone="soft" onPress={() => router.push('/prompts')}>{t('shell.prompts_title', { name: herName })}</Button>
           <Button tone="ghost" onPress={() => void turnOffDebug()}>{t('shell.debug_off')}</Button>
         </>
       ) : asking ? (

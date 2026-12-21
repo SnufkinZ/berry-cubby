@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.10.0
+> **Version:** 0.11.0
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -401,6 +401,9 @@ prefix cache covers as much as possible:
   constitution, the rules every character shares, and one card per
   character. Layer 2 is the shared rules followed by the card. Their
   version ids are written in the session log's meta line (§4.7).
+- In debug mode the author's own wording replaces parts of layers 1 and 2
+  (§4.9), never the floors. The texts are read once per turn, so a turn never
+  changes voice halfway.
 - The moment block lists the local time and weekday, the time since her
   last message, where she is with the user, the passive
   perceptions since the last turn, and her words that were not sent
@@ -619,8 +622,8 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   - The first line is meta: session id, character, model, prompt versions,
     app version.
   - The following lines are items (§4.2) and records: each `message`
-    perception as it arrives (`perceived`), turn start and end with the
-    reason, usage, withdrawn bubbles, deletions, consent issued and used,
+    perception as it arrives (`perceived`), turn start (with a hash of each
+    prompt part reworded in debug mode, §4.9) and end with the reason, usage, withdrawn bubbles, deletions, consent issued and used,
     compaction, notices.
   - A malformed line is skipped and counted, never fatal.
   - Lines are written as each item completes, and flushed at turn end.
@@ -689,11 +692,13 @@ A development and showcase screen. Per turn it shows:
 - tool calls with their arguments and outputs;
 - room versions created;
 - the reasoning summary, labelled as the model's;
-- latency and an estimated cost.
+- latency and an estimated cost;
+- the prompt parts that were reworded, by hash.
 
 It reads the session log only. It never shows the key.
 
-**Debug mode** shows the user what she remembers. A switch in settings, off by
+**Debug mode** shows the user what she remembers and lets her prompts be
+reworded. A switch in settings, off by
 default and in every build, asks for a code to turn on and stays on until it is
 turned off. The code keeps it out of an ordinary user's way; it is in the
 public source and protects nothing. While it is on:
@@ -706,7 +711,33 @@ public source and protects nothing. While it is on:
   user's key. Looking counts no use;
 - the chat shows one small system line under her turn for each note she wrote,
   file she read and search she made (`memory` events; restored from the log).
-  She never sees these lines.
+  She never sees these lines;
+- settings open **her prompts**, so that a wording can be tried on the phone
+  without a new build.
+
+**Rewording her prompts.** Three parts can be edited: the character card, which
+is that character's own, and the shared rules and the constitution's basics,
+which are every character's. The floors are shown and cannot be typed in: the
+constitution's service and safety floors, and the lines no character crosses.
+They are sent with every edit, after the edited basics and before the edited
+shared rules. The crisis floor (§5.8) is code and does not depend on a prompt.
+
+- An edit counts from the next turn, in chat and in the diary, and only while
+  debug mode is on. Turned off, she has the shipped texts and the edit is kept.
+  Extraction, consolidation and compaction have their own instructions, which
+  are not editable.
+- The shipped text is never changed; going back to it deletes the edit. Until a
+  part is edited, the text sent is the shipped one to the letter. The editor
+  shows it with each paragraph on one line.
+- When an update changes the shipped text under an edit, the edit still counts
+  and the page says so.
+- Saves run one after another. What is typed during a save stays, unsaved.
+  Unsaved text survives leaving the page, not the app closing.
+- An edit is stored on the device and is sent to the chosen model with each
+  request. It does not travel in an archive (data layer §5.12), so a file from
+  someone else cannot rewrite her. The page hands the text to the system's
+  share sheet instead (the web copies it), which is how a wording gets back
+  into the source.
 
 ### 4.10 Demo mode
 

@@ -22,7 +22,7 @@ import { ModelError } from '../model/errors';
 import { parseArgs } from '../model/schema';
 import type { Effort, Item, Meta, ModelAdapter, ModelRequest, Picture, ToolSpec } from '../model/types';
 import { INNER_VOICE_RULE } from '../model/innerVoice';
-import { CONSTITUTION, MANUAL_INDEX, personaLayer, promptVersions, type Character } from '../prompts';
+import { MANUAL_INDEX, personaLayer, promptVersions, shippedTexts, type Character, type PromptTexts } from '../prompts';
 import { CrisisFloor } from '../crisis/floor';
 import { helplinesFor } from '../crisis/helplines';
 import type { Moderate } from '../crisis/moderation';
@@ -70,6 +70,8 @@ export interface AgentMindOptions {
   /** A function when model ids are settings (design_agent §4.12). */
   profile: ModelProfile | (() => ModelProfile);
   character: Character;
+  /** The prompt texts, read once per turn; the shipped ones when absent. */
+  prompts?: () => Promise<PromptTexts>;
   log: SessionLog;
   clock: Clock;
   random: Random;
@@ -134,6 +136,8 @@ export class AgentMind implements Mind {
   private readonly items = new Map<string, LiveItem>();
   private byMessage = false;
   private effort: Effort = 'low';
+  /** The running turn's prompt texts: an edit counts from the next turn. */
+  private texts: PromptTexts;
   private passive: string[] = [];
   private running = false;
   private resumeTurn = false;
@@ -154,6 +158,7 @@ export class AgentMind implements Mind {
   private readonly crisis: CrisisFloor;
 
   constructor(private readonly o: AgentMindOptions) {
+    this.texts = shippedTexts(o.character);
     this.crisis = new CrisisFloor({
       log: o.log,
       clock: o.clock,
@@ -535,7 +540,8 @@ export class AgentMind implements Mind {
     const turn = this.o.random.id('turn');
     this.greetingTurn = greeting ? turn : null;
     await this.ensureSession();
-    await this.write({ t: 'turn-start', turn, at: this.nowIso(), cause });
+    this.texts = (await this.o.prompts?.()) ?? this.texts;
+    await this.write({ t: 'turn-start', turn, at: this.nowIso(), cause, ...(this.texts.edited && { edited: this.texts.edited }) });
     this.emit({ kind: 'turn-start', turn });
     this.compactedForError = false;
     const reason = await this.loop(turn).catch((error) => {
@@ -689,8 +695,8 @@ export class AgentMind implements Mind {
     return {
       model: this.greetingTurn ? this.profile().aux : this.profile().main,
       layers: {
-        constitution: this.o.innerVoice ? CONSTITUTION + INNER_VOICE_RULE : CONSTITUTION,
-        persona: personaLayer(this.o.character, !!this.o.innerVoice),
+        constitution: this.o.innerVoice ? this.texts.constitution + INNER_VOICE_RULE : this.texts.constitution,
+        persona: personaLayer(this.texts, !!this.o.innerVoice),
         manual: MANUAL_INDEX,
         known: this.o.known?.() ?? '',
       },

@@ -17,6 +17,8 @@ export interface TraceTurn {
   turn: string;
   at: string;
   cause: string;
+  /** Prompt parts the author had reworded, with their hashes. */
+  edited?: Record<string, string>;
   reason?: string;
   ms?: number;
   samples: TraceSample[];
@@ -33,7 +35,7 @@ export function traceOf(lines: LogLine[]): TraceTurn[] {
   let open: TraceTurn | undefined;
   let usage: TraceSample['usage'];
   for (const line of lines) {
-    if (line.t === 'turn-start') turns.push((open = { turn: line.turn, at: line.at, cause: line.cause, samples: [], tools: [], versions: [], reasoning: [] }));
+    if (line.t === 'turn-start') turns.push((open = { turn: line.turn, at: line.at, cause: line.cause, ...(line.edited && { edited: line.edited }), samples: [], tools: [], versions: [], reasoning: [] }));
     if (!open) continue;
     if (line.t === 'usage') usage = { input: line.input, cachedInput: line.cachedInput, output: line.output, reasoning: line.reasoning };
     else if (line.t === 'sample') {

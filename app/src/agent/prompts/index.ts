@@ -5,10 +5,9 @@ import { rowan } from './characters/rowan';
 import { tay } from './characters/tay';
 import { CONSTITUTION, CONSTITUTION_VERSION } from './constitution';
 import { SHARED_RULES, SHARED_VERSION } from './shared';
-import type { Character } from './types';
+import type { Character, PromptTexts } from './types';
 
-export type { Character, Pacing } from './types';
-export { CONSTITUTION };
+export type { Character, Pacing, PromptTexts } from './types';
 
 export const CHARACTERS: readonly Character[] = [juni, rowan, bree, tay];
 
@@ -16,11 +15,13 @@ export function characterById(id: string): Character | undefined {
   return CHARACTERS.find((c) => c.id === id);
 }
 
+export const shippedTexts = (c: Character): PromptTexts => ({ constitution: CONSTITUTION, shared: SHARED_RULES, card: c.card });
+
 /** Layer 2: the shared rules, then the character's card. */
-export function personaLayer(character: Character, innerVoice = false): string {
+export function personaLayer(texts: Pick<PromptTexts, 'shared' | 'card'>, innerVoice = false): string {
   // Her examples show her thoughts only when she has an inner voice (model/innerVoice.ts).
-  const card = innerVoice ? character.card : character.card.replace(/^> <thought>.*\n/gm, '');
-  return `${SHARED_RULES}\n${card}`;
+  const card = innerVoice ? texts.card : texts.card.replace(/^> <thought>.*\n/gm, '');
+  return `${texts.shared}\n${card}`;
 }
 
 /** Layer 3. */

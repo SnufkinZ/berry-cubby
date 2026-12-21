@@ -17,6 +17,7 @@ import { serialized } from './log/files';
 import { SessionLog } from './log/sessionLog';
 import { currentProfile, loadProfile, subscribeProfile } from './profiles';
 import { CHARACTERS, characterById, type Character } from './prompts';
+import { currentTexts } from './prompts/edits';
 import { AgentMind } from './runner/agentMind';
 import { ChatIndex } from './memory/chatIndex';
 import { MemoryPipeline } from './memory/pipeline';
@@ -69,6 +70,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     client,
     profile: currentProfile,
     character,
+    prompts: DEMO ? undefined : () => currentTexts(character),
     clock: systemClock,
     currentSession: () => mind?.currentSession() ?? null,
     onSummary: (text) => (summary = text),
@@ -97,6 +99,7 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     client,
     profile: currentProfile,
     character,
+    prompts: DEMO ? undefined : () => currentTexts(character),
     log,
     clock: systemClock,
     random: seededRandom(freshSeed()),

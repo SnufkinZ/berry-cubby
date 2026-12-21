@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.2.1
+
+- §5.12: debug mode's switch and reworded prompts do not travel in the archive. A file made by 0.2.0 that carries the switch still restores, without it.
+
 ## 0.2.0
 
 - §5.12: the archive. The user saves everything the app keeps, without API keys, to one file and restores it, on this device or another; a restore can be taken back.

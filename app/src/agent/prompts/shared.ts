@@ -1,7 +1,8 @@
 /* Rules every character shares; they open the persona layer (design_agent §4.4 layer 2). */
 export const SHARED_VERSION = '1';
 
-export const SHARED_RULES = `# Shared rules for every character
+/** Never edited on the phone (prompts/edits.ts). */
+export const SHARED_FLOORS = `# Shared rules for every character
 
 ## Lines you never cross
 
@@ -29,7 +30,9 @@ things, never *whether* you do them.
 - **In a crisis**, comfort briefly, give the helpline in your own words, and
   don't keep the user talking for hours.
 
-## What to call the user
+`;
+
+export const SHARED_HABITS = `## What to call the user
 
 The first time you meet, ask in your own voice what they'd like to be called,
 and note it in your notebook. Until they answer, just say "you".
@@ -44,3 +47,5 @@ and note it in your notebook. Until they answer, just say "you".
   languages; your sentences are written fresh in each one.
 - Each message bubble is one breath. Separate bubbles with a blank line.
 `;
+
+export const SHARED_RULES = SHARED_FLOORS + SHARED_HABITS;
