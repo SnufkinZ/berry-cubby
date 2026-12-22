@@ -11,15 +11,17 @@ import { pageNodesSnapshot } from '../store';
 import { useSegments } from '../segments';
 import { BlockCanvas, type BlockCanvasHandle } from './BlockCanvas';
 import type { CanvasBuild } from './CanvasEffects';
+import { knownSize, rememberSize } from './labelSizes';
 import { MeasureLabel } from './MeasureLabel';
 import { PageControls } from './PageControls';
-import { applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type PageBox, type Size } from './pageLayout';
+import { isBlockControl, applyScroll, canvasHeight, layoutPage, scrollAt, skinFor, type PageBox, type Size } from './pageLayout';
 import { liftBoxes } from './arrange';
 import { useArrange, type ArrangePage } from './useArrange';
 import { ScrollLayerView } from './ScrollLayerView';
 import { scrollLayers } from './scrollLayers';
 import { motionLinks } from './follow';
 import { sceneFor } from './pageScene';
+import { speed, SpeedPlace, useArrival } from '../speed';
 import { PageSettings } from './pageSettings';
 import { createStatusBand, type ReadLightness } from './statusBand';
 import { formatProp, labelBlocks, pageLabel, type Label } from './pageText';
@@ -43,17 +45,20 @@ interface Probe {
   width: number;
 }
 
+let lastWidth = { window: 0, page: 0 };
+
 export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
   const { store, channel, meTap, wallTap, wallPage, report, build: pageBuilds } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const getPageNodes = useMemo(() => pageNodesSnapshot(store.getTree, root), [store, root]);
   const pageNodes = useSyncExternalStore(store.subscribeTree, getPageNodes);
   const { pack, hour, zoom, shader, shaderPack } = useContext(PageSettings);
-  const { scale, fontScale, height } = useWindowDimensions();
+  const { scale, fontScale, height, width: windowWidth } = useWindowDimensions();
   const locale = useLocale();
   const rtl = useDirection() === 'rtl';
   const format = useSegments();
-  const [width, setWidth] = useState(0);
+  // As wide as the last page in a window like this, until this one is laid out.
+  const [width, setWidth] = useState(() => (lastWidth.window === windowWidth ? lastWidth.page : 0));
   const [metrics, setMetrics] = useState(() => new Map<string, Size>());
   const [offsets, setOffsets] = useState(() => new Map<string, number>());
   const rememberOffset = useCallback((id: string, row: number) => {
@@ -122,7 +127,8 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
           scale,
           fontScale,
         ]);
-        const size = metrics.get(key);
+        // A photo may be another one at the same address, so only text is remembered.
+        const size = metrics.get(key) ?? (label.photo ? undefined : knownSize(key));
         if (!collect) return size ?? measured.get(n.id) ?? { w: 0, h: 0 };
         keys.add(key);
         if (size) {
@@ -134,7 +140,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       },
       chromeTop,
     );
-    const boxes = layoutFor(pageNodes, true);
+    const boxes = speed.time('layout', () => layoutFor(pageNodes, true));
     return { boxes, layoutFor, probes, keys, labels, nodes: pageNodes, pack, B };
   }, [pageNodes, root, column, scale, rtl, pack, format, locale, zoom, fontScale, metrics, B, store, chromeTop]);
   const ready = layout && layout.probes.size === 0 ? layout : undefined;
@@ -186,7 +192,31 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
       ),
     [page, store, wallPage, pressed, focused, canvasRows, arrange, links],
   );
-  const scene = useMemo(() => drawScene(drawn), [drawScene, drawn]);
+  const scene = useMemo(() => speed.time('scene', () => {
+    speed.count('scenes', 1);
+    return drawScene(drawn);
+  }), [drawScene, drawn]);
+  useArrival(!!scene);
+  useEffect(() => {
+    if (!pressed || !speed.on()) return;
+    const press = speed.thisPress();
+    const id = requestAnimationFrame(() => speed.pressShown(press));
+    return () => cancelAnimationFrame(id);
+  }, [pressed]);
+  const place = useContext(SpeedPlace);
+  useEffect(() => {
+    const control = page?.boxes.find(({ id }) => {
+      const node = page.nodes.get(id);
+      return node && isBlockControl(node.type) && !node.props.disabled;
+    })?.id;
+    return speed.offerPress(place, {
+      down: () => {
+        setPressed(control);
+        return !!control;
+      },
+      up: () => setPressed(undefined),
+    });
+  }, [place, page]);
   const drawnWidth = page?.boxes[0].w ?? 0;
   useLayoutEffect(() => {
     statusBand.setView(onStatusStyle && split ? {
@@ -286,6 +316,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
         const { width, y } = e.nativeEvent.layout;
         if (Platform.OS === 'web' && width === 0) return;
         setWidth(width);
+        lastWidth = { window: windowWidth, page: width };
         setPageY(y);
       }}
     >
@@ -299,6 +330,7 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
               const { width: actualWidth, height: actualHeight } = e.nativeEvent.layout;
               if (Platform.OS === 'web' && actualWidth === 0 && actualHeight === 0) return;
               const size = labelBlocks(actualWidth, actualHeight, B);
+              if (!label.photo) rememberSize(key, size);
               setMetrics((old) => {
                 // Retain only labels that this layout still measures (including other pending probes).
                 const next = new Map([...old].filter(([key]) => layout.keys.has(key)));

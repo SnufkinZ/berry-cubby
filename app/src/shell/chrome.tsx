@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt, columnBlocks, halfPt } from '../blocks/grid';
 import { useRoomBlocks } from '../render/session';
+import { speed } from '../render/speed';
 import { Text } from '../design/components';
 import { Icon } from '../design/icons';
 import { useTransition } from '../design/motion';
@@ -154,7 +155,7 @@ export function Dock() {
               role="tab"
               aria-label={unread ? t('shell.dock_unread', { label: it.label, name: shell.herName }) : built.has(it.id) ? t('shell.dock_built', { label: it.label, name: shell.herName }) : it.label}
               aria-selected={it.active}
-              onPress={() => shell.dockTap(it.id)}
+              onPress={(e) => { speed.tapped(e?.nativeEvent?.timestamp); shell.dockTap(it.id); }}
               onLongPress={() => setTip(it.label)}
               style={{ width: ITEM, height: ITEM, alignItems: 'center', justifyContent: 'center' }}
             >

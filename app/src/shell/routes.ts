@@ -18,6 +18,7 @@ export const ROUTE = {
   memory: 'memory',
   prompts: 'prompts',
   folder: 'folder',
+  feel: 'feel',
   diary: 'diary',
   dev: 'dev',
 } as const;
@@ -66,6 +67,7 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
     case ROUTE.memory:
     case ROUTE.prompts:
     case ROUTE.folder:
+    case ROUTE.feel:
     case ROUTE.diary:
     case ROUTE.dev:
       return { kind: 'screen', name };
@@ -73,6 +75,9 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
       return null;
   }
 }
+
+/** The place an entry shows, whatever its params: what the speed test tells apart. */
+export const placeOf = (e: Entry): string => (e.kind === 'room' ? `${e.room}/${e.page ?? ''}` : e.kind === 'chat' ? 'chat' : `screen:${e.name}`);
 
 export interface Href {
   pathname: string;

@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.11
+
+- §5.1: a block page in the shell waits on the lit colour of its wall. Measured text sizes are remembered between visits.
+
 ## 0.3.10
 
 - §4.3: block nodes may carry `light`, folded by expansion from a piece's `light` props and validated by shape and numeric fields.

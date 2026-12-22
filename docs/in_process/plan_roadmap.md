@@ -29,6 +29,11 @@ Source: the project author, in design conversations on 2026-11-20 and
   location, pricing, community form, art production approach (see the open
   questions below, which remain the author's to decide).
 - **Room change animation and sound (2026-11-25).**
+  > Superseded by [plan_feel.md, Part I](plan_feel.md) on 2026-12-22 only
+  > for interaction sounds. The requester now welcomes a curated selection
+  > with component defaults that she can override. The earlier preference
+  > below remains here for context.
+
   - Changes to a room need transition animation: undo, restore, her changes
     and the user's. The author prefers cute effects, such as an item
     vanishing with a "pop" and shrinking into a puff of smoke. The details
@@ -152,9 +157,10 @@ blueprint sharing; capability DLC.
 - [ ] The list of differences from Vue and how the manual explains them.
 
 **Product**
-- [ ] Sound design (after the MVP): official instruments and their curated
-  ranges, official scores, when she may play on her own, and the user's
-  mute control.
+- [ ] Review instrument quality and ranges, official scores, when she may
+  play on her own, user mute controls and the timing of remaining audio work. See
+  [plan_feel.md](plan_feel.md) for the separate component sound proposal,
+  listening tests and mute controls.
 - [ ] Transition animation for room changes (with the block renderer).
 - [x] The product's official name: BerryCubby (2026-11-28).
 - [ ] Conditions for opening the diary to the user.
@@ -318,3 +324,11 @@ and the language-preference storage key were renamed. The author accepted
 that data in existing development installs is not carried over.
 **Result:** The naming question is closed.
 **Next:** Rebuild the development client.
+
+---
+### Interaction sounds reconsidered
+**Date:** 2026-12-22
+**Author:** Codex
+**Change:** Linked the requester's revised sound preference to [plan_feel.md](plan_feel.md).
+**Result:** Curated component effects are now an option alongside official instruments for music.
+**Next:** Review the proposed sound contract and audition candidates.

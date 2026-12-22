@@ -8,7 +8,7 @@ import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppFonts } from '../design/fonts';
-import { DesignProvider } from '../design/theme';
+import { DesignProvider, useTheme } from '../design/theme';
 import { I18nProvider, useDirection } from '../i18n';
 import { MeasureHost } from '../view/MeasureHost';
 import '../view/app';
@@ -23,11 +23,14 @@ import { RecoveryNotice } from '../shell/dataSettings';
 import { DemoBar } from '../demo/DemoBar';
 import { ShellProvider } from '../shell/ShellProvider';
 import { PageStack } from '../shell/pageTransition';
+import { SpeedWatch } from '../shell/SpeedWatch';
 
 /** Everything in the shell follows the reading direction (§5.9). */
 function ShellRoot({ children }: { children: React.ReactNode }) {
   const direction = useDirection();
-  return <View style={{ flex: 1, direction }}>{children}</View>;
+  // A native screen may be laid out short of the window's edge: what is left shows this, not the window's black.
+  const backgroundColor = useTheme().semantic['surface-page'];
+  return <View style={{ flex: 1, direction, backgroundColor }}>{children}</View>;
 }
 
 export default function RootLayout() {
@@ -67,6 +70,7 @@ export default function RootLayout() {
                 <RecoveryNotice />
                 <RestoreNotice />
                 <DemoBar />
+                <SpeedWatch />
               </ShellRoot>
             </ShellProvider>
             </RestoreGate>

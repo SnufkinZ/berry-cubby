@@ -31,5 +31,6 @@ docs/in_process/
 |-- plan_patch_log.md   # room history: versions, undo/redo, restore, saved layouts
 |-- plan_agent.md       # showcase agent (ADR-0007): work units W1–W11
 |-- plan_her_scripts.md # she writes room code: draft for review
+|-- plan_feel.md        # no waiting, touch feedback, sound, one glass bar: draft for review
 `-- plan_obsidian.md    # she reads the user's Obsidian vault, and writes notes of her own
 ```

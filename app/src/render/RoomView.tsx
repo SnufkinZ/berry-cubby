@@ -19,8 +19,10 @@ import { RoomContext, type RoomContextValue } from './context';
 import { RoomFrame, type Insets } from './layout/RoomFrame';
 import type { ArrangePage } from './blocks/useArrange';
 import { BlockPageLoader } from './blocks/BlockPageLoader';
+import { useWallColour } from './blocks/wallColour';
 import { NodeView } from './registry';
 import { RoomSession } from './session';
+import { useArrival } from './speed';
 import { Button, Text } from '../design/components';
 import { useT } from '../i18n';
 
@@ -85,6 +87,8 @@ export function PageView({
     () => (root ? store.getNode(root) : undefined),
   );
   const blocks = useSyncExternalStore(store.subscribeTree, () => store.blocks);
+  // A block page reports itself once its art is laid out.
+  useArrival(suspended || (!!root && !blocks));
   const { scale } = useWindowDimensions();
   const block = blockPt(scale);
   const [scrollY, setScrollY] = useState(0);
@@ -96,6 +100,7 @@ export function PageView({
   }, []);
   const [viewportHeight, setViewportHeight] = useState(0);
   const fullBleed = !!blockChrome;
+  const wall = useWallColour();
   const frameInsets = blockChrome ? {
     top: suspended ? blockChrome.insets.top * block : 0,
     bottom: suspended ? insets?.bottom ?? 0 : 0,
@@ -114,6 +119,7 @@ export function PageView({
         onViewportHeight={setViewportHeight}
         scrollThrottle={fullBleed ? 16 : undefined}
         edgeToEdge={fullBleed}
+        background={fullBleed && !suspended ? wall : undefined}
         onScrollY={blocks || fullBleed ? (y, awaitingRestore) => {
           lastScrollY.current = y;
           scrollTarget.current?.set(y);

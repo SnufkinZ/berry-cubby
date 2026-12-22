@@ -5,6 +5,7 @@ import { LOOP_MS, rates, schedule, type Piece, type Tick } from '../../blocks/pl
 import { makeShaderBuilder, skyAt, type ShaderTile } from '../../blocks/shaderBuffers';
 import type { ShaderPack, StylePack } from '../../blocks/types';
 import { flatWindowSky } from '../../blocks/windowLightSky';
+import { speed } from '../speed';
 import { makePageTextures, makeWindowInputs, prepareLighting, type LightingFrame } from './shaderPicture';
 
 function buildLoop<T extends { rebuilt: number }>(steps: Tick[], build: (t: Tick) => T) {
@@ -44,7 +45,12 @@ export function useShaderPage(
     return schedule({ ...r, ripple: 0 });
   }, [enabled, still, pieces, builder]);
   const built = useMemo(
-    () => buildLoop(enabled ? steps : [], (step) => builder.build(pieces, w, h, step, viewport)),
+    () => speed.time('tiles', () => buildLoop(enabled ? steps : [], (step) => {
+      const scene = builder.build(pieces, w, h, step, viewport);
+      speed.count('checked', scene.tiles.length);
+      speed.count('rebuilt', scene.rebuilt);
+      return scene;
+    })),
     [enabled, builder, pieces, w, h, steps, viewport],
   );
   const data = built.data;
@@ -61,9 +67,10 @@ export function useShaderPage(
   useWebResources(pages, disposePages);
   // Android SwiftShader can fault on switching from a cached full-page picture shader
   // to the cell-resolution shader. Both modes use direct draws on Android.
-  const frames = useMemo(() => {
+  const frames = useMemo(() => speed.time('light', () => {
     const prepared: LightingFrame[] = [];
     if (!data.length) return prepared;
+    speed.count('lights', data.length);
     const windowInputs = makeWindowInputs(pack, hour);
     const physicalBlock = Math.round(B * PixelRatio.get());
     for (const [i, scene] of data.entries()) {
@@ -83,7 +90,7 @@ export function useShaderPage(
       );
     }
     return prepared;
-  }, [data, pages, pack, hour, B]);
+  }), [data, pages, pack, hour, B]);
   useWebResources(frames, disposeFrames);
   const sky = useMemo(() => skyAt(pack, hour), [pack, hour]);
   const flatSky = useMemo(() => enabled ? undefined : flatWindowSky(pack, hour), [enabled, pack, hour]);

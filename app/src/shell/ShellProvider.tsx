@@ -26,8 +26,10 @@ import { createDialogHistory } from './dialogHistory';
 import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
 import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
-import { entryFromRoute, hrefFor, ROUTE } from './routes';
+import { entryFromRoute, hrefFor, placeOf, ROUTE } from './routes';
 import { useUnread } from './unread';
+import { speed } from '../render/speed';
+import { standardRunning } from './speedRun';
 import { finishPageTransition, transitionPage } from './pageTransition';
 
 import { isHerScript, onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
@@ -259,7 +261,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, [topEntry, body]);
   const openRoom = topEntry?.kind === 'room' ? topEntry.room : null;
   useEffect(() => {
-    if (openRoom) mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'room-opened', room: openRoom, at: appClock.iso() });
+    // The speed test walks through the rooms by itself; the user opened none of them.
+    if (openRoom && !standardRunning()) mindFor(character, () => getI18nState().locale.tag).perceive({ kind: 'room-opened', room: openRoom, at: appClock.iso() });
   }, [openRoom, character]);
   // The dialog and the ducking belong to the page they started on, so they end when it changes.
   const [dialogFor, setDialogFor] = useState<string | null>(null);
@@ -298,6 +301,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       dialogHistory.closed(() => {
         switch (op.type) {
           case 'push':
+            if (op.entry.kind !== 'screen') speed.leaving(op.entry.kind === 'room' && op.entry.sheet ? 'sheet' : 'page', placeOf(op.entry));
             transitionPage(() => router.push(hrefFor(op.entry) as never), 'push');
             return;
           case 'pop':
@@ -305,6 +309,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
             return;
           case 'replaceBase': {
             const replace = () => router.replace(hrefFor(op.entry) as never);
+            speed.leaving(dockSwitch ? 'dock' : 'page', placeOf(op.entry));
             if (dockSwitch) transitionPage(replace, 'crossfade');
             else {
               finishPageTransition();
@@ -362,6 +367,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     stackRef.current = stack;
+    speed.open(stack.map((x) => placeOf(x.entry)));
     if (catalogReady) {
       host.sync(stack, getInitialChrome);
       leaveGone();

@@ -2,6 +2,11 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.9.2
+
+- §4.1: `/feel`, the speed test, in debug mode.
+- §4.6: a block page loads on the lit colour of its wall.
+
 ## 0.9.1
 
 - §4.1: `/folder`, a check of the shared-folder module, in debug mode on Android.

@@ -54,6 +54,7 @@ export function RoomFrame({
   scrollThrottle = 100,
   edgeToEdge = false,
   keyboardInsets = false,
+  background: given,
   children,
 }: {
   kind: RoomKind;
@@ -69,9 +70,12 @@ export function RoomFrame({
   edgeToEdge?: boolean;
   /** iOS: scrolls a focused field clear of the keyboard. */
   keyboardInsets?: boolean;
+  /** Shown behind the content and until it is drawn; the room kind's colour by default. */
+  background?: string;
   children: ReactNode;
 }) {
-  const background = useRoomBackground(kind);
+  const kindBackground = useRoomBackground(kind);
+  const background = given ?? kindBackground;
   const web = Platform.OS === 'web';
   const [available, setAvailable] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);

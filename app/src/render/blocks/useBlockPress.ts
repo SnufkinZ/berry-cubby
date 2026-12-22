@@ -14,6 +14,7 @@ import {
 import type { StylePack } from '../../blocks/types';
 import type { BlockCanvasProps, ScrollRegionGesture } from './BlockCanvas';
 import { pressTarget } from './arrange';
+import { speed } from '../speed';
 import type { ArrangeGesture } from './useArrange';
 import { PageScrollEnabled } from '../layout/RoomFrame';
 
@@ -74,6 +75,7 @@ export function useBlockPress(
   const cancel = () => {
     if (press.current) clearTimeout(press.current.timer);
     press.current = null;
+    speed.pressOver(true);
     onPressState?.();
   };
   const onGrant = (e: GestureResponderEvent) => {
@@ -83,7 +85,11 @@ export function useBlockPress(
     const y = e.nativeEvent.pageY;
     scroll.current = region && { region, startY: y, lastY: y, offset: region.initial, direction: 0, holdingPage: true };
     if (region) nativeScroll?.(false);
-    if (onPressState) onPressState(hitAt(currentHits(), b.x, b.y)?.id);
+    if (onPressState) {
+      const id = hitAt(currentHits(), b.x, b.y)?.id;
+      if (id) speed.pressed(e.nativeEvent.timestamp);
+      onPressState(id);
+    }
     const lamp =
       !!dragId &&
       currentHits()
@@ -202,6 +208,8 @@ export function useBlockPress(
       arrange?.release(blockAt(e));
       return;
     }
+    speed.pressOver();
+    speed.tapped(e.nativeEvent.timestamp);
     onPressState?.();
     if (scroll.current?.holdingPage) nativeScroll?.(true);
     scroll.current = undefined;

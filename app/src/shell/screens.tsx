@@ -17,6 +17,8 @@ import { radius, space } from '../design/tokens';
 import { useT } from '../i18n';
 import type { Params, Segment } from '../protocol/index.ts';
 import { RoomFrame, useRoomBackground } from '../render/layout/RoomFrame';
+import { useWallColour } from '../render/blocks/wallColour';
+import { SpeedPlace, useArrival } from '../render/speed';
 import { useRoomBlocks } from '../render/session';
 import { showScore } from '../music/music';
 import { wallAt } from '../music/wallArt';
@@ -40,13 +42,14 @@ import { useShownMessages } from './debugMode';
 import { ActivityRow, TimeLine } from './activity';
 import { Composer, lastShown, MessageBubble } from './her';
 import { canKeep, keepFrom, type KeepResult } from './keepSticker';
-import { entryFromRoute } from './routes';
+import { entryFromRoute, placeOf } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
 import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
 import { DiaryPage } from './diaryPage';
 import { DebugSettingsCard, MemoryPage } from './memoryPage';
+import { FeelPage } from './feelPage';
 import { FolderPage } from './folderPage';
 import { PromptsPage } from './promptsPage';
 import { ModelSettingsCard } from './modelSettings';
@@ -104,6 +107,7 @@ export function RoomScreen() {
   const safe = useSafeAreaInsets();
   const entry = entryFromRoute(route.name, route.params as Record<string, string>);
   const room = entry?.kind === 'room' ? entry.room : '';
+  const place = entry ? placeOf(entry) : '';
   const config = ROOMS[room];
   const exists = !!config && !!WORLD.rooms[room];
   const sheet = entry?.kind === 'room' && !!entry.sheet;
@@ -142,7 +146,9 @@ export function RoomScreen() {
     : undefined, [arranging, pageName, params, instance, session, room, route.key]);
   const refusalText = arranging && refusal?.key === route.key
     ? t(`shell.${refusalKey(refusal.finding.code)}` as 'shell.arrange_refused_place', { name: shell.herName }) : undefined;
-  const background = useRoomBackground(config?.kind ?? 'service');
+  const kindBackground = useRoomBackground(config?.kind ?? 'service');
+  const wall = useWallColour();
+  const background = blockChrome ? wall : kindBackground;
   const rootPage = entry?.kind === 'room' && entry.page === null;
   const roomTitle = config?.title && rootPage ? shell.text(config.title) : undefined;
   // No room's page shows a title over it; screen readers still get it (navigation §5.10).
@@ -156,7 +162,7 @@ export function RoomScreen() {
   const build = useMemo(() => (pageName && isTop ? pageBuild(room, pageName) : undefined), [room, pageName, isTop]);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
   const theme = useTheme();
-  const herRoomAtNight = config?.kind === 'her' && background === theme.herRoom.night.bg;
+  const herRoomAtNight = config?.kind === 'her' && kindBackground === theme.herRoom.night.bg;
 
   if (!exists) {
     return (
@@ -176,6 +182,7 @@ export function RoomScreen() {
     <View testID={isTop ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: background }}>
       {isTop ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
       {session && instance ? (
+        <SpeedPlace.Provider value={place}>
         <PageView
           session={session}
           arrange={arrangement}
@@ -206,6 +213,7 @@ export function RoomScreen() {
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}
           onScrollY={isBase ? (y) => shell.rememberScroll(room, y) : undefined}
         />
+        </SpeedPlace.Provider>
       ) : null}
       {refusalText ? (
         <View testID="arrange-refusal" pointerEvents="none" accessibilityLiveRegion="polite"
@@ -219,6 +227,11 @@ export function RoomScreen() {
       {nativeSheet && Platform.OS === 'android' ? <Grabber /> : null}
     </View>
   );
+}
+
+function Arrival() {
+  useArrival(true);
+  return null;
 }
 
 export function ChatScreen() {
@@ -290,6 +303,7 @@ export function ChatScreen() {
         <Composer onSend={(text, pictures, sticker) => shell.conversation.send(text, { room: 'chat', page: '' }, pictures, sticker)} />
       </View>
       {hasBack ? <BackButton /> : null}
+      <SpeedPlace.Provider value="chat"><Arrival /></SpeedPlace.Provider>
     </KeyboardAvoidingView>
   );
 }
@@ -369,6 +383,12 @@ export function PromptsScreen() {
 export function FolderScreen() {
   const t = useT();
   return <ScreenFrame title={t('shell.folder_title')}><FolderPage /></ScreenFrame>;
+}
+
+/** The speed test, in debug mode (docs/in_process/plan_feel.md §0). */
+export function FeelScreen() {
+  const t = useT();
+  return <ScreenFrame title={t('shell.feel_title')}><FeelPage /></ScreenFrame>;
 }
 
 export function SettingsScreen() {

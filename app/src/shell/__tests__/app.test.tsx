@@ -430,7 +430,7 @@ describe('navigation shell (design_navigation §5)', () => {
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
   });
 
-  it.each(['/prompts', '/memory', '/folder', '/diary'])('goes back to Today from a cold start on %s', async (url) => {
+  it.each(['/prompts', '/memory', '/folder', '/feel', '/diary'])('goes back to Today from a cold start on %s', async (url) => {
     const r = await renderRouter(appDir, { initialUrl: url });
     await act(async () => jest.runOnlyPendingTimers());
     jest.useRealTimers();
