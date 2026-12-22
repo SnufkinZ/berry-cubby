@@ -68,12 +68,24 @@ float2 gradient(float2 p) {
 float solid(float2 p){return geometry.eval(cell(p)).g*255.;}
 float visibility(float2 p,float h,float3 delta){
   float reach=max(length(delta.xy),0.001), v=1.;
-  for(int j=0;j<12;++j){
-    float d=0.85+float(j)*(0.9+float(j)*0.12);
+  float2 dir=delta.xy/reach;
+  // Once in every row (or column) the ray crosses, at its middle: larger steps
+  // miss what is one block thick on some rows and find it on others, as stripes.
+  // Of the two blocks beside it there each counts in full up to half a block
+  // away, so no ray slips past a corner, and fades out by a whole one.
+  bool across=abs(dir.x)>abs(dir.y);
+  float along=across?dir.x:dir.y, at=fract(across?p.x:p.y);
+  float2 side=across?float2(0,1):float2(1,0);
+  float stride=1./max(abs(along),0.7), d=(along>0.?1.5-at:0.5+at)*stride;
+  for(int j=0;j<24;++j){
     if(d>=reach)break;
-    float gap=h+0.40+delta.z*d/reach-solid(p+delta.xy*d/reach);
+    float2 q=p+dir*d-0.5*side;
+    float f=fract(across?q.y:q.x);
+    float wall=max(max(0.,solid(q)-h)*min(1.,2.-2.*f),max(0.,solid(q+side)-h)*min(1.,2.*f));
+    float gap=0.40+delta.z*d/reach-wall;
     v=min(v,smoothstep(-shadow.y*d,0.12+shadow.y*d,gap));
     if(v<=0.) break;
+    d+=stride;
   }
   return mix(1.-shadow.x,1.,v);
 }

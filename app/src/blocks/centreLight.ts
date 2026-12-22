@@ -34,10 +34,19 @@ export function centreLighting(
   function incoming(dx: number, dy: number, dz: number, colour: number[], strength: number) {
     const reach = Math.max(0.001, Math.hypot(dx, dy));
     let v = 1;
-    for (let j = 0; j < 12; j++) {
-      const d = 0.85 + j * (0.9 + j * 0.12);
+    // The shader's march (lightEffect.ts): once in every row or column the ray crosses.
+    const across = Math.abs(dx) > Math.abs(dy);
+    const along = (across ? dx : dy) / reach;
+    const at = across ? x - Math.floor(x) : y - Math.floor(y);
+    const stride = 1 / Math.max(Math.abs(along), 0.7);
+    let d = (along > 0 ? 1.5 - at : 0.5 + at) * stride;
+    for (let j = 0; j < 24; j++, d += stride) {
       if (d >= reach) break;
-      const gap = h + 0.4 + (dz * d) / reach - value(x + (dx * d) / reach, y + (dy * d) / reach, 1, 1);
+      const px = x + (dx * d) / reach - (across ? 0 : 0.5), py = y + (dy * d) / reach - (across ? 0.5 : 0);
+      const f = across ? py - Math.floor(py) : px - Math.floor(px);
+      const near = Math.max(0, value(px, py, 1, 1) - h) * Math.min(1, 2 - 2 * f);
+      const far = Math.max(0, value(px + (across ? 0 : 1), py + (across ? 1 : 0), 1, 1) - h) * Math.min(1, 2 * f);
+      const gap = 0.4 + (dz * d) / reach - Math.max(near, far);
       const t = Math.max(
         0,
         Math.min(1, (gap + pack.shadow.softness * d) / (0.12 + 2 * pack.shadow.softness * d)),
@@ -99,6 +108,12 @@ export function tinted(colour: string, light: number[], weight: number, shoulder
       )
       .join('')
   );
+}
+
+/** Daylight on bare wall with nothing near it: no lamp, no shadow. */
+export function bareLight({ sky, sun, sunlight, daylight }: ReturnType<typeof skyAt>, pack: ShaderPack): number[] {
+  const facing = Math.max(0, sun[2] / Math.max(0.001, Math.hypot(...sun)));
+  return sky.map((c, i) => c * pack.ambient + sunlight[i] * daylight * (0.2 + 0.8 * facing));
 }
 
 /** Unit translations around a glyph, at a radius of one physical pixel. */

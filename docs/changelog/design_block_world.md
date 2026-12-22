@@ -2,6 +2,10 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.7.3
+
+- §5.9.1: the shadow march reads every row or column it crosses once. Its widening steps used to skip thin edges, which drew stripes.
+
 ## 0.7.2
 
 - §5.5: the top band takes only the taps on its buttons.

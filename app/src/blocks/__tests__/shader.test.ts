@@ -171,3 +171,14 @@ describe('production shader material buffers', () => {
     expect(skyAt(WARM_CABIN_SHADER, 23).daylight).toBe(0);
   });
 });
+
+it('casts one soft shadow from something one block thick, without stripes', () => {
+  const rail: Piece = { id: 'rail', hash: 'rail', art: art1(rect(40, 1, 'planks:oak')), x: 0, y: 2 };
+  const floor: Piece = { id: 'floor', hash: 'floor', art: art1(rect(40, 40, 'paint:sky')), x: 0, y: 0 };
+  const scene = makeShaderBuilder(WARM_CABIN).build([floor, rail], 40, 40, tick);
+  const sky = skyAt(WARM_CABIN_SHADER, 17);
+  const light = Array.from({ length: 160 }, (_, i) => centreLighting(scene, WARM_CABIN_SHADER, sky, 20.3, 4.05 + i / 10)[0]);
+  // Away from the rail it only ever gets lighter.
+  light.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(light[i] - 0.004));
+  expect(light.at(-1)! - light[0]).toBeGreaterThan(0.05);
+});

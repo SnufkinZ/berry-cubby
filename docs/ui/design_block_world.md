@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.7.2
+> **Version:** 0.7.3
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -1275,7 +1275,9 @@ One fragment pass evaluates, for each physical pixel:
    shadows, which are not drawn into `albedo`.
 3. **Direct light** from the sun and each light: by the normal, falling to
    zero at the light's reach, with a soft shadow found by marching the
-   height map toward the light.
+   height map toward the light. The march reads each block row (or column,
+   along the longer axis) it crosses once, at its middle, so a thin edge is
+   never skipped and leaves no stripes.
 4. **Specular** by `surface`: glossy catches a narrow highlight; metal
    swings harder and takes the light's colour.
 5. **Glass and mist**: the backing colour shows through by cover, or the
