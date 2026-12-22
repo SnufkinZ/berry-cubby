@@ -9,6 +9,9 @@ export async function saveArchive(name: string, text: string): Promise<boolean> 
   return true;
 }
 
+/** A browser gives no folder to keep. */
+export const pickFolder = async (): Promise<{ uri: string } | null> => null;
+
 export function openArchive(): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const field = document.createElement('input');

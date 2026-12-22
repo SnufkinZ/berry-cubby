@@ -30,7 +30,7 @@ export class ArchiveError extends Error {
 }
 
 /** Settings that belong to this device or this run, not to the user. */
-const DEVICE_ONLY = /^berrycubby\.(file:|key\.|profile$|openKey$|demo|home$|notifications\.ledger$|trustedAddresses$|promptEdits$|debug$|thoughts$)/;
+const DEVICE_ONLY = /^berrycubby\.(file:|key\.|profile$|openKey$|demo|home$|notifications\.ledger$|trustedAddresses$|promptEdits$|debug$|folderCheck$|thoughts$)/;
 export const travels = (key: string) => key.startsWith('berrycubby.') && !DEVICE_ONLY.test(key);
 const goodPath = (path: string) => path.startsWith('agent/') && safePath(path) === path;
 

@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.9.1
+
+- §4.1: `/folder`, a check of the shared-folder module, in debug mode on Android.
+
 ## 0.9.0
 
 - §5.4: Chat's dock entry marks a message of hers the user has not seen.

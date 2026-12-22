@@ -10,7 +10,7 @@ import type { NavigateRequest, Params } from '../protocol/index.ts';
 export type Entry =
   | { kind: 'room'; room: string; page: string | null; params: Params; sheet?: true; visitStart?: true }
   | { kind: 'chat' }
-  | { kind: 'screen'; name: 'profile' | 'settings' | 'rooms' | 'memory' | 'prompts' | 'diary' | 'dev' };
+  | { kind: 'screen'; name: 'profile' | 'settings' | 'rooms' | 'memory' | 'prompts' | 'folder' | 'diary' | 'dev' };
 
 export interface World {
   /** Every room that exists, with its page names (the first is the root page). */

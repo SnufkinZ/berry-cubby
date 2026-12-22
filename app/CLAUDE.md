@@ -14,7 +14,7 @@ app/
 |-- eslint.config.js   # eslint-config-expo (run via `npx expo lint`)
 |-- LICENSE            # MIT license shipped with the Expo template
 |-- assets/            # icons, splash, favicon
-|-- modules/           # local Expo modules for the QuickJS engine, the Android body gesture area and pictures from the Android keyboard
+|-- modules/           # local Expo modules for the QuickJS engine, the Android body gesture area, pictures from the Android keyboard and a shared folder on Android
 |-- public/            # browser Worker and compiled WebAssembly
 |-- scripts/           # generate-showcase-tokens.mjs (showcase token block); compile-rooms.mjs (*.room -> generated/*.ts)
 `-- src/

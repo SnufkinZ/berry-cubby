@@ -58,7 +58,7 @@ export class ChatIndex {
 }
 
 /** Lowercased words; CJK text is split into single characters so substring search still works. */
-function tokens(text: string): string[] {
+export function tokens(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)

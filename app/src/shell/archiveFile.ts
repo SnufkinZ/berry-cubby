@@ -3,15 +3,20 @@ import { Directory, File } from 'expo-file-system';
 
 const cancelled = (e: unknown) => /cancel/i.test(`${(e as { code?: string })?.code ?? ''} ${e instanceof Error ? e.message : ''}`);
 
-/** False when the user backs out. The file is read back before it counts. */
-export async function saveArchive(name: string, text: string): Promise<boolean> {
-  let folder: Directory;
+/** Null when the user backs out. */
+export async function pickFolder(): Promise<Directory | null> {
   try {
-    folder = await Directory.pickDirectoryAsync();
+    return await Directory.pickDirectoryAsync();
   } catch (e) {
-    if (cancelled(e)) return false;
+    if (cancelled(e)) return null;
     throw e;
   }
+}
+
+/** False when the user backs out. The file is read back before it counts. */
+export async function saveArchive(name: string, text: string): Promise<boolean> {
+  const folder = await pickFolder();
+  if (!folder) return false;
   const file = folder.createFile(name, 'application/json');
   await file.write(text);
   if ((await file.text()) !== text) throw new Error('The archive was not written whole');

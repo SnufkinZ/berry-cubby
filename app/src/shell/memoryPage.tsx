@@ -5,6 +5,7 @@ import { View } from 'react-native';
 
 import { consolidateNow, loadMemory } from '../agent/appMind';
 import type { MemoryFact, MemorySnapshot } from '../agent/memory/snapshot';
+import { sharedFolder } from '../agent/vault/sharedFolder';
 import { Button, Card, Input, Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useFormat, useT } from '../i18n';
@@ -33,6 +34,7 @@ export function DebugSettingsCard() {
         <>
           <Button tone="soft" onPress={() => router.push('/memory')}>{t('shell.memory_title', { name: herName })}</Button>
           <Button tone="soft" onPress={() => router.push('/prompts')}>{t('shell.prompts_title', { name: herName })}</Button>
+          {sharedFolder ? <Button tone="soft" onPress={() => router.push('/folder')}>{t('shell.folder_title')}</Button> : null}
           <Button tone="ghost" onPress={() => void turnOffDebug()}>{t('shell.debug_off')}</Button>
         </>
       ) : asking ? (

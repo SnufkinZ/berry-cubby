@@ -47,6 +47,7 @@ import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
 import { DiaryPage } from './diaryPage';
 import { DebugSettingsCard, MemoryPage } from './memoryPage';
+import { FolderPage } from './folderPage';
 import { PromptsPage } from './promptsPage';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
@@ -362,6 +363,12 @@ export function PromptsScreen() {
   const { herName } = useShell();
   const t = useT();
   return <ScreenFrame title={t('shell.prompts_title', { name: herName })}><PromptsPage /></ScreenFrame>;
+}
+
+/** The shared-folder check, in debug mode (docs/in_process/plan_obsidian.md §9, O1). */
+export function FolderScreen() {
+  const t = useT();
+  return <ScreenFrame title={t('shell.folder_title')}><FolderPage /></ScreenFrame>;
 }
 
 export function SettingsScreen() {
