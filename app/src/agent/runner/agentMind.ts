@@ -923,13 +923,17 @@ export class AgentMind implements Mind {
     }).reverse();
   }
 
-  /** They tapped to try again: she learns why the last try failed, on the same message. */
+  /** They tapped to try again: she learns why the last try failed, on the same message, and what they already have from her. */
   private async takeRetry(turn: string) {
     const asked = this.history.findLast((item) => item.type === 'message' && item.role === 'user');
     const why = asked ? this.toldFailure() : [];
     if (!asked || !why.length) return;
     const { source, perception } = asked.meta;
-    await this.appendItem({ type: 'message', role: 'user', text: `[They tapped to try again. ${why.join(' ')}]`, meta: { ...this.meta(turn, source), ...(perception && { perception }) } });
+    // Earlier tries left their own notes on the message, so what she said counts from the message itself.
+    const from = this.history.findIndex((item) => item === asked || (!!perception && item.meta.perception === perception));
+    const answered = this.history.slice(from).some((item) => item.type === 'message' && item.role === 'assistant');
+    const on = answered ? ' What you said since their message did reach them, so do not greet, apologize or announce it again: go on with what was left, and speak when there is something new.' : '';
+    await this.appendItem({ type: 'message', role: 'user', text: `[They tapped to try again. ${why.join(' ')}${on}]`, meta: { ...this.meta(turn, source), ...(perception && { perception }) } });
   }
 
   /** The reason of the last failure, once. */

@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; the pictures the user sends, her stickers and the user's own; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.13.0
+> **Version:** 0.13.1
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -1208,8 +1208,9 @@ or not on its own.
 
 **She learns why an answer failed.** After `unreachable`, `provider-busy` or
 `rate-limited`, the next user item says once what went wrong and that the user
-saw it. A retry adds this to the message it answers again. It survives a
-restart. The failure of a turn she started herself stays quiet.
+saw it. A retry adds this to the message it answers again; if she already
+spoke since that message, it also says that those words arrived, so she goes on
+instead of greeting or explaining again. It survives a restart. The failure of a turn she started herself stays quiet.
 
 ### 5.3 Interruption and resume
 

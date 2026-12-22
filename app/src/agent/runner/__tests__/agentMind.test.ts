@@ -216,6 +216,22 @@ describe('AgentMind failures', () => {
     expect(t.events.at(-2)).toMatchObject({ kind: 'say', text: 'Done.' });
   });
 
+  it('is told that her words arrived when the rest is tried again, however often, and not when she had said nothing', async () => {
+    const said: ModelEvent[] = [{ kind: 'message', text: 'On it.' }, ...call('c1', 'missing.tool')];
+    const down = () => new ModelError('network', 'down');
+    const t = setup([down(), said, down(), down(), reply('Done.')]);
+    const p = message('build it') as { id: string };
+    t.mind.perceive(p as Perception);
+    const told: string[] = [];
+    for (let turn = 1; turn < 4; turn++) {
+      await settle(t.events, turn);
+      t.mind.retry(p.id);
+      await settle(t.events, turn + 1);
+      told.push((t.requests.at(-1)!.history.findLast((i) => i.type === 'message' && i.role === 'user') as { text: string }).text);
+    }
+    expect(told.map((text) => text.includes('did reach them'))).toEqual([false, true, true]);
+  });
+
   it('retries once when a reply has no text, then reports reply-failed', async () => {
     const empty: ModelEvent[] = [{ kind: 'done', stop: 'end' }];
     const t = setup([empty, empty]);

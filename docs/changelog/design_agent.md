@@ -2,6 +2,10 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.13.1
+
+- §5.2: a retry tells her which words of hers already arrived, so she does not start over.
+
 ## 0.13.0
 
 - §4.16: the user keeps stickers, hers and their own pictures and GIFs, in one library for every character, and sends them again. She is told by name which one it was and whose.
