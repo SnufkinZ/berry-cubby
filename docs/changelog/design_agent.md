@@ -2,6 +2,11 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.13.0
+
+- §4.16: the user keeps stickers, hers and their own pictures and GIFs, in one library for every character, and sends them again. She is told by name which one it was and whose.
+- §4.7: a copy that leaves the device carries no sticker of a deleted message.
+
 ## 0.12.0
 
 - §4.14: the user sends pictures, GIFs and keyboard stickers; she sees them, notes what they show and can look again. §4.15: she draws stickers in blocks, keeps a book of them and sends them.

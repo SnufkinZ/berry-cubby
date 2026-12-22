@@ -10,7 +10,7 @@ import { bubbleId, bubbles, type Deed, type ItemState, type NoticeCode, type Per
 import { memoryAct, type MemoryAct } from '../memory/acts';
 import type { Effort, Item, Picture } from '../model/types';
 import type { ConsentTarget, UndoAction } from '../tools/deeds';
-import type { Sticker } from '../stickers/book';
+import type { SentSticker, Sticker } from '../stickers/book';
 import type { Files } from './files';
 
 export type LogLine =
@@ -58,7 +58,7 @@ export interface SessionRef {
 
 /** A message as the user sees it, after the read filter. */
 export type LoggedMessage =
-  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string }; read?: true; pictures?: Picture[] }
+  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string }; read?: true; pictures?: Picture[]; sticker?: SentSticker }
   | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number; sticker?: Sticker }
   | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null; /** A later turn got through. */ over?: true }
   | { id: string; from: 'system'; at: string; act: MemoryAct }
@@ -184,7 +184,7 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
     } else if (line.t === 'perceived') {
       const p = line.perception;
       if (p.kind !== 'message') continue;
-      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context, ...(read.has(p.id) && { read: true as const }), ...(p.pictures && { pictures: noted(p.pictures, notes) }) });
+      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context, ...(read.has(p.id) && { read: true as const }), ...(p.pictures && { pictures: noted(p.pictures, notes) }), ...(p.sticker && { sticker: p.sticker }) });
     } else if (line.t === 'sticker') {
       const { message, turn, at, sticker } = line;
       const id = bubbleId(message, 0);
@@ -217,7 +217,8 @@ export const isSaid = (m: LoggedMessage): m is Said => m.from !== 'system';
 
 /** A message in words, for her search and her memory: what was sent besides words is named. */
 export function inWords(m: Said): string {
-  const more = m.from === 'user' ? (m.pictures ?? []).map((p) => `[picture ${p.id}${p.note ? `: ${p.note}` : ''}]`) : m.sticker ? [`[sticker: ${m.sticker.name}]`] : [];
+  const more = m.from === 'user' ? (m.pictures ?? []).map((p) => `[picture ${p.id}${p.note ? `: ${p.note}` : ''}]`) : [];
+  if (m.sticker) more.push(`[sticker: ${m.sticker.name}]`);
   return [m.text, ...more].filter(Boolean).join(' ');
 }
 
@@ -350,7 +351,11 @@ export function withoutDeleted(files: Record<string, string>): Record<string, st
       if (line.t === 'item') return { ...line, item: item(line.item) };
       if (line.t === 'compaction') return { ...line, items: line.items.map(item) };
       if (line.t === 'pictured' && pictures.has(line.picture)) return { ...line, text: GONE };
-      if (line.t === 'perceived' && line.perception.kind === 'message' && ids.has(line.perception.id)) return { ...line, perception: { ...line.perception, text: GONE } };
+      if (line.t === 'perceived' && line.perception.kind === 'message' && ids.has(line.perception.id)) {
+        const { sticker: _, ...rest } = line.perception;
+        return { ...line, perception: { ...rest, text: GONE } };
+      }
+      if (line.t === 'sticker' && isGone(bubbleId(line.message, 0), ids)) return { ...line, sticker: { name: GONE, art: { grain: 'block', base: [] } } };
       return line;
     }).map((line) => JSON.stringify(line) + '\n').join('');
   }

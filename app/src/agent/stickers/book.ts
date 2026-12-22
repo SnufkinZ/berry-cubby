@@ -10,6 +10,12 @@ export interface Sticker {
   name: string;
   art: Art;
 }
+/** One the user sends from their library: who drew it goes with it. */
+export interface SentSticker extends Sticker {
+  /** The character's id, and her name in English. */
+  by: string;
+  byName: string;
+}
 interface Kept extends Sticker {
   /** When she uses it, in her words. */
   feeling: string;

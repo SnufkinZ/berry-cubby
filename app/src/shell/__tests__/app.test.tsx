@@ -357,11 +357,14 @@ describe('navigation shell (design_navigation §5)', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
       await testRouter.back('/room/today');
       expect(screen.queryByText('Here all along.')).toBeNull();
+      expect(screen.queryByTestId('dock-unread')).toBeNull();
       // Long enough to read it and type, with Chat closed.
       await act(async () => void (await new Promise((done) => setTimeout(done, 6000))));
+      expect(screen.getByRole('tab', { name: 'Chat, new message from Juni' })).toBeOnTheScreen();
       await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
       // There at once: it was not waiting for Chat to open.
       expect(screen.getByText('Here all along.')).toBeOnTheScreen();
+      expect(screen.queryByTestId('dock-unread')).toBeNull();
     } finally {
       mockSays = null;
       timers.mockRestore();
@@ -389,6 +392,18 @@ describe('navigation shell (design_navigation §5)', () => {
       await act(async () => void (await new Promise((done) => setTimeout(done, 4000))));
       expect(JSON.stringify(mockAsked)).toContain('data:image/jpeg;base64,/9j/SMALL');
       expect(JSON.stringify(mockAsked)).toContain('"w":1568,"h":784');
+      // Held, it goes to their own stickers, and from there into the chat again.
+      await fireEvent(screen.getByRole('button', { name: /A picture you sent/ }), 'longPress');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save sticker' }));
+      await waitFor(() => expect(screen.getByText(/^Saved/)).toBeOnTheScreen());
+      await fireEvent.press(screen.getByRole('button', { name: 'Add a picture' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Stickers' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send this picture' })).toBeOnTheScreen());
+      await fireEvent.press(screen.getByRole('button', { name: 'Send this picture' }));
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /A picture you sent/ })).toHaveLength(2));
+      await fireEvent(screen.getByRole('button', { name: 'Send this picture' }), 'longPress');
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove from my stickers' }));
+      await waitFor(() => expect(screen.getByText(/^Nothing here yet/)).toBeOnTheScreen());
     } finally {
       mockSays = null;
       timers.mockRestore();

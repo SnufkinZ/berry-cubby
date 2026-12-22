@@ -147,11 +147,12 @@ export function Dock() {
         {items.map((it) => {
           const name = it.id === 'me' ? 'her' : it.id === 'today' || it.id === 'chat' ? it.id : undefined;
           const glyph = blockDock && name ? art?.icons[name] : undefined;
+          const unread = it.id === 'chat' && shell.unread;
           return (
             <Pressable
               key={it.id}
               role="tab"
-              aria-label={built.has(it.id) ? t('shell.dock_built', { label: it.label, name: shell.herName }) : it.label}
+              aria-label={unread ? t('shell.dock_unread', { label: it.label, name: shell.herName }) : built.has(it.id) ? t('shell.dock_built', { label: it.label, name: shell.herName }) : it.label}
               aria-selected={it.active}
               onPress={() => shell.dockTap(it.id)}
               onLongPress={() => setTip(it.label)}
@@ -184,6 +185,12 @@ export function Dock() {
                 <View testID="dock-built" pointerEvents="none" style={{
                   position: 'absolute', top: ITEM / 2 - 14, right: ITEM / 2 - 15, width: 6, height: 6,
                   backgroundColor: s['accent-her'], borderWidth: 1, borderColor: s['surface-raised'],
+                }} />
+              ) : null}
+              {unread ? (
+                <View testID="dock-unread" pointerEvents="none" style={{
+                  position: 'absolute', top: ITEM / 2 - 16, right: ITEM / 2 - 17, width: 10, height: 10,
+                  borderRadius: blockDock ? 0 : 5, backgroundColor: s['status-danger'], borderWidth: 1, borderColor: s['surface-raised'],
                 }} />
               ) : null}
             </Pressable>

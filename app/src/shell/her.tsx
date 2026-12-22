@@ -46,6 +46,9 @@ import { Attachments, SentPictures, usePictureDrafts } from './pictures';
 import { StickerView } from './StickerView';
 import { KeyboardImages } from './KeyboardImages';
 import type { PictureRef } from '../agent/pictures/pictures';
+import type { SentSticker } from '../agent/stickers/book';
+import type { Kept } from '../agent/stickers/library';
+import { keepPictures } from './sendPicture';
 import { DEMO } from '../profile/profile';
 import { DemoLine } from '../demo/DemoBar';
 
@@ -248,6 +251,7 @@ export function MessageBubble({ m, last, onHold }: { m: Message; last?: boolean;
   return (
     <View style={{ alignSelf: 'flex-end', maxWidth: '85%', alignItems: 'flex-end', gap: space.xs }}>
     {m.pictures?.length ? <SentPictures pictures={m.pictures} onHold={onHold} /> : null}
+    {m.sticker ? <StickerView sticker={m.sticker} own onHold={onHold} /> : null}
     {m.text ? <View
       style={{
         backgroundColor: s['action-primary'],
@@ -406,7 +410,7 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
 
 /** Text input, microphone (not yet) and send; `extra` adds buttons at the end. */
 /** `inDialog`: this composer is in her dialog, not the chat. */
-export function Composer({ onSend, extra, inDialog }: { onSend: (text: string, pictures?: PictureRef[]) => void; extra?: React.ReactNode; inDialog?: boolean }) {
+export function Composer({ onSend, extra, inDialog }: { onSend: (text: string, pictures?: PictureRef[], sticker?: SentSticker) => void; extra?: React.ReactNode; inDialog?: boolean }) {
   const t = useT();
   const s = useTheme().semantic;
   const type = useTypography('body');
@@ -426,10 +430,15 @@ export function Composer({ onSend, extra, inDialog }: { onSend: (text: string, p
     onSend(draft, kept);
     setDraft('');
   };
+  /** At once, on its own: what is being written stays. */
+  const sendKept = (kept: Kept) => {
+    if (kept.kind === 'sticker') onSend('', undefined, kept.sticker);
+    else void keepPictures([kept.picture]).then((refs) => onSend('', refs)).catch((error) => console.warn('[stickers] not sent', error));
+  };
   return (
     <View style={{ gap: space.s }}>
     <DemoLine onSend={onSend} inDialog={inDialog} />
-    <Attachments pictures={pictures} />
+    <Attachments pictures={pictures} onSticker={sendKept} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
       {DEMO ? null : <RoundButton icon="image" label={t('shell.picture_add')} onPress={pictures.toggle} />}
       <KeyboardImages onImage={(uri) => { if (!DEMO) void pictures.add([uri]); }} style={{ flex: 1 }}>
@@ -594,7 +603,7 @@ function DialogBody() {
         </View>
         <Composer
           inDialog
-          onSend={(text, pictures) => shell.conversation.send(text, context, pictures)}
+          onSend={(text, pictures, sticker) => shell.conversation.send(text, context, pictures, sticker)}
           extra={<RoundButton icon="expand" label={t('shell.dialog_open_chat')} onPress={shell.openChat} />}
         />
       </Animated.View>

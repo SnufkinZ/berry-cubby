@@ -7,7 +7,7 @@ import type { TypeName } from '../protocol/persistence';
 import type { HistoryEntry } from '../history/types';
 import type { MemoryAct } from './memory/acts';
 import type { PictureRef } from './pictures/pictures';
-import type { Sticker } from './stickers/book';
+import type { SentSticker, Sticker } from './stickers/book';
 import type { BodyEvent } from '../shell/body';
 
 export type Perception =
@@ -20,6 +20,8 @@ export type Perception =
       context: { room: string; page: string };
       /** What they sent with it, or alone. */
       pictures?: PictureRef[];
+      /** A sticker from their library, alone. */
+      sticker?: SentSticker;
       /** Her bubbles the user wrote over (§4.1). */
       withdrawn?: Withdrawn[];
     }

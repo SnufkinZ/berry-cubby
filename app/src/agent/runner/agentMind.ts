@@ -27,7 +27,7 @@ import { CrisisFloor } from '../crisis/floor';
 import { helplinesFor } from '../crisis/helplines';
 import type { Moderate } from '../crisis/moderation';
 import type { PictureStore } from '../pictures/pictures';
-import type { Sticker } from '../stickers/book';
+import type { SentSticker, Sticker } from '../stickers/book';
 import { momentBlock, userItemText } from './moment';
 
 export interface ToolContext {
@@ -550,7 +550,7 @@ export class AgentMind implements Mind {
       if (m.from === 'her' && last?.type === 'message' && last.role === 'assistant' && last.meta.message?.split('#')[0] === m.message) {
         items[items.length - 1] = { ...last, text: `${last.text}\n\n${m.text}`, meta: { ...last.meta, bubbles: [...last.meta.bubbles!, m.id] } };
       } else {
-        items.push({ type: 'message', role: m.from === 'user' ? 'user' : 'assistant', text: m.text, ...(m.from === 'user' && m.pictures && { pictures: m.pictures }), meta });
+        items.push({ type: 'message', role: m.from === 'user' ? 'user' : 'assistant', text: m.from === 'user' ? this.wordsOf(m) : m.text, ...(m.from === 'user' && m.pictures && { pictures: m.pictures }), meta });
       }
     }
     return items;
@@ -844,6 +844,13 @@ export class AgentMind implements Mind {
     };
   }
 
+  /** What they wrote, with a sticker of their library named and whose it is. */
+  private wordsOf({ text, sticker }: { text: string; sticker?: SentSticker }): string {
+    if (!sticker) return text;
+    const whose = sticker.by === this.o.character.id ? `your own sticker "${sticker.name}"` : `a sticker ${sticker.byName} drew, "${sticker.name}"`;
+    return [text, `[They sent ${whose}]`].filter(Boolean).join('\n\n');
+  }
+
   /** Appends every queued message as a user item; the last one carries the moment block. */
   private async takeQueued(turn: string) {
     await this.settle();
@@ -856,7 +863,7 @@ export class AgentMind implements Mind {
     const since = [...this.passive.splice(0), ...this.toldFailure()];
     for (const [i, p] of taken.entries()) {
       const last = i === taken.length - 1;
-      const said = p.kind === 'message' ? p.text || '(no words)' : this.eventText(p);
+      const said = p.kind === 'message' ? this.wordsOf(p) || '(no words)' : this.eventText(p);
       const at = p.kind === 'message' ? p.context : this.o.here?.();
       const body = last
         ? userItemText(said, momentBlock({

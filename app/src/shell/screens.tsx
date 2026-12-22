@@ -39,6 +39,7 @@ import { Icon } from '../design/icons';
 import { useShownMessages } from './debugMode';
 import { ActivityRow, TimeLine } from './activity';
 import { Composer, lastShown, MessageBubble } from './her';
+import { canKeep, keepFrom, type KeepResult } from './keepSticker';
 import { entryFromRoute } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
@@ -234,6 +235,7 @@ export function ChatScreen() {
   const lastId = lastShown(messages);
   const [more, setMore] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
+  const [kept, setKept] = useState<{ id: string; how: KeepResult } | null>(null);
   return (
     <KeyboardAvoidingView testID={isTop ? 'active-page-ready' : undefined}
       style={{ flex: 1, backgroundColor: s['surface-page'] }} behavior="padding">
@@ -263,10 +265,13 @@ export function ChatScreen() {
                 <MessageBubble m={m} last={m.id === lastId} onHold={() => setSelected(m.id)} />
               </Pressable>
               {selected === m.id ? (
-                <View style={{ flexDirection: 'row', gap: space.s, alignSelf: m.from === 'user' ? 'flex-end' : 'flex-start' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s, alignSelf: m.from === 'user' ? 'flex-end' : 'flex-start' }}>
+                  {canKeep(m) ? <Button size="small" tone="soft" onPress={() => { setSelected(null); void keepFrom(m).then((how) => setKept({ id: m.id, how })); }}>{t('shell.library_keep')}</Button> : null}
                   <Button size="small" tone="soft" onPress={() => { setSelected(null); void shell.conversation.delete([m.id]); }}>{t('shell.chat_delete')}</Button>
                   <Button size="small" tone="ghost" onPress={() => setSelected(null)}>{t('shell.chat_delete_cancel')}</Button>
                 </View>
+              ) : kept?.id === m.id ? (
+                <View role="status"><Text role="caption" color="muted" align={m.from === 'user' ? 'end' : 'start'}>{t(`shell.library_${kept.how}`)}</Text></View>
               ) : null}
             </View>
           ))
@@ -281,7 +286,7 @@ export function ChatScreen() {
         <ActivityRow />
       </ScrollView>
       <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: shell.keyboardUp ? space.s : bottom }}>
-        <Composer onSend={(text, pictures) => shell.conversation.send(text, { room: 'chat', page: '' }, pictures)} />
+        <Composer onSend={(text, pictures, sticker) => shell.conversation.send(text, { room: 'chat', page: '' }, pictures, sticker)} />
       </View>
       {hasBack ? <BackButton /> : null}
     </KeyboardAvoidingView>

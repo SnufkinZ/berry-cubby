@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.11
+
+- §3: `shell.library*` and `shell.sticker_own` for the user's own stickers, `shell.dock_unread` for the unread mark.
+
 ## 0.2.10
 
 - §3: `shell.message_*`, `shell.working`, `shell.reconnecting`, `shell.picture_*` and `shell.sticker` for the chat.

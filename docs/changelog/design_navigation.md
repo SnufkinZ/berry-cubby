@@ -2,6 +2,12 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.9.0
+
+- §5.4: Chat's dock entry marks a message of hers the user has not seen.
+- §4.7: an answer she had yet to give when the user left is shown without typing on return.
+- §4.7: the user saves stickers with a long press in Chat and sends them from above the input.
+
 ## 0.8.0
 
 - §4.7: `typing` becomes `activity`: thinking or typing, at work with words of her own, or reconnecting. The user's last message shows sent or read, and a failure is marked on it with a retry. She holds her bubbles while the user types, and what she would have sent while the app was away is there on return.

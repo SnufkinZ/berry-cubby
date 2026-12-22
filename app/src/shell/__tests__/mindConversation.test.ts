@@ -176,6 +176,44 @@ describe('mind conversation', () => {
     expect(c.activity).toBe('none');
   });
 
+  it('does not make the user wait for typing again when they left before she had answered', async () => {
+    const f = fakeMind();
+    const t = fakeTimers();
+    let n = 0;
+    const c = createMindConversation({ mind: f.mind, pacing: () => pacing, newId: () => `id${++n}`, timers: t.timers, now: () => new Date(0) });
+    await flush();
+    const said = () => c.messages.flatMap((m) => (m.from === 'her' ? [m.text] : []));
+    c.send('hi', { room: 'chat', page: '' });
+    // They left before the turn had even begun.
+    c.catchUp(60_000);
+    f.mind.emit({ kind: 'turn-start', turn: 't' });
+    f.mind.emit({ kind: 'say', message: 'm', text: 'One.\n\nTwo.', turn: 't' });
+    expect(said()).toEqual(['One.', 'Two.']);
+    f.mind.emit({ kind: 'turn-end', turn: 't', reason: 'done' });
+    // The next answer is typed as ever.
+    c.send('and?', { room: 'chat', page: '' });
+    f.mind.emit({ kind: 'turn-start', turn: 't2' });
+    f.mind.emit({ kind: 'say', message: 'm2', text: 'Three.', turn: 't2' });
+    expect(said()).toHaveLength(2);
+    t.advance(5000);
+    expect(said()).toHaveLength(3);
+    f.mind.emit({ kind: 'turn-end', turn: 't2', reason: 'done' });
+    // Nothing was awaited, so what she starts herself is typed too.
+    c.catchUp(60_000);
+    f.mind.emit({ kind: 'turn-start', turn: 't3' });
+    f.mind.emit({ kind: 'say', message: 'm3', text: 'Four.', turn: 't3' });
+    expect(said()).toHaveLength(3);
+  });
+
+  it('gives the answer at once when the app had closed on the question', async () => {
+    const f = fakeMind([{ id: 'u1', from: 'user', text: 'hi', at: new Date(0).toISOString() }]);
+    const c = createMindConversation({ mind: f.mind, pacing: () => pacing, newId: () => 'x', timers: fakeTimers().timers, now: () => new Date(60_000) });
+    await flush();
+    f.mind.emit({ kind: 'turn-start', turn: 't' });
+    f.mind.emit({ kind: 'say', message: 'm', text: 'Hello.', turn: 't' });
+    expect(c.messages.map((m) => m.from)).toEqual(['user', 'her']);
+  });
+
   it('sends pictures with or without words, and shows her sticker in turn or takes it back', async () => {
     const s = setup();
     await flush();

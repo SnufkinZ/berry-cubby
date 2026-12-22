@@ -11,6 +11,8 @@ import { Icon } from '../design/icons';
 import { useTheme } from '../design/theme';
 import { chrome, radius, space, withAlpha } from '../design/tokens';
 import { useT } from '../i18n';
+import type { Kept } from '../agent/stickers/library';
+import { StickerShelf } from './StickerShelf';
 import { keepPictures, pickPictures, preparePicture } from './sendPicture';
 import { letGo, sweepCopies } from './pictureBytes';
 import { useShell } from './ShellProvider';
@@ -114,10 +116,11 @@ function Warning({ children }: { children: string }) {
 }
 
 /** Above the input: where to take a picture from, and what goes with the next message. */
-export function Attachments({ pictures: p }: { pictures: PictureDrafts }) {
+export function Attachments({ pictures: p, onSticker }: { pictures: PictureDrafts; onSticker: (kept: Kept) => void }) {
   const t = useT();
   const s = useTheme().semantic;
   const { herName } = useShell();
+  const [shelf, setShelf] = useState(false);
   if (!p.choosing && !p.drafts.length && !p.trouble && !p.busy) return null;
   const blind = (p.choosing || p.drafts.length > 0) && !seesPictures();
   return (
@@ -142,8 +145,10 @@ export function Attachments({ pictures: p }: { pictures: PictureDrafts }) {
         <View style={{ flexDirection: 'row', gap: space.s }}>
           <Button size="small" tone="soft" onPress={() => void p.pick('album')}>{t('shell.picture_album')}</Button>
           <Button size="small" tone="soft" onPress={() => void p.pick('camera')}>{t('shell.picture_camera')}</Button>
+          <Button size="small" tone="soft" onPress={() => setShelf((now) => !now)}>{t('shell.library')}</Button>
         </View>
       ) : null}
+      {p.choosing && shelf ? <StickerShelf onSend={onSticker} /> : null}
     </View>
   );
 }

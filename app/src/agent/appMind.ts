@@ -36,6 +36,7 @@ import { pictureTools } from './tools/pictureTools';
 import { stickerTools } from './tools/stickerTools';
 import { PictureStore } from './pictures/pictures';
 import { StickerBook } from './stickers/book';
+import { StickerLibrary } from './stickers/library';
 import { capabilityFor } from './model/capabilities';
 import { meTools } from './tools/meTools';
 import { presence } from './tools/presence';
@@ -206,6 +207,10 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   wakesOf.set(character.id, wakes);
   return mind;
 }
+
+let library: StickerLibrary | null = null;
+/** The stickers the user keeps, whoever they talk to. */
+export const stickerLibrary = () => (library ??= new StickerLibrary(files, 'agent/library', () => ids.id('k')));
 
 const pictureStores = new Map<string, PictureStore>();
 /** The pictures sent to a character. */

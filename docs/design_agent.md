@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
-> **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; the pictures the user sends and her stickers; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.12.0
+> **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; the pictures the user sends, her stickers and the user's own; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
+> **Version:** 0.13.0
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -143,6 +143,7 @@ type Perception =
   | { kind: 'message'; id: string; text: string; at: string
       context: { room: string; page: string }
       pictures?: PictureRef[]                               // kept before the message is sent (§4.14)
+      sticker?: SentSticker                                 // from the user's own stickers, alone (§4.16)
       withdrawn?: Withdrawn[] }                             // her bubbles the user wrote over (below)
   | { kind: 'consent'; request: string; granted: boolean; at: string
       outcome?: string }                                    // the stored call's result, when granted (§4.6)
@@ -1128,6 +1129,20 @@ place at a time, does one thing at a time, and moves between places.
 - Her search and her memory know a sent sticker by its name.
 - She has no ready-made pictures, photos or GIFs to send.
 
+### 4.16 The user's own stickers
+
+- **What they keep.** Any sticker of hers, and any picture or GIF they sent.
+  Each is a copy of its own: deleting the message, or her redrawing or removing
+  hers, changes nothing here. The same drawing or picture is kept once.
+- **One library for every character**, at most 100, newest first:
+  `agent/library/index.json` holds the order and `agent/library/<id>.json` each
+  item. The archive carries it with her files (data layer §5.12).
+- **Sent again**, a sticker is a message of its own that holds the drawing and
+  who drew it. In the request it is words: "your own sticker" with its name to
+  the one who drew it, and the artist's name to another character, who does not
+  see the drawing. A kept picture is sent as a picture (§4.14).
+- She cannot see the library, nor what is put in it.
+
 ## 5. Runtime / Lifecycle Semantics
 
 ### 5.1 Startup
@@ -1490,8 +1505,7 @@ build. No classifier is used (§8).
 - **Live verification of the non-OpenAI adapters and of Azure OpenAI.**
   Until then they are fixture-tested only and labeled unverified (§4.3.2).
 - Web search.
-- **Pictures from her** other than her stickers, and a sticker library of the
-  user's own.
+- **Pictures from her** other than her stickers.
 - Proactive messages and any background work.
 - A content classifier for romantic and sexual content.
 - **The closed mind** replacing this agent behind `Mind`. Moving the user's

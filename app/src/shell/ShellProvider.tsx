@@ -27,6 +27,7 @@ import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
 import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
 import { entryFromRoute, hrefFor, ROUTE } from './routes';
+import { useUnread } from './unread';
 import { finishPageTransition, transitionPage } from './pageTransition';
 
 import { isHerScript, onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
@@ -75,6 +76,8 @@ interface ShellValue {
   openSettings(): void;
   openChat(): void;
   dialogOpen: boolean;
+  /** She wrote something the user has not seen. */
+  unread: boolean;
   showDialog(): void;
   hideDialog(): void;
   conversation: Conversation;
@@ -265,6 +268,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [scrollTopToken, setScrollTopToken] = useState(0);
   const [problems, setProblems] = useState<LoggedProblem[]>([]);
   const dialogOpen = dialogFor !== null && dialogFor === topKey;
+  const unread = useUnread(conversation, character.id, dialogOpen || topEntry?.kind === 'chat');
   const [dialogHistory] = useState(() => createDialogHistory(() => setDialogFor(null)));
   useEffect(() => dialogHistory.attach(), [dialogHistory]);
   const [scrollMemory] = useState(() => new Map<string, number>());
@@ -470,6 +474,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       },
       openChat: () => apply('', openChat(entries), 'chat'),
       dialogOpen,
+      unread,
       showDialog: () => {
         setDialogFor(topKey ?? null);
         dialogHistory.opened();
@@ -491,7 +496,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry]);
+  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, unread, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry]);
 
   return <ShellContext.Provider value={value}>
     {children}

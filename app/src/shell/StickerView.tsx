@@ -14,8 +14,8 @@ const SIDE = 136;
 /** It moves for this long, then rests; a tap plays it again. */
 const PLAY_MS = 8000;
 
-/** `onHold`: a long press, for the message around it. */
-export function StickerView({ sticker, onHold }: { sticker: Sticker; onHold?: () => void }) {
+/** `onHold`: a long press, for the message around it. `onPress` instead of playing it again. `own`: the user sent it. */
+export function StickerView({ sticker, onHold, onPress, label, own, side = SIDE }: { sticker: Sticker; onHold?: () => void; onPress?: () => void; label?: string; own?: boolean; side?: number }) {
   const t = useT();
   const { herName } = useShell();
   const { pack } = useContext(PageSettings);
@@ -53,9 +53,9 @@ export function StickerView({ sticker, onHold }: { sticker: Sticker; onHold?: ()
   }, [art, count, still, plays]);
   const { w, h, paths } = frames[still ? 0 : frame];
   // Whole pixels, so no seams show between blocks.
-  const unit = PixelRatio.roundToNearestPixel(Math.floor((SIDE * PixelRatio.get()) / Math.max(w, h)) / PixelRatio.get());
+  const unit = PixelRatio.roundToNearestPixel(Math.floor((side * PixelRatio.get()) / Math.max(w, h)) / PixelRatio.get());
   return (
-    <Pressable role="img" aria-label={t('shell.sticker', { name: herName, sticker: sticker.name })} onPress={() => setPlays((n) => n + 1)} onLongPress={onHold} style={{ alignSelf: 'flex-start' }}>
+    <Pressable role={onPress ? 'button' : 'img'} aria-label={label ?? t(own ? 'shell.sticker_own' : 'shell.sticker', { name: herName, sticker: sticker.name })} onPress={onPress ?? (() => setPlays((n) => n + 1))} onLongPress={onHold} style={{ alignSelf: own ? 'flex-end' : onPress ? 'center' : 'flex-start' }}>
       <Svg width={w * unit} height={h * unit} viewBox={`0 0 ${w} ${h}`}>
         {paths.map(([colour, d]) => <Path key={colour} d={d} fill={colour} />)}
       </Svg>

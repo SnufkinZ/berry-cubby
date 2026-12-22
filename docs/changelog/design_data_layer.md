@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.2.3
+
+- §5.12: the archive carries the user's own stickers.
+
 ## 0.2.2
 
 - §5.12: the archive carries the chat's pictures and her stickers. Many pictures make it large.

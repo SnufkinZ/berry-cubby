@@ -16,7 +16,7 @@ import { helplinesFor } from '../agent/crisis/helplines';
 import { helplinePlace, type LoggedMessage } from '../agent/log/sessionLog';
 import type { MemoryAct } from '../agent/memory/acts';
 import type { PictureRef } from '../agent/pictures/pictures';
-import type { Sticker } from '../agent/stickers/book';
+import type { SentSticker, Sticker } from '../agent/stickers/book';
 import type { Pacing } from '../agent/prompts';
 import { appClock } from '../time/appClock';
 
@@ -39,6 +39,8 @@ export type Message =
       /** Why no answer came. Tapping the message's mark tries again. */
       failed?: NoticeCode;
       pictures?: PictureRef[];
+      /** From their own library. */
+      sticker?: SentSticker;
     }
   | { id: string; from: 'her'; text: string; at: Date; turn: string; sticker?: Sticker }
   | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem };
@@ -52,7 +54,7 @@ export interface Conversation {
   readonly status: MindStatus;
   loadEarlier(): Promise<boolean>;
   /** `pictures` are kept already; with them the text may be empty. */
-  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[]): void;
+  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[], sticker?: SentSticker): void;
   answer(request: string, granted: boolean): void;
   undo(notice: string): void;
   /** Answers the notifications item. */
@@ -60,7 +62,7 @@ export interface Conversation {
   retry(message: string): void;
   /** The user is typing: she waits. */
   composing(): void;
-  /** The app was away for `ms`: what she had yet to send in that time is there. */
+  /** The app was away for `ms`: what she had yet to send in that time is there, and an answer still to come needs no typing. */
   catchUp(ms: number): void;
   delete(ids: string[]): Promise<void>;
   subscribe(listener: () => void): () => void;
@@ -165,6 +167,10 @@ export function createMindConversation(options: {
   let lastKey = -Infinity;
   let heldFor = 0;
   let deliveredInRun = false;
+  /** The user waits for an answer to something they sent. */
+  let awaited = false;
+  /** Time the user was away while she had yet to answer: her typing is taken off it, so they need not wait again. */
+  let away = 0;
 
   const addCard = (m: Message & { from: 'system' }) => store.insert(m, helplinePlace(store.messages, m.replyTo));
 
@@ -210,6 +216,16 @@ export function createMindConversation(options: {
     }, delay);
   };
 
+  /** Delivers what she would have typed while the user was away. */
+  const spend = () => {
+    if (timer !== null || now().getTime() - lastKey < COMPOSING_MS) return;
+    while (queue.length && away >= delayOf(queue[0])) {
+      away -= delayOf(queue[0]);
+      deliver();
+    }
+    if (queue.length) away = 0;
+  };
+
   const linkUp = () => {
     if (link !== null) timers.clear(link);
     link = null;
@@ -226,7 +242,8 @@ export function createMindConversation(options: {
         store.setDoing('');
         break;
       case 'turn-end':
-        turnRunning = working = false;
+        turnRunning = working = awaited = false;
+        away = 0;
         linkUp();
         store.setDoing('');
         break;
@@ -257,10 +274,12 @@ export function createMindConversation(options: {
         bubbles(event.text).forEach((text, index) => {
           queue.push({ id: bubbleId(event.message, index), message: event.message, index, text, turn: event.turn });
         });
+        spend();
         schedule();
         break;
       case 'sticker':
         queue.push({ id: bubbleId(event.message, 0), message: event.message, index: 0, text: '', turn: event.turn, sticker: event.sticker });
+        spend();
         schedule();
         break;
       case 'consent-request':
@@ -325,6 +344,8 @@ export function createMindConversation(options: {
       restored[lastAt] = { ...last, item: { ...last.item, retry: last.replyTo } };
     }
     store.prepend(restored.filter((m) => !store.has(m.id)));
+    // The app closed before she answered; she does so now.
+    if (last?.from === 'user' && !last.failed && !queue.length && store.messages.at(-1)?.id === last.id) away = Math.max(0, now().getTime() - last.at.getTime());
     sync();
   });
 
@@ -354,12 +375,14 @@ export function createMindConversation(options: {
       store.prepend(earlier.filter((m) => !store.has(m.id)));
       return true;
     },
-    send(text: string, context: { room: string; page: string }, pictures: PictureRef[] = []) {
+    send(text: string, context: { room: string; page: string }, pictures: PictureRef[] = [], sticker?: SentSticker) {
       const trimmed = text.trim();
-      if (!trimmed && !pictures.length) return;
-      const sent = pictures.length ? { pictures } : {};
+      if (!trimmed && !pictures.length && !sticker) return;
+      const sent = { ...(pictures.length && { pictures }), ...(sticker && { sticker }) };
       const withdrawn = withdraw();
       release();
+      awaited = true;
+      away = 0;
       const id = newId();
       const at = now();
       store.add({ id, from: 'user', text: trimmed, at, context, state: 'sent', ...sent });
@@ -373,6 +396,8 @@ export function createMindConversation(options: {
       if (state) store.update((m) => (isOpenOffer(m) ? ({ ...m, item: { kind: 'notifications', state } } as Message) : m));
     },
     retry(message: string) {
+      awaited = true;
+      away = 0;
       store.update((m) => (m.from === 'system' && m.item.kind === 'notice' && m.item.retry === message ? { ...m, item: { ...m.item, retry: undefined } } : m));
       store.update((m) => (m.from === 'user' && m.id === message ? { ...m, failed: undefined } : m));
       sync();
@@ -383,13 +408,11 @@ export function createMindConversation(options: {
       mind.composing?.();
     },
     catchUp(ms: number) {
-      if (!queue.length) return;
+      if (!queue.length && !turnRunning && !awaited) return;
       if (timer !== null) timers.clear(timer);
       timer = null;
-      for (let left = ms - delayOf(queue[0]); left >= 0; left -= delayOf(queue[0])) {
-        deliver();
-        if (!queue.length) break;
-      }
+      away = ms;
+      spend();
       sync();
       schedule();
     },
@@ -421,7 +444,7 @@ function failuresOnMessages(messages: Message[], open = true): Message[] {
 
 function fromLog(m: LoggedMessage): Message {
   const at = new Date(m.at);
-  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context, state: m.read ? 'read' : 'sent', ...(m.pictures && { pictures: m.pictures.flatMap(({ id, w, h }) => (id ? [{ id, w, h }] : [])) }) };
+  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context, state: m.read ? 'read' : 'sent', ...(m.pictures && { pictures: m.pictures.flatMap(({ id, w, h }) => (id ? [{ id, w, h }] : [])) }), ...(m.sticker && { sticker: m.sticker }) };
   if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn, ...(m.sticker && { sticker: m.sticker }) };
   if ('consent' in m) {
     const { request, question, about } = m.consent;

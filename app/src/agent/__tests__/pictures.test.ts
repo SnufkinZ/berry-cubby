@@ -19,6 +19,7 @@ import { PictureStore, type PictureRef } from '../pictures/pictures';
 import { CHARACTERS } from '../prompts';
 import { AgentMind } from '../runner/agentMind';
 import { StickerBook } from '../stickers/book';
+import { LIBRARY, StickerLibrary } from '../stickers/library';
 import { pictureTools } from '../tools/pictureTools';
 import { stickerTools } from '../tools/stickerTools';
 
@@ -266,5 +267,49 @@ describe('stickers', () => {
     expect(result.ok).toBe(false);
     expect(result.output).toMatch(why);
     expect(await book.list()).toEqual([]);
+  });
+});
+
+describe('the stickers the user keeps', () => {
+  const art = (block: string) => ({ grain: 'block' as const, base: [{ w: 1, h: 1, legend: { a: block }, rows: ['a'] }] });
+  const hers = (block = 'wool:berry') => ({ kind: 'sticker' as const, sticker: { name: 'shy cat', art: art(block), by: 'juni', byName: 'Juni' } });
+
+  it('are copies of their own, each once, newest first, and still there after a restart', async () => {
+    const files = memoryFiles();
+    let n = 0;
+    const open = () => new StickerLibrary(files, 'agent/library', () => `k${++n}`);
+    const library = open();
+    const gif = { kind: 'picture' as const, picture: { w: 1, h: 1, url: 'data:image/gif;base64,R0lG', still: url(1) } };
+    // Two taps at once keep one.
+    expect(await Promise.all([library.add(hers()), library.add(hers()), library.add(gif)])).toEqual(['kept', 'already', 'kept']);
+    // Redrawn, it is another.
+    expect(await library.add(hers('wool:cream'))).toBe('kept');
+    const list = await open().list();
+    expect(list.map((k) => k.kind)).toEqual(['sticker', 'picture', 'sticker']);
+    expect(list[1]).toMatchObject(gif);
+    await library.remove(list[1].id);
+    expect((await open().list()).map((k) => k.kind)).toEqual(['sticker', 'sticker']);
+    expect(await files.list('agent/library')).toHaveLength(3);
+    for (let i = 2; i < LIBRARY; i++) await library.add(hers(`b${i}`));
+    expect(await library.add(hers('one more'))).toBe('full');
+  });
+
+  it('reach her by name, with whose they are, and leave with their message', async () => {
+    const t = setup([say('That is mine!'), say('Whose is that?'), say('ok')]);
+    const send = (id: string, by: string, byName: string) => t.mind.perceive({ ...message(id, ''), sticker: { ...hers().sticker, by, byName } } as Perception);
+    send('u1', 'juni', 'Juni');
+    await t.ended(1);
+    expect(JSON.stringify(t.requests[0].history)).toContain('They sent your own sticker \\"shy cat\\"');
+    send('u2', 'bree', 'Bree');
+    await t.ended(2);
+    expect(JSON.stringify(t.requests[1].history)).toContain('a sticker Bree drew, \\"shy cat\\"');
+    const [ref] = await t.log.sessions();
+    expect((await t.mind.messages())[0]).toMatchObject({ from: 'user', sticker: { name: 'shy cat' } });
+    expect(transcriptOf(await t.log.read(ref)).text).toContain('[sticker: shy cat]');
+    await t.mind.deleteMessages(['u1', 'u2']);
+    t.mind.perceive(message('u3', 'plain'));
+    await t.ended(3);
+    expect(JSON.stringify(t.requests[2].history)).not.toContain('shy cat');
+    expect(Object.values(withoutDeleted(t.files.dump())).join('')).not.toContain('shy cat');
   });
 });

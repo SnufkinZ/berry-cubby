@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.8.0
+> **Version:** 0.9.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -109,7 +109,8 @@ What is on screen, back to front:
 | What she is doing, at the foot of the conversation (§4.7) | `app/src/shell/activity.tsx` |
 | Pictures in the chat: choosing, preparing, showing (§4.7) | `app/src/shell/pictures.tsx`, `app/src/shell/sendPicture.ts`, `app/src/shell/movingPicture.ts`, `app/src/shell/pictureBytes.ts` |
 | Pictures from the keyboard and the clipboard (§4.7) | `app/src/shell/KeyboardImages.tsx`; on Android `app/modules/keyboard-images` |
-| Her stickers (§4.7) | `app/src/shell/StickerView.tsx` |
+| Stickers in the chat, and the user's own (§4.7) | `app/src/shell/StickerView.tsx`, `app/src/shell/StickerShelf.tsx`, `app/src/shell/keepSticker.ts` |
+| The unread mark on Chat's dock entry (§5.4) | `app/src/shell/unread.ts` |
 | Bundled official rooms (`today`, `me`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand). They are blueprints: each room opens from its head in the room history |
 | Room package source: resolves a bundled room to its head, pins allowed except in her room, page names of existing heads before the first page list, art by hash for block rooms | `app/src/shell/roomHistory.ts` ([design_patch_log.md](../design_patch_log.md) §5.6) |
 | Icon set for dock entries | `app/src/design/icons.tsx` (visual system) |
@@ -325,7 +326,7 @@ interface Conversation {
   /** Prepends earlier messages; resolves false when there are none. */
   loadEarlier(): Promise<boolean>
   /** `pictures` are kept already; with them the text may be empty. */
-  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[]): void
+  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[], sticker?: SentSticker): void
   /** A consent chip was tapped (design_agent §4.6). */
   answer(request: string, granted: boolean): void
   /** An undo notice's Undo was tapped (design_agent §4.5). */
@@ -342,7 +343,7 @@ interface Conversation {
 
 type Message =
   | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string }
-      state?: 'sent' | 'read'; failed?: NoticeCode; pictures?: PictureRef[] }
+      state?: 'sent' | 'read'; failed?: NoticeCode; pictures?: PictureRef[]; sticker?: SentSticker }
   | { id: string; from: 'her'; text: string; at: Date; turn: string
       sticker?: Sticker }                                                   // one bubble, or a sticker
   | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem }
@@ -388,7 +389,10 @@ the user was looking at.
   its message instead: whether it never arrived or the answer broke off, and
   that a tap tries again. The mark goes when a later turn gets through.
 - **While the app is away** nothing runs on time. On return, the bubbles she
-  would have sent meanwhile are there.
+  would have sent meanwhile are there. If she had yet to answer, the time away
+  is taken off her typing, so an answer that comes after a longer absence is
+  shown as soon as it is written. The same holds when the app was closed before
+  she answered. It ends with that turn, or when the user writes again.
 - **A message sent while she is typing stops her.** It is shown at once.
   The bubble being typed and every queued one are withdrawn and never
   shown; the dots stay while she thinks again. The withdrawn text goes
@@ -416,6 +420,11 @@ the user was looking at.
   tap on a sent picture opens it full screen; one whose file is gone says so.
 - **Stickers of hers** stand without a bubble. One that moves plays for about
   8 s, then rests; a tap plays it again. With reduced motion it is still.
+- **The user's own stickers** (design_agent §4.16). In Chat, a long press on a
+  sticker of hers, or on a picture or sticker of theirs, offers to save it
+  beside deleting the message. "Stickers", next to the album and the camera,
+  opens them above the input: a tap sends one at once and leaves the draft
+  alone, a long press offers to remove it.
 - A long press on a picture or a sticker does what it does on the message.
 - **Persistence.** After a restart, `messages` holds the current session's
   messages; `loadEarlier` reads earlier sessions (design_agent §4.7).
@@ -558,6 +567,11 @@ the platform's problem log for her (building system §12).
 - A slot whose room does not exist is omitted and reported.
 - An entry whose room has a page with a pending build of hers shows a small
   mark until each such page has been shown, or its build dropped ([design_block_world.md](design_block_world.md) §5.10.1).
+
+**Unread.** Chat's entry carries a small red mark while the newest message of
+hers has not been on screen, in Chat or in the dialog; the entry's label says so
+too. It lasts over a restart, for messages of the current session (design_agent
+§4.7). The demo has none.
 
 ### 5.5 Page chrome
 
