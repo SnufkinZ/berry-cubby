@@ -29,7 +29,7 @@ export function estimateTokens(text: string): number {
 export function requestTokens(req: Pick<ModelRequest, 'layers' | 'history' | 'tools'>): number {
   const layers = Object.values(req.layers).join('');
   const history = req.history.map(itemText).join('');
-  const pictures = req.history.reduce((sum, item) => sum + (item.type === 'tool-output' ? pictureTokens(item.picture) : 0), 0);
+  const pictures = req.history.reduce((sum, item) => sum + (item.type === 'tool-output' ? pictureTokens(item.picture) : item.type === 'message' ? (item.pictures ?? []).reduce((n, p) => n + pictureTokens(p), 0) : 0), 0);
   return estimateTokens(layers + history + JSON.stringify(req.tools)) + pictures;
 }
 

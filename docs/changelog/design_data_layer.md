@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.2.2
+
+- §5.12: the archive carries the chat's pictures and her stickers. Many pictures make it large.
+
 ## 0.2.1
 
 - §5.12: debug mode's switch and reworded prompts do not travel in the archive. A file made by 0.2.0 that carries the switch still restores, without it.

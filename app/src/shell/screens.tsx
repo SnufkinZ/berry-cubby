@@ -260,7 +260,7 @@ export function ChatScreen() {
                 accessibilityActions={m.from === 'system' ? undefined : [{ name: 'delete', label: t('shell.chat_delete') }]}
                 onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && setSelected(m.id)}
               >
-                <MessageBubble m={m} last={m.id === lastId} />
+                <MessageBubble m={m} last={m.id === lastId} onHold={() => setSelected(m.id)} />
               </Pressable>
               {selected === m.id ? (
                 <View style={{ flexDirection: 'row', gap: space.s, alignSelf: m.from === 'user' ? 'flex-end' : 'flex-start' }}>
@@ -281,7 +281,7 @@ export function ChatScreen() {
         <ActivityRow />
       </ScrollView>
       <View style={{ paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: shell.keyboardUp ? space.s : bottom }}>
-        <Composer onSend={(text) => shell.conversation.send(text, { room: 'chat', page: '' })} />
+        <Composer onSend={(text, pictures) => shell.conversation.send(text, { room: 'chat', page: '' }, pictures)} />
       </View>
       {hasBack ? <BackButton /> : null}
     </KeyboardAvoidingView>

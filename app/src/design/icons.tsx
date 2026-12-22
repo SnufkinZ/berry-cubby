@@ -30,6 +30,12 @@ const ICONS = {
       <Path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
     </>
   ),
+  image: (
+    <>
+      <Path d="M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5" />
+      <Circle cx={15} cy={9.5} r={1.5} />
+    </>
+  ),
   send: <Path d="M4 12l16-7-6 15-2.5-6.5z" />,
   expand: <Path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />,
 } as const;

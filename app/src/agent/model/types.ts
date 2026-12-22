@@ -20,17 +20,23 @@ export interface Meta {
   perception?: string;
   /** Her `say` id, on her message items (design_agent §4.7). */
   message?: string;
+  /** Ids of the bubbles in the text, where they are not simply the message's first, second and so on. */
+  bubbles?: string[];
 }
 
-/** A picture in a tool output. `url` (a data URL) lives only in memory; the log keeps the size (design_agent §4.3.4). */
+/** A picture in a tool output or from the user. `url` (a data URL) lives only in memory; the log keeps the rest (design_agent §4.3.4). */
 export interface Picture {
+  /** Of one the user sent. */
+  id?: string;
+  /** What she wrote down about it. */
+  note?: string;
   url?: string;
   w: number;
   h: number;
 }
 
 export type Item =
-  | { type: 'message'; role: 'user' | 'assistant'; text: string; meta: Meta }
+  | { type: 'message'; role: 'user' | 'assistant'; text: string; /** What the user sent with it. */ pictures?: Picture[]; meta: Meta }
   | { type: 'tool-call'; call: string; name: ToolName; args: string; meta: Meta }
   | { type: 'tool-output'; call: string; ok: boolean; output: string; picture?: Picture; meta: Meta }
   | {

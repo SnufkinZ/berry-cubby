@@ -3,7 +3,7 @@
  * messages across sessions, through the read filter. Ended sessions are
  * cached; the current one is re-read on every search.
  */
-import { readMessages, type LoggedMessage, type SessionLog, type SessionRef } from '../log/sessionLog';
+import { inWords, readMessages, type LoggedMessage, type SessionLog, type SessionRef } from '../log/sessionLog';
 
 export interface ChatHit {
   id: string;
@@ -50,7 +50,7 @@ export class ChatIndex {
     const cached = !live && this.cache.get(ref.session);
     if (cached) return cached;
     const hits = readMessages(await this.log.read(ref)).flatMap((m: LoggedMessage) =>
-      m.from === 'system' ? [] : [{ id: m.id, session: ref.session, from: m.from, text: m.text, at: m.at }],
+      m.from === 'system' ? [] : [{ id: m.id, session: ref.session, from: m.from, text: inWords(m), at: m.at }],
     );
     if (!live) this.cache.set(ref.session, hits);
     return hits;

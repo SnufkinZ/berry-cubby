@@ -77,7 +77,7 @@ function filled(sheets: Sheet[]): Set<string> {
   return cells;
 }
 
-function checkArt(name: string, art: Art, pack: StylePack, out: Finding[]) {
+export function checkArt(name: string, art: Art, pack: StylePack, out: Finding[]) {
   const add = (code: Finding['code'], message: string, fix?: string, severity: Finding['severity'] = 'error') =>
     out.push({ layer: 2, code, severity, art: name, message, ...(fix && { fix }) });
   if (art.grain !== 'block') add('grain', `its grain is "${art.grain}".`, 'Use grain "block".');

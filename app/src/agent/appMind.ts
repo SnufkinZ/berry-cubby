@@ -32,6 +32,11 @@ import { wakeTools } from './wakes/wakeTools';
 import { Wakes } from './wakes/wakes';
 import { buildingTools, deeds } from './tools/app';
 import { memoryTools } from './tools/memoryTools';
+import { pictureTools } from './tools/pictureTools';
+import { stickerTools } from './tools/stickerTools';
+import { PictureStore } from './pictures/pictures';
+import { StickerBook } from './stickers/book';
+import { capabilityFor } from './model/capabilities';
 import { meTools } from './tools/meTools';
 import { presence } from './tools/presence';
 import { demoClient } from '../demo/session';
@@ -42,6 +47,8 @@ import { DEMO } from '../profile/profile';
 export const files = serialized(appFiles());
 const ids = seededRandom(freshSeed());
 
+/** Ids for the pictures they send. */
+export const newPictureId = () => ids.id('p');
 /** Ids for the user's messages (their perception ids). */
 export const newMessageId = () => ids.id('u');
 /** She answers once the user has stopped for this long. */
@@ -76,13 +83,19 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   const clientWith = (on?: typeof link) => (innerVoiceOn() ? withInnerVoice(appModelClient(currentProfile, on), keepThought) : appModelClient(currentProfile, on));
   const client = DEMO ? demoClient() : clientWith(link);
   const log = new SessionLog(files, `agent/${character.id}`, systemClock);
+  const pictures = picturesOf(character);
+  const book = new StickerBook(files, `agent/${character.id}/stickers.json`);
   const store = new MemoryStore(files, `agent/${character.id}/memory`, systemClock);
   /** What layer 4 says, and what it will say from the next session on. */
   let summary = '';
   let latest = '';
+  /** Her stickers, as they were when this session began. */
+  let stickers = '';
+  const readStickers = () => book.line().then((line) => void (stickers = line));
   // In the demo she has lived here a while: no first meeting (design_agent §4.10).
   const loadedSummary = store.summary().then((text) => void (summary = latest = text || (DEMO ? DEMO_KNOWN : ''))).catch(() => undefined);
-  const prompts = () => loadedSummary.then(() => (DEMO ? shippedTexts(character) : currentTexts(character)));
+  const loadedStickers = readStickers();
+  const prompts = () => Promise.all([loadedSummary, loadedStickers]).then(() => (DEMO ? shippedTexts(character) : currentTexts(character)));
   const chat = new ChatIndex(log, () => mind?.currentSession() ?? null);
   const pipeline = new MemoryPipeline({
     log,
@@ -143,10 +156,11 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     stableCallKeys: DEMO,
     innerVoice: innerVoiceOn(),
     hasKey: async () => DEMO || !!(await profileKey(currentProfile())),
-    tools: [...memoryTools(store, chat), ...meTools, ...buildingTools, ...wakeTools(wakes, async (w) => {
+    tools: [...memoryTools(store, chat), ...meTools, ...(DEMO ? [] : [...pictureTools(pictures), ...stickerTools(book)]), ...buildingTools, ...wakeTools(wakes, async (w) => {
       void offerNotifications();
       return noteLine(w, await wakes.list());
     })],
+    pictures,
     deeds,
     wakes: () => wakes.moment(),
     onPassive: (p) => {
@@ -161,12 +175,13 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
     },
     // On a screen that is not a room (Chat, Settings) she stands nowhere.
     body: (room) => (presence.here()?.room === room ? presence.body(room) : undefined),
-    known: () => summary,
+    known: () => [summary, stickers].filter(Boolean).join('\n\n'),
     locale,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     onAppOpened: () => void runIfKeyed(pipeline),
     onSessionOpened: () => {
       summary = latest;
+      void readStickers();
       void runIfKeyed(pipeline);
     },
     // What she remembers stays (§5.6); she can no longer look the words up.
@@ -191,6 +206,16 @@ export function mindFor(character: Character, locale: () => string): AgentMind {
   wakesOf.set(character.id, wakes);
   return mind;
 }
+
+const pictureStores = new Map<string, PictureStore>();
+/** The pictures sent to a character. */
+export function picturesOf(character: Character = currentCharacter()): PictureStore {
+  let store = pictureStores.get(character.id);
+  if (!store) pictureStores.set(character.id, (store = new PictureStore(files, `agent/${character.id}/pictures`)));
+  return store;
+}
+/** Whether the model she thinks with now takes pictures. */
+export const seesPictures = () => capabilityFor(currentProfile().adapter, currentProfile().main).imageInput;
 
 // ─── the memory page (§4.9) ────────────────────────────────────────────────
 

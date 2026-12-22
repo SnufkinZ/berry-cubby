@@ -176,6 +176,28 @@ describe('mind conversation', () => {
     expect(c.activity).toBe('none');
   });
 
+  it('sends pictures with or without words, and shows her sticker in turn or takes it back', async () => {
+    const s = setup();
+    await flush();
+    const at = { room: 'chat', page: '' };
+    s.c.send('  ', at);
+    expect(s.c.messages).toEqual([]);
+    const pictures = [{ id: 'p_1', w: 10, h: 20 }];
+    s.c.send('', at, pictures);
+    expect(s.c.messages).toMatchObject([{ text: '', pictures }]);
+    expect(s.perceived).toMatchObject([{ kind: 'message', text: '', pictures }]);
+    const sticker = { name: 'shy cat', art: { grain: 'block' as const, base: [] } };
+    s.mind.emit({ kind: 'say', message: 'm', text: 'Hee.', turn: 't' });
+    s.mind.emit({ kind: 'sticker', message: 'k', sticker, turn: 't' });
+    s.advance(600);
+    expect(s.c.messages.at(-1)).toMatchObject({ text: 'Hee.' });
+    s.advance(5000);
+    expect(s.c.messages.at(-1)).toMatchObject({ id: 'k#0', from: 'her', sticker });
+    s.mind.emit({ kind: 'sticker', message: 'k2', sticker, turn: 't' });
+    s.c.send('stop', at);
+    expect(s.perceived.at(-1)).toMatchObject({ withdrawn: [{ message: 'k2', from: 0, text: '[sticker: shy cat]' }] });
+  });
+
   it('restores the session after a restart', async () => {
     const s = setup([
       { id: 'u1', from: 'user', text: 'hi', at: '2026-11-28T09:00:00.000Z' },

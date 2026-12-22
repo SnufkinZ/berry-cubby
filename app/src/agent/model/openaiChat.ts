@@ -12,7 +12,7 @@ import { ModelError } from './errors';
 import { guarded, isObject, num, parseEvent, post, requireKey, type Wire } from './http';
 import { readOpenAIError } from './openaiResponses';
 import { redact } from './redact';
-import { closed, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
+import { closed, effortFor, replayable, strictSchema, ToolNames, messageParts, toolOutputText } from './shared';
 import { parseSse, type Transport } from './transport';
 import type { Capability, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
@@ -51,8 +51,12 @@ export function buildChatBody(req: ModelRequest, caps: Capability, names = new T
     if (item.type !== 'tool-output') flushImages();
     switch (item.type) {
       case 'message':
-        if (!item.text) break;
-        if (item.role === 'user') messages.push({ role: 'user', content: item.text });
+        if (!item.text && !item.pictures?.length) break;
+        if (item.role === 'user') {
+          const parts = messageParts(item, caps.imageInput);
+          messages.push({ role: 'user', content: parts.length === 1 && 'text' in parts[0] ? parts[0].text
+            : parts.map((p) => ('url' in p ? { type: 'image_url', image_url: { url: p.url } } : { type: 'text', text: p.text })) });
+        }
         else {
           const last = messages.at(-1);
           const target = last?.role === 'assistant' && !last.tool_calls && !reasoning ? last : assistant();

@@ -1,11 +1,11 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.7.1
+> **Version:** 0.8.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
-> **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/index.ts`
+> **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/modules/keyboard-images/**`, `app/index.ts`
 
 > **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the bar comes in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6). §5.10 is the chrome on block pages; §4.6 and §5.5 now describe pages that are not block pages.
 
@@ -105,7 +105,11 @@ What is on screen, back to front:
 | Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/shell/her.tsx` (view and gestures) |
 | Floating dialog | `app/src/shell/her.tsx` |
 | Bundled shell configuration: room registry, dock, her default place in each room | `app/src/shell/config.ts` |
-| Interim conversation store (§4.7) | `app/src/shell/conversation.ts` |
+| Conversation store (§4.7) | `app/src/shell/conversation.ts` |
+| What she is doing, at the foot of the conversation (§4.7) | `app/src/shell/activity.tsx` |
+| Pictures in the chat: choosing, preparing, showing (§4.7) | `app/src/shell/pictures.tsx`, `app/src/shell/sendPicture.ts`, `app/src/shell/movingPicture.ts`, `app/src/shell/pictureBytes.ts` |
+| Pictures from the keyboard and the clipboard (§4.7) | `app/src/shell/KeyboardImages.tsx`; on Android `app/modules/keyboard-images` |
+| Her stickers (§4.7) | `app/src/shell/StickerView.tsx` |
 | Bundled official rooms (`today`, `me`) | `app/src/rooms/*.room` (compiled like the dev rooms; `generated/` never edited by hand). They are blueprints: each room opens from its head in the room history |
 | Room package source: resolves a bundled room to its head, pins allowed except in her room, page names of existing heads before the first page list, art by hash for block rooms | `app/src/shell/roomHistory.ts` ([design_patch_log.md](../design_patch_log.md) §5.6) |
 | Icon set for dock entries | `app/src/design/icons.tsx` (visual system) |
@@ -313,25 +317,34 @@ dock.
 interface Conversation {
   /** Oldest first. Only delivered bubbles; deleted messages are left out. */
   messages: Message[]
-  /** Her typing indicator: on while a bubble is being "typed" (below). */
-  typing: boolean
+  /** What she is doing, as far as anyone can tell (below). */
+  activity: 'none' | 'typing' | 'working' | 'reconnecting'
+  /** What she says she is busy with, in her words; may be empty. */
+  doing: string
   status: MindStatus             // design_agent §4.1
   /** Prepends earlier messages; resolves false when there are none. */
   loadEarlier(): Promise<boolean>
-  send(text: string, context: { room: string; page: string }): void
+  /** `pictures` are kept already; with them the text may be empty. */
+  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[]): void
   /** A consent chip was tapped (design_agent §4.6). */
   answer(request: string, granted: boolean): void
   /** An undo notice's Undo was tapped (design_agent §4.5). */
   undo(notice: string): void
   /** Sends a kept message again after a failure notice. */
   retry(message: string): void
+  /** The user is typing: she waits. */
+  composing(): void
+  /** The app was away for `ms`: what she had yet to send in that time is there. */
+  catchUp(ms: number): void
   delete(ids: string[]): Promise<void>
   subscribe(listener: () => void): () => void
 }
 
 type Message =
-  | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string } }
-  | { id: string; from: 'her'; text: string; at: Date; turn: string }      // one bubble
+  | { id: string; from: 'user'; text: string; at: Date; context?: { room: string; page: string }
+      state?: 'sent' | 'read'; failed?: NoticeCode; pictures?: PictureRef[] }
+  | { id: string; from: 'her'; text: string; at: Date; turn: string
+      sticker?: Sticker }                                                   // one bubble, or a sticker
   | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem }
 
 type SystemItem =
@@ -351,23 +364,42 @@ the user was looking at.
   platform has run or dropped the stored call. `status` mirrors the mind's.
 - **Bubbles.** Her `say` is split at blank lines; each part is one bubble
   with its own id. Bubbles are delivered one at a time from a queue. While a
-  bubble waits, `typing` is on for `clamp(length / cps, 0.6 s, 6 s)`, where
+  bubble waits, `activity` is `typing` for `clamp(length / cps, 0.6 s, 6 s)`, where
   `cps` is the persona's typing speed for the UI language; the persona's
   pause separates bubbles. In the demo she types three times as fast,
   `clamp(length / 3cps, 0.3 s, 2 s)`, with 0.4 s between bubbles
-  (design_agent §4.10). `say-delta` only turns `typing` on; live text is
-  never shown. When the queue is empty and no turn runs, `typing` is off.
+  (design_agent §4.10). Live text is
+  never shown. She holds a bubble while the user has typed within 2 s, for
+  15 s at most.
+- **What she is doing** shows at the foot of the conversation:
+  - `typing`, three moving dots: a bubble waits, or the model has her request
+    and she is thinking or speaking;
+  - `working`, once she uses a work tool or says what she is busy with
+    (design_agent §4.5): her figure lays blocks, with her own words (`doing`)
+    beside it. What she says first is typed before the work shows;
+  - `reconnecting`: a line of text while a dropped connection is tried again;
+  - `none`: no turn runs, or the message has not reached the model yet.
+
+  With reduced motion these stand still.
+- **How far a message got.** The user's last message, while nothing follows it,
+  says that it was sent, or read once the provider has accepted the request
+  with it. Read does not promise an answer (design_agent §5.2). A failure
+  (`unreachable`, `provider-busy`, `rate-limited`, `reply-failed`) is marked on
+  its message instead: whether it never arrived or the answer broke off, and
+  that a tap tries again. The mark goes when a later turn gets through.
+- **While the app is away** nothing runs on time. On return, the bubbles she
+  would have sent meanwhile are there.
 - **A message sent while she is typing stops her.** It is shown at once.
   The bubble being typed and every queued one are withdrawn and never
-  shown; `typing` stays on while she thinks again. The withdrawn text goes
+  shown; the dots stay while she thinks again. The withdrawn text goes
   to her with the message, and she answers with both in mind, as a person
   who stops mid-sentence and starts over (design_agent §4.1, §5.2).
   Bubbles already delivered stay, and so do system items.
 - **System items** are styled as the system, never as her, and sit after the
   message they belong to (`replyTo`), or at the end:
-  - a **notice** (`no-key`, `bad-key`, `unreachable`, `rate-limited`,
-    `budget-reached`, `reply-failed`) in the system's voice. `no-key` and
-    `bad-key` link to settings. A notice with `retry` offers Retry, which
+  - a **notice** (`no-key`, `bad-key`, `budget-reached`) in the system's
+    voice; the other failures only when their message is not shown. `no-key`
+    and `bad-key` link to settings. A notice with `retry` offers Retry, which
     resends that message;
   - **consent** chips, Allow and Decline, under her question. An answered
     chip shows its answer; an expired one is disabled;
@@ -376,6 +408,15 @@ the user was looking at.
   - the **helpline card**, at most one per user message;
   - in debug mode, a small line for each use of her memory (design_agent
     §4.9). Otherwise it is not shown.
+- **Pictures.** A button left of the input offers the album and the camera; on
+  Android the keyboard's stickers and GIFs go in too, and on web a pasted
+  picture. Up to 4 wait above the input, each removable, and go with the next
+  message, with or without words. How they are prepared and kept is
+  design_agent §4.14. A model that takes no images is named before sending. A
+  tap on a sent picture opens it full screen; one whose file is gone says so.
+- **Stickers of hers** stand without a bubble. One that moves plays for about
+  8 s, then rests; a tap plays it again. With reduced motion it is still.
+- A long press on a picture or a sticker does what it does on the message.
 - **Persistence.** After a restart, `messages` holds the current session's
   messages; `loadEarlier` reads earlier sessions (design_agent §4.7).
   Deleted messages never reappear.
@@ -626,8 +667,9 @@ this section uses: peeking, standing, walking, being dragged and pinned;
 - Opens over the current page when her figure or any `me` node is tapped.
 - **Scrim:** the whole window under a `chrome-scrim` dark layer (dark gray,
   semi-transparent), so the room recedes but stays visible.
-- **Layout**, bottom up: the input row (text input, microphone, an "open
-  Chat" button), and above it the recent history in a scrolling column
+- **Layout**, bottom up: the input row (picture button, text input, then the
+  microphone, or send once there is something to send, and an "open Chat"
+  button), and above it the recent history in a scrolling column
   beside her standing figure (size `l`, at the end edge).
 - **History:** the latest messages of the shared conversation, newest at the
   bottom; the column is at most 60% of the window height and its top edge
@@ -655,7 +697,8 @@ this section uses: peeking, standing, walking, being dragged and pinned;
 
 Chat is a platform room at `/chat` and the last dock entry; it is a base when
 opened from the dock and a pushed page when opened from the dialog. It shows the full
-conversation with the same input; later it also hosts groups and friends.
+conversation with the same input, with the time above a message that comes on a
+new day or half an hour after the one before; later it also hosts groups and friends.
 The peeking figure is not shown there. The input stays above the keyboard. Its
 content is the chat design's.
 
@@ -707,8 +750,8 @@ adds floats above it in the navigation band (block world §5.8).
 
 **Where her page starts.** Her page's origin (`x 0`, `y 0` of a root
 canvas, the first row of a flow page) is the top edge of the screen, behind
-the status bar. Her art there is visible; nothing of hers there can be
-tapped where the band covers it (hit priority, block world §5.5).
+the status bar. Her art there is visible, and works where no button of the
+band is over it (hit priority, block world §5.5).
 
 **The covered area.** Two numbers, in blocks, rounded up:
 
@@ -900,7 +943,7 @@ band, and their scenery (wall, window, sky) runs under both.
 | Her body released or moved over the dock, back button or profile button | Slides to the nearest free place |
 | Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
-| A functional block of hers under a band (§5.10) | The band keeps the tap; the checker warns (an error on official rooms) |
+| A functional block of hers under a band (§5.10) | The band's buttons and the bar keep the tap; the checker warns (an error on official rooms) |
 | A pack without `chrome` colours or skins (§5.10) | The `smooth` bar with the visual system's chrome tokens; the pack gate fails official packs |
 
 **Navigation acceptance cases** (model and routed tests live in
@@ -969,7 +1012,7 @@ and [the building system](../design_building_system.md).
   the notice and history entry for each.
 - Her side calling `move`, and how she reacts to `BodyEvent`s.
 - Persisting the room registry, the dock and her body's placements.
-- Chat's content, groups and friends; her replies.
+- Groups and friends in Chat.
 - Wide screens: the dock as a side rail, the dialog beside the room.
 - Phone landscape.
 - A night look for the bar and top band (§5.10).

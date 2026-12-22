@@ -6,6 +6,8 @@ import type { Json } from '../protocol';
 import type { TypeName } from '../protocol/persistence';
 import type { HistoryEntry } from '../history/types';
 import type { MemoryAct } from './memory/acts';
+import type { PictureRef } from './pictures/pictures';
+import type { Sticker } from './stickers/book';
 import type { BodyEvent } from '../shell/body';
 
 export type Perception =
@@ -16,6 +18,8 @@ export type Perception =
       text: string;
       at: string;
       context: { room: string; page: string };
+      /** What they sent with it, or alone. */
+      pictures?: PictureRef[];
       /** Her bubbles the user wrote over (§4.1). */
       withdrawn?: Withdrawn[];
     }
@@ -70,6 +74,8 @@ export type MindEvent =
   | { kind: 'doing'; text: string }
   | { kind: 'say-delta'; message: string; text: string }
   | { kind: 'say'; message: string; text: string; turn: string }
+  /** She sent a sticker, as a message of its own. */
+  | { kind: 'sticker'; message: string; sticker: Sticker; turn: string }
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
   /** She used her memory; shown in debug mode only. */
   | { kind: 'memory'; id: string; act: MemoryAct }

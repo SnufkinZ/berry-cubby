@@ -2,6 +2,10 @@
 
 Source: [design_visual_system.md](../ui/design_visual_system.md)
 
+## 0.3.6
+
+- The icon set gains `image`, for the chat's picture button.
+
 ## 0.3.5
 
 - §4.3: `Input` gains `height`: a multi-line field that scrolls inside (used for her prompts).

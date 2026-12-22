@@ -73,6 +73,7 @@ export class CrisisFloor {
   }
 
   private async moderate(id: string, text: string) {
+    if (!text.trim()) return;
     const flagged = await this.h.moderate?.(text).catch(() => null);
     if (flagged === null || flagged === undefined) return;
     const m = this.messages.get(id);

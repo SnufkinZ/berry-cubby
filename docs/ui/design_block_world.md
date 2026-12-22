@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.7.1
+> **Version:** 0.7.2
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -1080,7 +1080,8 @@ the grid.
   and the index of its sheet in the art's current stack, both absent on an
   empty cell. She can look up the block's properties (§4.2.1).
 - **Hit priority, highest first:**
-  1. the platform bands (§5.8);
+  1. the platform bands' own buttons and the bar (§5.8); beside them a tap
+     reaches the page;
   2. `me`;
   3. her controls and `tap-area`s, topmost first;
   4. art, which passes taps through.

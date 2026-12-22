@@ -10,7 +10,7 @@ import { capabilityFor } from './capabilities';
 import { ModelError, type ModelErrorKind } from './errors';
 import { dataUrl, guarded, isObject, num, parseEvent, post, requireKey, type ErrorInfo, type Wire } from './http';
 import { redact } from './redact';
-import { closed, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
+import { closed, effortFor, replayable, strictSchema, ToolNames, messageParts, toolOutputText } from './shared';
 import { parseSse, type Transport } from './transport';
 import type { Capability, Item, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
@@ -35,12 +35,12 @@ export function buildMessagesBody(req: ModelRequest, caps: Capability, names = n
 
   const messages: { role: 'user' | 'assistant'; content: Wire[] }[] = [];
   for (const item of replayable(req.history, 'anthropic-messages', req.model, caps)) {
-    const block = itemToBlock(item, names, caps.imageInput);
-    if (!block) continue;
+    const blocks = item.type === 'message' ? messageBlocks(item, caps.imageInput) : [itemToBlock(item, names, caps.imageInput)].filter((b) => b !== null);
+    if (!blocks.length) continue;
     const role = roleOf(item);
     const last = messages.at(-1);
-    if (last?.role === role) last.content.push(block);
-    else messages.push({ role, content: [block] });
+    if (last?.role === role) last.content.push(...blocks);
+    else messages.push({ role, content: blocks });
   }
   const tail = messages.at(-1)?.content.at(-1);
   if (tail) tail.cache_control = CACHE;
@@ -79,9 +79,16 @@ function roleOf(item: Item): 'user' | 'assistant' {
   }
 }
 
-function itemToBlock(item: Item, names: ToolNames, images: boolean): Wire | null {
+function messageBlocks(item: Extract<Item, { type: 'message' }>, images: boolean): Wire[] {
+  return messageParts(item, images).flatMap((p): Wire[] => {
+    if ('text' in p) return [{ type: 'text', text: p.text }];
+    const image = dataUrl(p.url);
+    return image ? [{ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } }] : [];
+  });
+}
+
+function itemToBlock(item: Exclude<Item, { type: 'message' }>, names: ToolNames, images: boolean): Wire | null {
   switch (item.type) {
-    case 'message':
     case 'summary':
       return item.text ? { type: 'text', text: item.text } : null;
     case 'tool-call':

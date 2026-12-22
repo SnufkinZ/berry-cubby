@@ -41,10 +41,22 @@ jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', regionCode: 'US' }],
   getCalendars: () => [{ timeZone: 'UTC', uses24hourClock: false }],
 }));
+// The album and the phone's image tools: one picture, drawn anew at most 1568 wide.
+jest.mock('expo-image', () => ({ Image: () => null }));
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///photo.jpg' }] }) }));
+jest.mock('expo-image-manipulator', () => {
+  const context = (w: number): object => ({
+    renderAsync: async () => ({ width: w, height: w / 2, saveAsync: async () => ({ width: w, height: w / 2, base64: '/9j/SMALL' }) }),
+  });
+  return { ImageManipulator: { manipulate: (_uri: string, o: { maxWidth: number }) => context(Math.min(4000, o.maxWidth)) }, SaveFormat: { JPEG: 'jpeg', WEBP: 'webp' } };
+});
+jest.mock('../pictureBytes', () => ({ letGo: () => undefined, sweepCopies: () => undefined, pictureBytes: async () => Uint8Array.of(0xff, 0xd8, 0xff) }));
 jest.mock('../../agent/log/appFiles', () => ({ appFiles: () => jest.requireActual('../../agent/log/files').memoryFiles() }));
 // Without words to say there is no key, and nothing is asked of a model.
 let mockSays: string | null = null;
+const mockAsked: { history: unknown[] }[] = [];
 async function* mockStream(req: { history: unknown[] }) {
+  mockAsked.push(req);
   // Her own turns, such as the greeting, say something else.
   yield { kind: 'message', text: JSON.stringify(req.history.at(-1)).includes('are you there?') ? mockSays : 'Hm.' };
   yield { kind: 'done', stop: 'end' };
@@ -203,6 +215,16 @@ async function expectRoomForKeyboard(testID: string) {
   await waitFor(() => expect(padding()).toBe(0));
 }
 
+/** The timer that waits for a quiet conversation would keep Jest running. */
+function unrefLongTimers() {
+  const real = setTimeout;
+  return jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+    const timer = real(fn, ms);
+    if ((ms ?? 0) > 60_000) timer.unref();
+    return timer;
+  }) as typeof setTimeout);
+}
+
 describe('navigation shell (design_navigation §5)', () => {
   it('opens on Today with the dock; checks a task; the add sheet hides the dock and adds a task', async () => {
     const r = await launch();
@@ -329,13 +351,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
     await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
     mockSays = 'Here all along.';
-    // The timer that waits for a quiet conversation would keep Jest running.
-    const real = setTimeout;
-    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
-      const timer = real(fn, ms);
-      if ((ms ?? 0) > 60_000) timer.unref();
-      return timer;
-    }) as typeof setTimeout);
+    const timers = unrefLongTimers();
     try {
       await fireEvent.changeText(screen.getByLabelText('Message'), 'are you there?');
       await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
@@ -346,6 +362,33 @@ describe('navigation shell (design_navigation §5)', () => {
       await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
       // There at once: it was not waiting for Chat to open.
       expect(screen.getByText('Here all along.')).toBeOnTheScreen();
+    } finally {
+      mockSays = null;
+      timers.mockRestore();
+    }
+  }, 40_000);
+
+  it('sends a picture without words, made small first', async () => {
+    const r = await launch();
+    await activate(screen.getAllByRole('button', { name: 'Talk to Juni' })[0]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Open Chat' }));
+    await waitFor(() => expect(r.getPathname()).toBe('/chat'), { timeout: 15000 });
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a picture' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Photos' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove this picture' })).toBeOnTheScreen());
+    mockSays = 'Nice.';
+    mockAsked.length = 0;
+    const timers = unrefLongTimers();
+    try {
+      await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+      await act(async () => void (await new Promise((done) => setTimeout(done, 200))));
+      expect(screen.getByRole('button', { name: /A picture you sent/ })).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Remove this picture' })).toBeNull();
+      // She waits 2 s for more before she reads it.
+      await act(async () => void (await new Promise((done) => setTimeout(done, 4000))));
+      expect(JSON.stringify(mockAsked)).toContain('data:image/jpeg;base64,/9j/SMALL');
+      expect(JSON.stringify(mockAsked)).toContain('"w":1568,"h":784');
     } finally {
       mockSays = null;
       timers.mockRestore();

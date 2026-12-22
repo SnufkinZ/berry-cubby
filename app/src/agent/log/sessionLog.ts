@@ -8,8 +8,9 @@
 import type { Clock } from '../foundation/clock';
 import { bubbleId, bubbles, type Deed, type ItemState, type NoticeCode, type Perception, type TurnEndReason, type Withdrawn } from '../mind';
 import { memoryAct, type MemoryAct } from '../memory/acts';
-import type { Effort, Item } from '../model/types';
+import type { Effort, Item, Picture } from '../model/types';
 import type { ConsentTarget, UndoAction } from '../tools/deeds';
+import type { Sticker } from '../stickers/book';
 import type { Files } from './files';
 
 export type LogLine =
@@ -32,6 +33,10 @@ export type LogLine =
   | { t: 'deleted'; at: string; ids: string[] }
   /** The model got these messages (navigation §4.7). */
   | { t: 'read'; at: string; ids: string[] }
+  /** She wrote down what a picture shows. */
+  | { t: 'pictured'; at: string; picture: string; text: string }
+  /** A sticker she sent, whole. */
+  | { t: 'sticker'; at: string; turn: string; message: string; sticker: Sticker }
   /** One sampling request, for the trace (§4.9). `layers` are estimated tokens. */
   | { t: 'sample'; turn: string; at: string; ms: number; model: string; effort: Effort; layers: Record<string, number>; outcome: string }
   /** What moderation said of a message (§5.8). */
@@ -53,12 +58,15 @@ export interface SessionRef {
 
 /** A message as the user sees it, after the read filter. */
 export type LoggedMessage =
-  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string }; read?: true }
-  | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number }
+  | { id: string; from: 'user'; text: string; at: string; context?: { room: string; page: string }; read?: true; pictures?: Picture[] }
+  | { id: string; from: 'her'; text: string; at: string; turn: string; message: string; index: number; sticker?: Sticker }
   | { id: string; from: 'system'; at: string; code: NoticeCode; replyTo?: string; region?: string | null; /** A later turn got through. */ over?: true }
   | { id: string; from: 'system'; at: string; act: MemoryAct }
   | { id: string; from: 'system'; at: string; consent: ConsentLine; state: ItemState }
   | { id: string; from: 'system'; at: string; undo: UndoLine; state: ItemState; restore?: boolean };
+
+/** The turn of items a session took over from the one before: copies, shown and learned from where they were said. */
+export const CARRIED = 'carried';
 
 /** A session ends after 3 hours idle, or at the local 04:00 day boundary (§4.7). */
 export const IDLE_MS = 3 * 60 * 60 * 1000;
@@ -153,6 +161,7 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
   }
   const answers = new Map(lines.flatMap((l) => (l.t === 'consent-answer' ? [[l.request, l.granted] as const] : [])));
   const read = new Set(lines.flatMap((l) => (l.t === 'read' ? l.ids : [])));
+  const notes = pictureNotes(lines);
   const undone = new Set(lines.flatMap((l) => (l.t === 'undone' ? [l.notice] : [])));
   const worked = new Set(lines.flatMap((l) => (l.t === 'item' && l.item.type === 'tool-output' && l.item.ok ? [l.item.call] : [])));
   const out: LoggedMessage[] = [];
@@ -175,11 +184,15 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
     } else if (line.t === 'perceived') {
       const p = line.perception;
       if (p.kind !== 'message') continue;
-      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context, ...(read.has(p.id) && { read: true as const }) });
+      if (!deleted.has(p.id)) out.push({ id: p.id, from: 'user', text: p.text, at: p.at, context: p.context, ...(read.has(p.id) && { read: true as const }), ...(p.pictures && { pictures: noted(p.pictures, notes) }) });
+    } else if (line.t === 'sticker') {
+      const { message, turn, at, sticker } = line;
+      const id = bubbleId(message, 0);
+      if (!withdrawnFrom.has(message) && !deleted.has(id) && !deleted.has(message)) out.push({ id, from: 'her', text: '', at, turn, message, index: 0, sticker });
     } else if (line.t === 'item' && line.item.type === 'tool-call') {
       const act = worked.has(line.item.call) ? memoryAct(line.item.name, line.item.args) : undefined;
       if (act) held.push({ id: memoryActId(line.item), from: 'system', at: line.item.meta.at, act });
-    } else if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'assistant' && line.item.meta.message) {
+    } else if (line.t === 'item' && line.item.type === 'message' && line.item.role === 'assistant' && line.item.meta.message && line.item.meta.turn !== CARRIED) {
       const { message, turn, at } = line.item.meta;
       const cut = withdrawnFrom.get(message) ?? Infinity;
       bubbles(line.item.text).forEach((text, index) => {
@@ -194,6 +207,19 @@ export function readMessages(lines: LogLine[]): LoggedMessage[] {
 }
 
 export const memoryActId = (call: Extract<Item, { type: 'tool-call' }>) => `memory:${call.meta.turn}:${call.call}`;
+
+const pictureNotes = (lines: LogLine[]) => new Map(lines.flatMap((l) => (l.t === 'pictured' ? [[l.picture, l.text] as const] : [])));
+const noted = (pictures: Picture[], notes: ReadonlyMap<string, string>): Picture[] =>
+  pictures.map((p) => (p.id && notes.has(p.id) ? { ...p, note: notes.get(p.id) } : p));
+
+export type Said = Extract<LoggedMessage, { from: 'user' | 'her' }>;
+export const isSaid = (m: LoggedMessage): m is Said => m.from !== 'system';
+
+/** A message in words, for her search and her memory: what was sent besides words is named. */
+export function inWords(m: Said): string {
+  const more = m.from === 'user' ? (m.pictures ?? []).map((p) => `[picture ${p.id}${p.note ? `: ${p.note}` : ''}]`) : m.sticker ? [`[sticker: ${m.sticker.name}]`] : [];
+  return [m.text, ...more].filter(Boolean).join(' ');
+}
 
 /** A helpline card sits under its message and its answer, however late it came (§5.8). */
 export function helplinePlace(list: { id: string; from: string }[], replyTo: string | undefined): number {
@@ -227,13 +253,52 @@ export function readHistory(lines: LogLine[], options: { ignoreCompaction?: bool
     }
   }
   for (const line of lines.slice(start)) if (line.t === 'item') history.push(line.item);
-  return history.filter((item) => !isDeleted(item, deleted));
+  const notes = pictureNotes(lines);
+  const gone = deletedPictures(lines, deleted);
+  return history.flatMap((item): Item[] => {
+    if (item.type === 'tool-call') return [withoutNote(item, gone)];
+    if (item.type !== 'message') return [item];
+    const ids = saidIds(item);
+    const kept = ids.filter((id) => !isGone(id, deleted));
+    if (ids.length && !kept.length) return [];
+    if (kept.length < ids.length) return [{ ...item, text: bubbles(item.text).filter((_, n) => !isGone(ids[n], deleted)).join('\n\n'), meta: { ...item.meta, bubbles: kept } }];
+    return [item.pictures ? { ...item, pictures: noted(item.pictures, notes) } : item];
+  });
 }
 
-function isDeleted(item: Item, deleted: Set<string>): boolean {
-  if (item.type !== 'message') return false;
-  const id = item.role === 'user' ? item.meta.perception ?? item.meta.message : item.meta.message;
-  return !!id && (deleted.has(id) || deleted.has(id.split('#')[0]));
+/** The ids the user may delete an item by: the message, or each bubble of hers. */
+function saidIds(item: Extract<Item, { type: 'message' }>): string[] {
+  const { perception, message, bubbles: ids } = item.meta;
+  if (item.role === 'user') return perception ?? message ? [(perception ?? message)!] : [];
+  if (!message) return [];
+  if (ids) return ids;
+  // Carried over before `bubbles` was kept: named by its first bubble.
+  const [base, first = '0'] = message.split('#');
+  return bubbles(item.text).map((_, n) => bubbleId(base, Number(first) + n));
+}
+
+const isGone = (id: string, deleted: ReadonlySet<string>) => deleted.has(id) || deleted.has(id.split('#')[0]);
+
+const itemsOf = (lines: LogLine[]) => lines.flatMap((l) => (l.t === 'item' ? [l.item] : l.t === 'compaction' ? l.items : []));
+
+/** Whether a copy of one of these messages stands in the session, not deleted yet. */
+export function repeats(lines: LogLine[], id: string): boolean {
+  const deleted = new Set(lines.flatMap((l) => (l.t === 'deleted' ? l.ids : [])));
+  return !isGone(id, deleted) && itemsOf(lines).some((i) => i.type === 'message' && saidIds(i).includes(id));
+}
+
+/** The pictures of deleted messages. */
+export function deletedPictures(lines: LogLine[], deleted: ReadonlySet<string> = new Set(lines.flatMap((l) => (l.t === 'deleted' ? l.ids : [])))): Set<string> {
+  if (!deleted.size) return new Set();
+  const sent = lines.flatMap((l) => (l.t === 'perceived' && l.perception.kind === 'message' && deleted.has(l.perception.id) ? l.perception.pictures ?? [] : []));
+  const copied = itemsOf(lines).flatMap((i) => (i.type === 'message' && i.pictures && saidIds(i).some((id) => deleted.has(id)) ? i.pictures : []));
+  return new Set([...sent, ...copied].flatMap((p) => (p.id ? [p.id] : [])));
+}
+
+/** Her note of a deleted picture says what was in it. */
+export function withoutNote(call: Extract<Item, { type: 'tool-call' }>, gone: ReadonlySet<string>): Extract<Item, { type: 'tool-call' }> {
+  const picture = call.name === 'picture.note' ? [...gone].find((id) => call.args.includes(id)) : undefined;
+  return picture ? { ...call, args: JSON.stringify({ picture, text: GONE }) } : call;
 }
 
 const GONE = '-';
@@ -246,7 +311,7 @@ const GONE = '-';
  */
 export function withoutDeleted(files: Record<string, string>): Record<string, string> {
   const parsed = new Map<string, unknown[]>();
-  const byCharacter = new Map<string, { ids: Set<string>; words: Set<string> }>();
+  const byCharacter = new Map<string, { ids: Set<string>; words: Set<string>; pictures: Set<string> }>();
   for (const [path, text] of Object.entries(files)) {
     const who = /^agent\/([^/]+)\/sessions\/.+\.jsonl$/.exec(path)?.[1];
     if (!who) continue;
@@ -258,31 +323,33 @@ export function withoutDeleted(files: Record<string, string>): Record<string, st
       }
     });
     parsed.set(path, lines);
-    const gone = byCharacter.get(who) ?? { ids: new Set(), words: new Set() };
+    const gone = byCharacter.get(who) ?? { ids: new Set(), words: new Set(), pictures: new Set() };
     byCharacter.set(who, gone);
     const here = new Set(lines.flatMap((l) => (l.t === 'deleted' ? l.ids : [])));
     here.forEach((id) => gone.ids.add(id));
+    deletedPictures(lines, here).forEach((id) => gone.pictures.add(id));
     const shown = readMessages(lines.filter((l) => l.t !== 'deleted'));
     // A word or two may be anyone's; only something longer is looked for elsewhere.
     for (const m of shown) if (m.from !== 'system' && here.has(m.id) && m.text.length >= 4) gone.words.add(m.text);
   }
   const out = { ...files };
   for (const [path, lines] of parsed) {
-    const { ids, words } = byCharacter.get(path.split('/')[1])!;
+    const { ids, words, pictures } = byCharacter.get(path.split('/')[1])!;
     if (!ids.size) continue;
     const quoted = (text: string) => [...words].reduce((t, w) => t.split(w).join(GONE), text);
     const item = (i: Item): Item => {
+      if (i.type === 'tool-call') return withoutNote(i, pictures);
       if (i.type === 'tool-output') return { ...i, output: quoted(i.output) };
       if (i.type !== 'message') return i;
-      if (isDeleted(i, ids)) return { ...i, text: GONE };
-      const { message } = i.meta;
-      if (i.role !== 'assistant' || !message) return i;
-      const kept = bubbles(i.text);
-      return kept.some((_, n) => ids.has(bubbleId(message, n))) ? { ...i, text: kept.map((b, n) => (ids.has(bubbleId(message, n)) ? GONE : b)).join('\n\n') } : i;
+      const said = saidIds(i);
+      if (!said.some((id) => isGone(id, ids))) return i;
+      if (i.role === 'user') return { ...i, text: GONE, ...(i.pictures && { pictures: i.pictures.map(({ note: _, ...p }) => p) }) };
+      return { ...i, text: bubbles(i.text).map((b, n) => (isGone(said[n], ids) ? GONE : b)).join('\n\n') };
     };
     out[path] = (lines as LogLine[]).map((line): LogLine => {
       if (line.t === 'item') return { ...line, item: item(line.item) };
       if (line.t === 'compaction') return { ...line, items: line.items.map(item) };
+      if (line.t === 'pictured' && pictures.has(line.picture)) return { ...line, text: GONE };
       if (line.t === 'perceived' && line.perception.kind === 'message' && ids.has(line.perception.id)) return { ...line, perception: { ...line.perception, text: GONE } };
       return line;
     }).map((line) => JSON.stringify(line) + '\n').join('');

@@ -32,6 +32,7 @@
       "expo-secure-store",
       ["expo-notifications", { "enableRemoteNotifications": false }],
       "react-native-audio-api",
+      ["expo-image-picker", { "photosPermission": "Choose pictures to show your companion.", "cameraPermission": "Take a picture to show your companion.", "microphonePermission": false }],
       "expo-asset"
     ]
   }

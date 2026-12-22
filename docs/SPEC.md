@@ -297,7 +297,10 @@ The original design's task cards, timers, badges, progress rings, calendar views
 
 ### Service floors (required whatever her personality)
 
-Personality decides **how** she does things, not **whether** she does them.
+Personality decides **how** she does things, not **whether** she does the ones below.
+What she says is hers: in a mood she may leave a message on read. The app shows
+that she read it, so it never looks like a failure. She never does it when the
+user may be in trouble (§8).
 
 1. **Lay out page UI correctly.**
 2. **No obvious forgetting, hallucination or errors.** The more important the matter, the less room for error.

@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.10
+
+- §3: `shell.message_*`, `shell.working`, `shell.reconnecting`, `shell.picture_*` and `shell.sticker` for the chat.
+
 ## 0.2.9
 
 - §3: `demo.*` holds the demo's bar, hints and notices; the script's lines are not keys.

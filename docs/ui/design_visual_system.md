@@ -1,7 +1,7 @@
 # Visual System (Design Tokens and Base Components)
 
 > **Scope:** The app's design tokens (color, type, spacing, radius, shadow, motion) and themes, the readability and quota rules every room is checked against, how much each room type exposes, and the defaults and token mapping of the first base components.
-> **Version:** 0.3.5
+> **Version:** 0.3.6
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §5, §6, §13; [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_visual_system.md`
@@ -156,7 +156,7 @@ system font; there, roles on the `display` font use the system font at weight
 | `animate` | `pop`, `sparkle` (all rooms); `wiggle`, `float` (her room only) |
 | `limits` | `fontScaleMax` 2.0 (largest honored system text-size multiplier) · `minTextSize` 13 · `minTouch` 44 · contrast: small text 4.5, large text 3.0, controls 3.0 |
 
-Navigation chrome uses the `chrome` material tokens: `scrim` (ink at 72%), `dock` (raised surface at 78%), `dockSolid` (94%) and `button` (88%). Dock and header icons come from `app/src/design/icons.tsx`; the shell supplies localized accessibility labels.
+Navigation chrome uses the `chrome` material tokens: `scrim` (ink at 72%), `dock` (raised surface at 78%), `dockSolid` (94%) and `button` (88%). Dock, header and input-row icons (`image` adds a picture) come from `app/src/design/icons.tsx`; the shell supplies localized accessibility labels.
 
 A pinned body displays the 16-unit `pin` icon in `ink` on a rounded
 `surface-raised` background. Its button label also announces the pinned state.

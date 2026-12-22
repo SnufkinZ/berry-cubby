@@ -1,5 +1,5 @@
 /** The trace (design_agent §4.9): each turn of a session, from its log alone. */
-import { readHistory, type LogLine } from '../log/sessionLog';
+import { deletedPictures, readHistory, withoutNote, type LogLine } from '../log/sessionLog';
 import { redact } from '../model/redact';
 
 export interface TraceSample {
@@ -32,6 +32,7 @@ export function traceOf(lines: LogLine[]): TraceTurn[] {
   const turns: TraceTurn[] = [];
   // The read filter: nothing of a deleted message is shown.
   const kept = new Set(readHistory(lines, { ignoreCompaction: true }));
+  const gone = deletedPictures(lines);
   let open: TraceTurn | undefined;
   let usage: TraceSample['usage'];
   for (const line of lines) {
@@ -42,9 +43,9 @@ export function traceOf(lines: LogLine[]): TraceTurn[] {
       // A request's usage is written just before it.
       open.samples.push({ at: line.at, ms: line.ms, model: line.model, effort: line.effort, outcome: line.outcome, layers: line.layers, ...(usage && { usage }) });
       usage = undefined;
-    } else if (line.t === 'item' && kept.has(line.item)) {
+    } else if (line.t === 'item' && (line.item.type === 'tool-call' || kept.has(line.item))) {
       const { item } = line;
-      if (item.type === 'tool-call') open.tools.push({ name: item.name, args: redact(item.args) });
+      if (item.type === 'tool-call') open.tools.push({ name: item.name, args: redact(withoutNote(item, gone).args) });
       else if (item.type === 'tool-output') {
         const call = open.tools.find((x) => x.output === undefined);
         if (call) Object.assign(call, { ok: item.ok, output: redact(item.output), ...(line.ms !== undefined && { ms: line.ms }) });

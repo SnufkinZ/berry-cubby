@@ -1,7 +1,7 @@
 # Her View, the Checker and the Size Classifier
 
 > **Scope:** The on-device machinery between her and a room. It covers: the trial render that lays a room out without showing it; her view of a room, as text; the checker that every structural patch (hers, and the user's from arrange mode) passes before it is committed, in three layers (structure, vocabulary and art, rendered layout); the findings she reads back; and the size classifier that decides whether her change is small or major.
-> **Version:** 0.3.0
+> **Version:** 0.3.1
 > **Status:** Built, but the optional visual review (§4.7)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [design_building_system.md](design_building_system.md) §11–§15; [design_block_world.md](ui/design_block_world.md) §4.10, §7.1, §7.2; [design_renderer.md](ui/design_renderer.md) §4.1, §4.4, §5.3; [design_patch_log.md](design_patch_log.md) §4.4, §4.6, §5.2; [design_data_layer.md](design_data_layer.md) §4.1, §4.4; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.3; [design_agent.md](design_agent.md) §4.5, §4.6; [PRINCIPLES.md](PRINCIPLES.md) §2, §2.5
 > **Location:** `docs/design_her_view.md`
@@ -523,7 +523,7 @@ The agent shows her "checking…" state while a check runs.
 | The room's bindings can't be read | Its runtime is opened for the check. If that fails, the check fails with `render-failed`; nothing is committed |
 | The renderer raises a problem during the trial render | It is reported as a layer-3 error, `render-problem`, with the renderer's message |
 | The patch touches a page that is not open | The page is rendered offscreen like any other |
-| The check exceeds 5 s, or 15 s when the script changed (then every page is laid out) | It fails with `timeout`; nothing is committed |
+| The check exceeds 5 s, or 15 s when the script changed (then every page is laid out); on a phone, which lays pages out several times slower, 60 s | It fails with `timeout`; nothing is committed |
 
 **Validation**
 

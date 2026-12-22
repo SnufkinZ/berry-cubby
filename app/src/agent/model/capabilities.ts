@@ -72,7 +72,11 @@ const table: Record<AdapterKind, { entries: Entry[]; fallback: Capability }> = {
   },
 };
 
+/** Model names that say they see: qwen3-vl, glm-4.5v, a "vision" or "omni" model, and OpenAI's own over this API. */
+const SEES = /(^|[-_./\d])(vl|vision|omni)([-_.:\d]|$)|glm-[\d.]+v|^(gpt-[4-9]|openai\/gpt-[4-9]|kimi-k2\.[5-9])/i;
+
 export function capabilityFor(kind: AdapterKind, model: string): Capability {
   const { entries, fallback } = table[kind];
-  return entries.find((entry) => entry.match.test(model))?.caps ?? fallback;
+  const caps = entries.find((entry) => entry.match.test(model))?.caps ?? fallback;
+  return kind === 'openai-chat' && SEES.test(model) ? { ...caps, imageInput: true } : caps;
 }

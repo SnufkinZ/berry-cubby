@@ -15,6 +15,8 @@ import { bubbleId, bubbles } from '../agent/mind';
 import { helplinesFor } from '../agent/crisis/helplines';
 import { helplinePlace, type LoggedMessage } from '../agent/log/sessionLog';
 import type { MemoryAct } from '../agent/memory/acts';
+import type { PictureRef } from '../agent/pictures/pictures';
+import type { Sticker } from '../agent/stickers/book';
 import type { Pacing } from '../agent/prompts';
 import { appClock } from '../time/appClock';
 
@@ -36,8 +38,9 @@ export type Message =
       state?: 'sent' | 'read';
       /** Why no answer came. Tapping the message's mark tries again. */
       failed?: NoticeCode;
+      pictures?: PictureRef[];
     }
-  | { id: string; from: 'her'; text: string; at: Date; turn: string }
+  | { id: string; from: 'her'; text: string; at: Date; turn: string; sticker?: Sticker }
   | { id: string; from: 'system'; at: Date; replyTo?: string; item: SystemItem };
 
 export interface Conversation {
@@ -48,7 +51,8 @@ export interface Conversation {
   readonly doing: string;
   readonly status: MindStatus;
   loadEarlier(): Promise<boolean>;
-  send(text: string, context: { room: string; page: string }): void;
+  /** `pictures` are kept already; with them the text may be empty. */
+  send(text: string, context: { room: string; page: string }, pictures?: PictureRef[]): void;
   answer(request: string, granted: boolean): void;
   undo(notice: string): void;
   /** Answers the notifications item. */
@@ -132,7 +136,11 @@ interface Queued {
   index: number;
   text: string;
   turn: string;
+  sticker?: Sticker;
 }
+
+/** As long as picking one takes. */
+const STICKER_MS = 1200;
 
 export function createMindConversation(options: {
   mind: MindBinding;
@@ -177,13 +185,13 @@ export function createMindConversation(options: {
     store.setStatus(mind.status());
   };
 
-  const delayOf = (bubble: Queued) => typingMs(bubble.text, pacing()) + (deliveredInRun ? pacing().pauseMs : 0);
+  const delayOf = (bubble: Queued) => (bubble.sticker ? STICKER_MS : typingMs(bubble.text, pacing())) + (deliveredInRun ? pacing().pauseMs : 0);
   const deliver = () => {
     const bubble = queue.shift();
     if (bubble) {
       deliveredInRun = true;
       heldFor = 0;
-      store.add({ id: bubble.id, from: 'her', text: bubble.text, at: now(), turn: bubble.turn });
+      store.add({ id: bubble.id, from: 'her', text: bubble.text, at: now(), turn: bubble.turn, ...(bubble.sticker && { sticker: bubble.sticker }) });
     }
     if (queue.length === 0) deliveredInRun = false;
   };
@@ -249,6 +257,10 @@ export function createMindConversation(options: {
         bubbles(event.text).forEach((text, index) => {
           queue.push({ id: bubbleId(event.message, index), message: event.message, index, text, turn: event.turn });
         });
+        schedule();
+        break;
+      case 'sticker':
+        queue.push({ id: bubbleId(event.message, 0), message: event.message, index: 0, text: '', turn: event.turn, sticker: event.sticker });
         schedule();
         break;
       case 'consent-request':
@@ -325,7 +337,7 @@ export function createMindConversation(options: {
     for (const bubble of queue) {
       const last = out.at(-1);
       if (last && last.message === bubble.message) last.text += `\n\n${bubble.text}`;
-      else out.push({ message: bubble.message, from: bubble.index, text: bubble.text });
+      else out.push({ message: bubble.message, from: bubble.index, text: bubble.sticker ? `[sticker: ${bubble.sticker.name}]` : bubble.text });
     }
     queue = [];
     return out;
@@ -342,16 +354,17 @@ export function createMindConversation(options: {
       store.prepend(earlier.filter((m) => !store.has(m.id)));
       return true;
     },
-    send(text: string, context: { room: string; page: string }) {
+    send(text: string, context: { room: string; page: string }, pictures: PictureRef[] = []) {
       const trimmed = text.trim();
-      if (!trimmed) return;
+      if (!trimmed && !pictures.length) return;
+      const sent = pictures.length ? { pictures } : {};
       const withdrawn = withdraw();
       release();
       const id = newId();
       const at = now();
-      store.add({ id, from: 'user', text: trimmed, at, context, state: 'sent' });
+      store.add({ id, from: 'user', text: trimmed, at, context, state: 'sent', ...sent });
       sync();
-      mind.perceive({ kind: 'message', id, text: trimmed, at: at.toISOString(), context, ...(withdrawn.length ? { withdrawn } : {}) });
+      mind.perceive({ kind: 'message', id, text: trimmed, at: at.toISOString(), context, ...sent, ...(withdrawn.length ? { withdrawn } : {}) });
     },
     answer: (request: string, granted: boolean) => void mind.answer?.(request, granted),
     undo: (notice: string) => void mind.undo?.(notice),
@@ -408,8 +421,8 @@ function failuresOnMessages(messages: Message[], open = true): Message[] {
 
 function fromLog(m: LoggedMessage): Message {
   const at = new Date(m.at);
-  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context, state: m.read ? 'read' : 'sent' };
-  if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn };
+  if (m.from === 'user') return { id: m.id, from: 'user', text: m.text, at, context: m.context, state: m.read ? 'read' : 'sent', ...(m.pictures && { pictures: m.pictures.flatMap(({ id, w, h }) => (id ? [{ id, w, h }] : [])) }) };
+  if (m.from === 'her') return { id: m.id, from: 'her', text: m.text, at, turn: m.turn, ...(m.sticker && { sticker: m.sticker }) };
   if ('consent' in m) {
     const { request, question, about } = m.consent;
     return { id: m.id, from: 'system', at, item: { kind: 'consent', request, question, about, state: m.state } };

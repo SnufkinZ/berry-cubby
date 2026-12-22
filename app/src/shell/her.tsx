@@ -42,6 +42,11 @@ import { type Message, type SystemItem } from './conversation';
 import { useShownMessages } from './debugMode';
 import { pageOf } from './navigation';
 import { useShell } from './ShellProvider';
+import { Attachments, SentPictures, usePictureDrafts } from './pictures';
+import { StickerView } from './StickerView';
+import { KeyboardImages } from './KeyboardImages';
+import type { PictureRef } from '../agent/pictures/pictures';
+import { DEMO } from '../profile/profile';
 import { DemoLine } from '../demo/DemoBar';
 
 const webTouch = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
@@ -226,10 +231,11 @@ function MovableBody({ room }: { room: string }) {
 export const lastShown = (messages: Message[]) => messages.findLast((m) => m.from !== 'system')?.id;
 
 /** `last`: nothing came after it, so the user's own message says how far it got. */
-export function MessageBubble({ m, last }: { m: Message; last?: boolean }) {
+export function MessageBubble({ m, last, onHold }: { m: Message; last?: boolean; onHold?: () => void }) {
   const s = useTheme().semantic;
   const type = useTypography('body');
   if (m.from === 'system') return <SystemRow m={m} />;
+  if (m.from === 'her' && m.sticker) return <StickerView sticker={m.sticker} onHold={onHold} />;
   if (m.from === 'her') {
     return (
       <View style={{ alignSelf: 'flex-start', maxWidth: '85%' }}>
@@ -241,7 +247,8 @@ export function MessageBubble({ m, last }: { m: Message; last?: boolean }) {
   }
   return (
     <View style={{ alignSelf: 'flex-end', maxWidth: '85%', alignItems: 'flex-end', gap: space.xs }}>
-    <View
+    {m.pictures?.length ? <SentPictures pictures={m.pictures} onHold={onHold} /> : null}
+    {m.text ? <View
       style={{
         backgroundColor: s['action-primary'],
         borderRadius: radius.l,
@@ -251,7 +258,7 @@ export function MessageBubble({ m, last }: { m: Message; last?: boolean }) {
       }}
     >
       <RNText style={{ ...type, color: s['ink-on-accent'] }}>{m.text}</RNText>
-    </View>
+    </View> : null}
     <Receipt m={m} last={!!last} />
     </View>
   );
@@ -399,32 +406,43 @@ function DeedRow({ item }: { item: Extract<SystemItem, { kind: 'consent' | 'undo
 
 /** Text input, microphone (not yet) and send; `extra` adds buttons at the end. */
 /** `inDialog`: this composer is in her dialog, not the chat. */
-export function Composer({ onSend, extra, inDialog }: { onSend: (text: string) => void; extra?: React.ReactNode; inDialog?: boolean }) {
+export function Composer({ onSend, extra, inDialog }: { onSend: (text: string, pictures?: PictureRef[]) => void; extra?: React.ReactNode; inDialog?: boolean }) {
   const t = useT();
   const s = useTheme().semantic;
   const type = useTypography('body');
   const { conversation } = useShell();
   const [draft, setDraft] = useState('');
-  const send = () => {
-    if (!draft.trim()) return;
-    onSend(draft);
+  const pictures = usePictureDrafts();
+  const ready = !!draft.trim() || pictures.drafts.length > 0;
+  const send = async () => {
+    if (!ready || pictures.busy) return;
+    if (!pictures.drafts.length) {
+      onSend(draft);
+      setDraft('');
+      return;
+    }
+    const kept = await pictures.keep();
+    if (!kept) return;
+    onSend(draft, kept);
     setDraft('');
   };
   return (
     <View style={{ gap: space.s }}>
     <DemoLine onSend={onSend} inDialog={inDialog} />
+    <Attachments pictures={pictures} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+      {DEMO ? null : <RoundButton icon="image" label={t('shell.picture_add')} onPress={pictures.toggle} />}
+      <KeyboardImages onImage={(uri) => { if (!DEMO) void pictures.add([uri]); }} style={{ flex: 1 }}>
       <TextInput
         aria-label={t('shell.message_label')}
         placeholder={t('shell.message_placeholder')}
         placeholderTextColor={s['ink-muted']}
         value={draft}
         onChangeText={(text) => { setDraft(text); if (text.trim()) conversation.composing(); }}
-        onSubmitEditing={send}
+        onSubmitEditing={() => void send()}
         returnKeyType="send"
         style={{
           ...type,
-          flex: 1,
           minHeight: 44,
           color: s.ink,
           backgroundColor: s['surface-raised'],
@@ -435,8 +453,9 @@ export function Composer({ onSend, extra, inDialog }: { onSend: (text: string) =
           paddingVertical: space.s,
         }}
       />
-      <RoundButton icon="mic" label={t('shell.voice')} disabled />
-      <RoundButton icon="send" label={t('shell.send')} onPress={send} disabled={!draft.trim()} primary />
+      </KeyboardImages>
+      {ready || DEMO ? null : <RoundButton icon="mic" label={t('shell.voice')} disabled />}
+      {ready || DEMO ? <RoundButton icon="send" label={t('shell.send')} onPress={() => void send()} disabled={!ready || pictures.busy} primary /> : null}
       {extra}
     </View>
     </View>
@@ -450,7 +469,7 @@ export function RoundButton({
   disabled,
   primary,
 }: {
-  icon: 'mic' | 'send' | 'expand' | 'close';
+  icon: 'mic' | 'image' | 'send' | 'expand' | 'close';
   label: string;
   onPress?: () => void;
   disabled?: boolean;
@@ -575,7 +594,7 @@ function DialogBody() {
         </View>
         <Composer
           inDialog
-          onSend={(text) => shell.conversation.send(text, context)}
+          onSend={(text, pictures) => shell.conversation.send(text, context, pictures)}
           extra={<RoundButton icon="expand" label={t('shell.dialog_open_chat')} onPress={shell.openChat} />}
         />
       </Animated.View>

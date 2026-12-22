@@ -2,6 +2,11 @@
 
 Source: [design_her_view.md](../design_her_view.md)
 
+## 0.3.1
+
+- §7: on a phone a check has 60 s.
+- The art rules also check her stickers (design_agent §4.15).
+
 ## 0.3.0
 
 - Status: built, but the optional visual review. Code: `app/src/view/**`, `app/src/checker/**`.

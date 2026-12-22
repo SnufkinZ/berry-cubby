@@ -14,7 +14,7 @@ import { capabilityFor } from './capabilities';
 import { ModelError, type ModelErrorKind } from './errors';
 import { dataUrl, guarded, isObject, num, parseEvent, post, requireKey, type ErrorInfo, type Wire } from './http';
 import { redact } from './redact';
-import { effortFor, replayable, ToolNames, toolOutputText } from './shared';
+import { effortFor, replayable, ToolNames, messageParts, toolOutputText } from './shared';
 import { parseSse, type Transport } from './transport';
 import type { Capability, Effort, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
@@ -52,7 +52,11 @@ export function buildGeminiBody(req: ModelRequest, caps: Capability, names = new
   for (const item of replayable(req.history, 'gemini', req.model, caps)) {
     switch (item.type) {
       case 'message':
-        if (item.text) push(item.role === 'user' ? 'user' : 'model', { text: item.text });
+        for (const p of messageParts(item, caps.imageInput)) {
+          const image = 'url' in p ? dataUrl(p.url) : null;
+          if (image) push('user', { inlineData: { mimeType: image.mediaType, data: image.data } });
+          else if ('text' in p) push(item.role === 'user' ? 'user' : 'model', { text: p.text });
+        }
         break;
       case 'summary':
         if (item.text) push('user', { text: item.text });

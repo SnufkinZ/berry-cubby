@@ -1,5 +1,5 @@
 /** Everything she remembers, read for the memory page (design_agent §4.9). Reading here counts no use. */
-import { readMessages, type SessionLog } from '../log/sessionLog';
+import { inWords, readMessages, type SessionLog } from '../log/sessionLog';
 import type { MemoryPipeline } from './pipeline';
 import type { MemoryStatus, MemoryStore } from './store';
 
@@ -42,7 +42,7 @@ export async function readMemory(store: MemoryStore, pipeline: MemoryPipeline, l
     if (entry) sessions.push({ session: ref.session, text: (await store.readSession(ref.session)) ?? '', uses: entry.uses });
     const mine = claims.filter((c) => c.session === ref.session);
     if (!mine.length) continue;
-    const said = new Map(readMessages(await log.read(ref)).flatMap((m) => (m.from === 'system' ? [] : [[m.id, { from: m.from, text: m.text, at: m.at }] as const])));
+    const said = new Map(readMessages(await log.read(ref)).flatMap((m) => (m.from === 'system' ? [] : [[m.id, { from: m.from, text: inWords(m), at: m.at }] as const])));
     for (const c of mine) facts.push({ text: c.text, at: ref.startedAt, sources: c.messages.map((id) => said.get(id) ?? null) });
   }
   return { status, waiting, summary, olderSummaries, facts, sessions, notes: await under('notebook/'), diary: await readDiary(store) };

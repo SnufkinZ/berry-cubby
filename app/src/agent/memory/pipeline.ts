@@ -18,7 +18,7 @@
  * never surface in chat (§7); the memory page shows the last one.
  */
 import type { Clock } from '../foundation/clock';
-import { lineAt, readMessages, sessionEnded, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
+import { inWords, isSaid, lineAt, readMessages, sessionEnded, type LogLine, type SessionLog, type SessionRef } from '../log/sessionLog';
 import type { ModelProfile } from '../model/client';
 import { redact } from '../model/redact';
 import type { Item, ModelAdapter, ModelRequest } from '../model/types';
@@ -339,9 +339,9 @@ const grounded = (claims: Phase1Output['claims'], ids: Set<string>) =>
 
 /** The session's messages after `through`, through the read filter, with ids, plus her tool calls. */
 export function transcriptOf(lines: LogLine[], through = ''): Transcript {
-  const shown = readMessages(lines).filter((m) => m.from !== 'system' && m.at > through);
+  const shown = readMessages(lines).filter(isSaid).filter((m) => m.at > through);
   const ids = new Set(shown.map((m) => m.id));
-  const rows = shown.map((m) => `[${m.id}] ${m.at.slice(11, 16)} ${m.from === 'user' ? 'User' : 'You'}: ${'text' in m ? m.text : ''}`);
+  const rows = shown.map((m) => `[${m.id}] ${m.at.slice(11, 16)} ${m.from === 'user' ? 'User' : 'You'}: ${inWords(m)}`);
   const calls = lines.flatMap((line) => (line.t === 'item' && line.item.type === 'tool-call' && line.item.meta.at > through ? [`(you used ${line.item.name} ${line.item.args.slice(0, 200)})`] : []));
   return {
     text: [...rows, ...calls].join('\n'),

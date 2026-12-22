@@ -9,7 +9,7 @@ import { capabilityFor } from './capabilities';
 import { ModelError } from './errors';
 import { guarded, isObject, num, parseEvent, post, requireKey, type ErrorInfo, type Wire } from './http';
 import { redact } from './redact';
-import { closed, effortFor, replayable, strictSchema, ToolNames, toolOutputText } from './shared';
+import { closed, effortFor, replayable, strictSchema, ToolNames, messageParts, toolOutputText } from './shared';
 import { parseSse, type Transport } from './transport';
 import type { Capability, Item, ModelAdapter, ModelEvent, ModelRequest, StopReason } from './types';
 
@@ -64,7 +64,8 @@ function itemToWire(item: Item, names: ToolNames, images: boolean): Wire | null 
       return {
         type: 'message',
         role: item.role,
-        content: [{ type: item.role === 'user' ? 'input_text' : 'output_text', text: item.text }],
+        content: item.role === 'assistant' ? [{ type: 'output_text', text: item.text }]
+          : messageParts(item, images).map((p) => ('url' in p ? { type: 'input_image', image_url: p.url, detail: 'high' } : { type: 'input_text', text: p.text })),
       };
     case 'summary':
       return { type: 'message', role: 'user', content: [{ type: 'input_text', text: item.text }] };

@@ -49,6 +49,21 @@ export function effortFor(requested: Effort, caps: Capability): Effort | null {
   return order[best];
 }
 
+/** A message's parts in order: its words, then each picture under its id. Without a picture to show, words stand for it. */
+export function messageParts({ text, pictures }: Pick<Extract<Item, { type: 'message' }>, 'text' | 'pictures'>, images: boolean): ({ text: string } | { url: string })[] {
+  const parts: ({ text: string } | { url: string })[] = [];
+  let words = text;
+  for (const p of pictures ?? []) {
+    const shown = images && p.url;
+    const about = shown ? '' : p.note ? `, no longer in front of you. Your note: ${p.note}` : images ? ', no longer in front of you; picture.look shows it' : '; you cannot see pictures with the model you think with now';
+    words += `${words && '\n\n'}[They sent picture ${p.id}${about}]`;
+    if (!shown) continue;
+    parts.push({ text: words }, { url: shown });
+    words = '';
+  }
+  return words ? [...parts, { text: words }] : parts;
+}
+
 /** Text the model sees for a failed tool output. */
 export function toolOutputText({ ok, output, picture }: Pick<Extract<Item, { type: 'tool-output' }>, 'ok' | 'output' | 'picture'>, images: boolean): string {
   const gone = picture && !(images && picture.url) ? '\n[The picture is no longer here.]' : '';

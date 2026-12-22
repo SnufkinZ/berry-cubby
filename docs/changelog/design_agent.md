@@ -2,6 +2,16 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.12.0
+
+- §4.14: the user sends pictures, GIFs and keyboard stickers; she sees them, notes what they show and can look again. §4.15: she draws stickers in blocks, keeps a book of them and sends them.
+- §5.2: she reads messages in a row as one, finishes a step at work before she reads a new message, and may leave one on read (`me.quiet`; the author's decision, SPEC §7). She learns why an answer failed. `Mind` emits `read`, `reconnecting`, `working`, `doing` and `sticker`.
+- §4.3.4: requests fail on silence; retries go on for up to 90 s without a word, and an answer broken halfway starts again. A busy provider has its own notice, `provider-busy`.
+- §4.12: the greeting is an ordinary turn on the main model, after her memory has caught up. Before, it saw no history and had no tools.
+- §5.6: a conversation reaches her memory once it goes quiet or the app is left, not only when its session ends.
+- §4.7: deleting a message also takes it, its pictures and her notes of them out of the session that carried a copy over; one bubble can be deleted alone. Carried-over copies are no longer shown or learned from twice.
+- §4.4: the prompts ask for warmth in short replies, with an emoji, a kaomoji or a sticker now and then.
+
 ## 0.11.0
 
 - §4.9: debug mode has a page that rewords her prompts: the character card, the shared rules and the constitution's basics. The floors stay fixed. An edit counts from the next turn while debug mode is on, and stays on the device.

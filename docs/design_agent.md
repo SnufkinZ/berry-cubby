@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
-> **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.11.0
+> **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; the pictures the user sends and her stickers; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
+> **Version:** 0.12.0
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -109,7 +109,7 @@ How Codex's parts map here (upstream: `openai/codex` at commit `065e18b`,
 
 **This doc owns** the `Mind` implementation, the turn runner, the model
 client and model routing, context assembly, the tool definitions and their
-adapters, consent requests, her wakes and their limits, the session log, the chat index, the memory files and
+adapters, consent requests, her wakes and their limits, the session log, the pictures and stickers of the chat, the chat index, the memory files and
 pipeline, key storage, the demo mode, the trace view and the crisis floor.
 
 **It does not own:**
@@ -142,6 +142,7 @@ type Perception =
   // these start a turn (§5.2)
   | { kind: 'message'; id: string; text: string; at: string
       context: { room: string; page: string }
+      pictures?: PictureRef[]                               // kept before the message is sent (§4.14)
       withdrawn?: Withdrawn[] }                             // her bubbles the user wrote over (below)
   | { kind: 'consent'; request: string; granted: boolean; at: string
       outcome?: string }                                    // the stored call's result, when granted (§4.6)
@@ -160,6 +161,11 @@ type MindEvent =
   | { kind: 'turn-start'; turn: string }
   | { kind: 'say-delta'; message: string; text: string }   // streaming text of one message
   | { kind: 'say'; message: string; text: string }         // that message, final
+  | { kind: 'sticker'; message: string; sticker: Sticker; turn: string }   // a message of its own (§4.15)
+  | { kind: 'read'; messages: string[] }                   // the provider accepted a request that carries these for the first time
+  | { kind: 'reconnecting'; ms: number }                   // the connection dropped; it is tried again after `ms`
+  | { kind: 'working' }                                    // she used a work tool in this turn
+  | { kind: 'doing'; text: string }                        // what she says she is busy with (`me.doing`)
   | { kind: 'act'; call: string; tool: string; summary: string; ok: boolean }
   /** She wrote a note, read a memory file or searched the chat; shown in debug mode only (§4.9). */
   | { kind: 'memory'; id: string; act: { op: 'write' | 'read' | 'search'; target: string; text?: string } }
@@ -182,7 +188,7 @@ type Deed =
 interface Withdrawn { message: string; from: number; text: string }
 
 type MindStatus = 'ready' | 'thinking' | 'needs-key' | 'offline' | 'demo'
-type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budget-reached'
+type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'provider-busy' | 'rate-limited' | 'budget-reached'
                 | 'helpline' | 'reply-failed'
 ```
 
@@ -193,6 +199,9 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   depends on the bubble's length and on the persona's pacing (§5.7), with a
   pause between bubbles. `say-delta` only drives the indicator; live text is
   not shown. Pacing is the shell's job, so the runner never waits for it.
+- **The user sees how far a message got** (navigation §4.7). `read` comes when
+  the provider accepts the request, not when she answers, so a message can
+  stay read and unanswered.
 - **She stops when the user writes.** A message sent while bubbles wait in
   the shell's queue withdraws them (navigation §4.7) and carries them as
   `withdrawn`. History stays append-only: her `message` item keeps its
@@ -214,7 +223,8 @@ type NoticeCode = 'no-key' | 'bad-key' | 'unreachable' | 'rate-limited' | 'budge
   current session through the read filter, §4.7), `earlier()` (the
   previous session's messages, one session per call, for `loadEarlier`),
   `retry(message)` (answer a kept message again after a failure, with no
-  new user item) and `deleteMessages(ids)` (§4.7).
+  new user item), `composing()` (the user is typing, §5.2) and
+  `deleteMessages(ids)` (§4.7).
 - Which `room-changed` entries are delivered is the shell's choice. The
   agent receives only the ones that changed something of hers.
 
@@ -225,7 +235,8 @@ it to each provider's wire format (§4.3.3).
 
 ```ts
 type Item =
-  | { type: 'message'; role: 'user' | 'assistant'; text: string; meta: Meta }
+  | { type: 'message'; role: 'user' | 'assistant'; text: string
+      pictures?: Picture[]; meta: Meta }                     // the user's (§4.14)
   | { type: 'tool-call'; call: string; name: ToolName; args: string; meta: Meta }
   | { type: 'tool-output'; call: string; ok: boolean; output: string; meta: Meta }
   | { type: 'reasoning'; adapter: AdapterKind; model: string
@@ -238,6 +249,8 @@ interface Meta {
   at: string                                                // ISO 8601 instant
   source: 'user' | 'her' | 'tool' | 'system'
   perception?: string                                       // id of the perception a user item came from
+  message?: string                                          // her `say` id, or the message a carried-over copy repeats
+  bubbles?: string[]                                        // ids of the bubbles in the text, when they are not simply 0, 1, 2…
 }
 ```
 
@@ -327,7 +340,11 @@ conservative defaults.
 
 #### 4.3.4 Rules that hold for every adapter
 
-- **Pictures.** A tool output may hold a picture besides its text. It stays in
+- **Pictures.** A user message may hold pictures; each is preceded by a line
+  with its id, and one the model does not get is described by her note
+  (§4.14). For `openai-chat`, image input is taken from the capability record
+  or from a model name that says it sees (such as `-vl`, `vision`, `omni`).
+  A tool output may hold a picture besides its text. It stays in
   the history until compaction, so the cached start of the request does not
   change. The session log keeps the text and the picture's size, never its
   bytes. After a restart, and for a model without image input, the text says
@@ -350,12 +367,19 @@ conservative defaults.
 - **Reasoning is replayed only to the same adapter and model** that produced
   it. When the profile or model changes, reasoning items from the old one
   are left out of requests. The log keeps them.
-- **Retries.** Network errors, rate limits and overload are retried up to 4
-  times with exponential backoff (1, 2, 4, 8 s), following `retry-after`
-  when given.
-  - A request is retried only before its first event. Once events have
-    reached the runner, a restart would repeat them, so a later failure
-    ends the request.
+- **Silence is a failure.** A provider has 60 s to accept a request, and may
+  then be silent for 120 s, before its first word (accepting included) or
+  between two. A model on the user's own computer has 180 s for both, since
+  it may have to load first. Past that, the request is aborted and counts as
+  a network error.
+- **Retries.** Network errors, rate limits and overload are retried up to 6
+  times, waiting 1, 2, 4, 8, 15 and 30 s, or what `retry-after` asks for.
+  - No try starts more than 90 s after the provider last sent anything. Time
+    the app spent in the background does not count. With the limits above, the
+    user hears of a failure within a few minutes at most.
+  - An answer that breaks halfway starts again, at most 3 times. Only
+    `text-delta` events, which nothing keeps, pass through live; the others
+    are held until the stream is whole, so a restart repeats nothing.
   - A `retry-after` longer than 60 s, and an exhausted quota, are not
     retried.
   - `auth` is not retried: the status becomes `needs-key`, with a `bad-key`
@@ -406,11 +430,16 @@ prefix cache covers as much as possible:
   changes voice halfway.
 - The moment block lists the local time and weekday, the time since her
   last message, where she is with the user, the passive
-  perceptions since the last turn, and her words that were not sent
-  (§4.1). It is marked `[moment]`, and the constitution tells her to treat
+  perceptions since the last turn, her words that were not sent
+  (§4.1), and why her last answer failed, if she has not been told (§5.2). It is marked `[moment]`, and the constitution tells her to treat
   it as what she notices, never as text to quote.
 - Several messages queued for one request become one user item each; the
   last one carries the moment block.
+- The constitution tells her that plain short words read colder than she
+  means them, and that she may soften a line with an emoji, a kaomoji or a
+  sticker, now and then and in her character's taste; that several messages in
+  a row are one; and that she says she is on it before work that takes a while.
+- Layer 4 also names the stickers in her book (§4.15).
 - The prompts are written in English. She answers in the user's language
   (SPEC: the design must work for any language).
 - The manual's `helping` chapter maps what people ask to what her tools can
@@ -439,6 +468,13 @@ Longer output is cut, and the cut is stated in the output.
 | `chat.search` | `query`, `before?`, `after?`, `limit?` | the chat index (§4.7) | matching messages with time and session |
 | `manual.read` | `chapter` | the manual (building system §15) | the chapter |
 | `me.move` | `room`, `to: BodyPlacement` | `HerBody.move` (navigation §4.8) | `true` or `false` (pinned) |
+| `me.doing` | `text` (at most 40 characters) | the chat (navigation §4.7) | shown beside her while she works; empty clears it |
+| `me.quiet` | — | the runner | the turn ends without a word; the message stays read |
+| `picture.note` | `picture`, `text` | the session log (§4.14) | ok. Offered, like `picture.look`, only to a model that takes images |
+| `picture.look` | `picture` | her pictures | the picture again |
+| `sticker.draw` | `name`, `feeling`, `legend`, `drawings`, `fps?` | her sticker book (§4.15) | the drawing as a picture, or what is wrong with it |
+| `sticker.send` | `name` | the chat | ok, or `Not sent` when the user wrote first |
+| `sticker.list`, `sticker.remove` | —; `name` | her sticker book | the names with when she uses each; ok |
 | `wake.set` | `Wake` without `id` (§4.11) | the wake store | the wake id, or the limit it hit |
 | `wake.list` | — | the wake store | her pending wakes |
 | `wake.cancel` | `id` | the wake store | ok |
@@ -623,8 +659,10 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
     app version.
   - The following lines are items (§4.2) and records: each `message`
     perception as it arrives (`perceived`), turn start (with a hash of each
-    prompt part reworded in debug mode, §4.9) and end with the reason, usage, withdrawn bubbles, deletions, consent issued and used,
-    compaction, notices.
+    prompt part reworded in debug mode, §4.9) and end with the reason, usage, messages
+    read, withdrawn bubbles, stickers sent (whole), her notes of pictures,
+    deletions, consent issued and used, compaction, notices. A tool output
+    says how long the tool took.
   - A malformed line is skipped and counted, never fatal.
   - Lines are written as each item completes, and flushed at turn end.
 - **The log is the single source** for resuming a session (§5.1), for the
@@ -636,7 +674,14 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   The id is on its item's `meta`, in the chat index and in every phase-1 claim
   that rests on it (§5.6).
 - **Deletions.** Deleting messages appends a `deleted` record listing their
-  ids to the log of the session they belong to. The log is never rewritten.
+  ids to the log of the session they belong to, and to the next session's when
+  that one carried a copy over (§5.2). The log is never rewritten. One bubble
+  of hers can go while the rest of her message stays. A deleted message's
+  pictures are deleted from the device at once, and her notes of them leave
+  the history. A search result already in the running session keeps the words
+  it quoted until that session ends.
+- **Carried-over copies** (turn `carried`) are context only. They are shown,
+  searched and learned from where they were said, never a second time.
 - **One read filter.** Every path that reads messages back drops deleted
   ids, through the same filter:
   - resuming a session (§5.1), which also drops withdrawn bubbles (§4.1);
@@ -650,7 +695,7 @@ arrives after 3 hours of idleness, or after the local 04:00 day boundary.
   A compacted session is compacted again after a deletion. What she already
   remembers stays (§5.6).
 - **Copies that leave the device** (data layer §5.12) carry the logs without
-  the words of deleted messages: in the message itself, where a later session
+  the words of deleted messages and her notes of their pictures: in the message itself, where a later session
   or a compaction repeats it, and, for anything longer than a word or two, in
   tool outputs that quote it. Every record keeps its place, so the copy reads
   as the log does.
@@ -666,7 +711,7 @@ agent/memory/
   sessions/<session>.md       # phase-1 output per session: a faithful account plus a one-line recap
   notebook/*.md               # her own notes; she reads and writes them with her tools
   diary/YYYY-MM-DD.md         # her diary, one per day she was with the user
-  index.json                  # per sessions/ file: source session, when generated, uses, lastUsed, whether the summary has it
+  index.json                  # per sessions/ file: source session, when generated, uses, lastUsed, whether the summary has it, and how far a running session was read
   claims.json                 # phase-1 claims with the ids of the messages they rest on
   status.json                 # when the last pipeline run ended or failed, and why
 ```
@@ -692,7 +737,7 @@ A development and showcase screen. Per turn it shows:
 - tool calls with their arguments and outputs;
 - room versions created;
 - the reasoning summary, labelled as the model's;
-- latency and an estimated cost;
+- latency, of each tool call too, and an estimated cost;
 - the prompt parts that were reworded, by hash.
 
 It reads the session log only. It never shows the key.
@@ -950,9 +995,9 @@ A **model profile** names an adapter, a base URL, a key and two models:
 | Purpose | Model | Effort |
 |---|---|---|
 | Chat and work turns, message, consent and wake turns | `main` | `medium` for a turn the user's message starts, else `low`; raised by the work level, below |
-| The first-open-of-the-day greeting | `aux` | `low` |
+| The first-open-of-the-day greeting | `main` | `low` |
 | Compaction (§5.4) | `aux` | `low` |
-| Memory phase 1 (§5.6) | `aux` | `low` |
+| Memory phase 1 (§5.6) | `main` when she is asked inside the running conversation, else `aux` | `low` |
 | Memory phase 2 and the diary (§5.6) | `main` | `low` |
 
 The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
@@ -992,9 +1037,10 @@ The shipped, verified profile is OpenAI with `main = gpt-6.2-sol` and
   without effort levels ignores the work level.
 - **Greeting.** On the first `app-opened` of a local day, a greeting turn
   runs, if the setting is on (§5.7). It counts as a self-started turn
-  (§4.11). It sees the persona, the summary and the moment block, and it has
-  no tools. The `app-opened` perception still also reaches the next turn
-  as usual.
+  (§4.11). It is an ordinary turn, with the history and the tools. It waits
+  until what was said before has reached her memory (§5.6), at most 60 s; if
+  the user writes meanwhile, they get an answer instead. The `app-opened`
+  perception still also reaches the next turn as usual.
 - Model ids and their effort levels are settings with these defaults, so a
   renamed or retired model needs no code change. The ids are saved on the
   device per profile, and every request reads the current ones.
@@ -1040,6 +1086,48 @@ place at a time, does one thing at a time, and moves between places.
   Android and iOS have one window.
 - In development, replacing the code stops the old code's wakes.
 
+### 4.14 Pictures the user sends
+
+- **What a message carries.** Up to 4 pictures, with or without words. Each is
+  one file, `agent/<character>/pictures/<id>`: its size in pixels, the picture
+  as a data URL and, for one that moves, a still for the model. The files are
+  hers like the logs, so the archive carries them (data layer §5.12). The log
+  and the history name a picture by its id and never hold its bytes.
+- **Prepared before sending.** A picture is drawn anew at 1568 px on its longer
+  side at most, which leaves out everything but the picture itself: camera
+  data, the place it was taken. A GIF or animated WebP of up to 3 MB keeps its
+  frames and speed; comments and data about it are taken out. A larger one, or
+  one that cannot be read through, is held still. Copies made on the way are
+  deleted from the cache, and those of an interrupted run at the next start.
+  The chat draws pictures from memory only, never through a cache on disk.
+- **What stays in front of her.** She gets a picture with the message. Once
+  more than 8 are in the history, all but the newest 4 give way to her notes,
+  several at a time so the cached prefix changes rarely. After a restart the
+  newest 4 are in front of her again.
+- **Her note.** `picture.note` records what a picture shows, in the reply that
+  first answers it. The note stands for the picture in later requests, in the
+  chat index and in phase 1. `picture.look` shows an old picture again.
+- **A model without image input** gets a line saying that a picture was sent
+  and that she cannot see it with this model. The chat warns the user before
+  they send (navigation §4.7).
+- The demo has no pictures and no stickers.
+
+### 4.15 Her stickers
+
+- **She draws them herself**, with the same official blocks and legend as in
+  rooms (`art.put`, §4.5): 32 blocks a side at most, one drawing or 2 to 12
+  frames at 4, 6, 8 or 12 a second. The checker's art rules apply
+  (her_view §4.4). She sees how a drawing came out before she sends it.
+- **Her book**, `agent/<character>/stickers.json`, holds up to 60, each with a
+  name and, in her words, when she uses it. The same name again redraws one.
+  Layer 4 lists the names at the start of each session.
+- **Sending** makes a message of its own, after the words of the same reply.
+  She may send the same one any number of times. The log keeps the sticker
+  whole, so redrawing or removing it changes nothing already sent. If the user
+  wrote first, it is not sent.
+- Her search and her memory know a sent sticker by its name.
+- She has no ready-made pictures, photos or GIFs to send.
+
 ## 5. Runtime / Lifecycle Semantics
 
 ### 5.1 Startup
@@ -1063,7 +1151,9 @@ place at a time, does one thing at a time, and moves between places.
    - a `summary` item holding the previous session's recap (its phase-1
      output when ready, otherwise the last compaction summary);
    - the last 6 messages that are not deleted, verbatim (§4.7).
-4. Append the user item: the perception, rendered, plus the moment block.
+4. **Let the user finish.** She reads once the user has neither sent nor typed
+   anything for 2 s, or after 15 s. Everything sent by then is read as one.
+   Then append the user item: the perception, rendered, plus the moment block.
 5. Check compaction (§5.4).
 6. Sample (§4.3). Stream the text out.
 7. If the response holds tool calls, run them one by one in order, append
@@ -1081,16 +1171,30 @@ A `message` that arrives during a turn is appended as a user item before the
 next sampling request of that turn, like Codex's pending input. If the turn
 has no further request, the message starts the next turn.
 
-- **A request still streaming is cancelled** when such a message arrives.
-  Its text is withdrawn, its calls never run and its items are not
-  appended. The message is appended and the turn samples again; the
-  cancelled request counts toward the caps.
+- **A request still streaming is cancelled** when such a message arrives,
+  unless she is at work (she has used a `room`, `manual`, `dock` or `data`
+  tool, or `me.doing`) and has not begun to speak. A cancelled request's text
+  is withdrawn, its calls never run and its items are not appended. The
+  message is appended and the turn samples again; the cancelled request counts
+  toward the caps.
+- **At work she finishes the step first**, since a long one would otherwise
+  never end. Its calls run. Words that came with them stay unsent and reach
+  her as withdrawn (§4.1), so one answer covers everything.
 - **A tool that is running finishes first.** Then the message is appended
   before the next request, as above, and her bubbles still waiting in the
   shell are withdrawn.
 - A message that arrives after the turn has ended, while her bubbles are
   still being delivered, starts the next turn with those bubbles
   `withdrawn` (§4.1).
+
+**She may leave a message on read.** `me.quiet` ends the turn without a word
+and without a failure (SPEC §7). A message that arrives meanwhile is answered
+or not on its own.
+
+**She learns why an answer failed.** After `unreachable`, `provider-busy` or
+`rate-limited`, the next user item says once what went wrong and that the user
+saw it. A retry adds this to the message it answers again. It survives a
+restart. The failure of a turn she started herself stays quiet.
 
 ### 5.3 Interruption and resume
 
@@ -1128,18 +1232,29 @@ has no further request, the message starts the next turn.
 
 ### 5.5 Session end
 
-When a session ends (§4.7), it is queued for phase 1 (§5.6).
+When a session ends (§4.7), what phase 1 has not read of it yet is queued
+(§5.6).
 
 ### 5.6 Memory pipeline
 
 This is Codex's two phases, run in the foreground app.
 
 **Trigger.** It runs on `app-opened`, and after a turn that opened a new
-session. At most one run at a time, and at most once per hour. It runs
+session, at most once per hour. It also runs, for the current session only,
+when the conversation has been quiet for 4.5 minutes and when the app goes to
+the background (at most every 10 minutes). At most one run at a time. It runs
 alongside chat and never blocks a turn.
 
-**Phase 1: per session.** For each ended session with no `sessions/` file
-yet, one request gets the session's messages that are not deleted, each
+**A quiet conversation is read while it is fresh.** She is asked inside the
+conversation as it stands, so the provider's cache covers the request; neither
+the question nor the answer enters the history. If that fails, the log is read
+as below. The index keeps how far the session was read (`through`), and the
+next run reads only what came after. A summary that gained only what the
+running conversation holds reaches layer 4 with the next session, so the
+cached prefix stays good.
+
+**Phase 1: per session.** For whatever an ended session still holds that was
+not read, one request gets the session's messages that are not deleted, each
 with its message id, and her tool calls. It returns structured output:
 `{ account, recap, claims: { text, messages: string[] }[] }`. Every claim
 lists the ids of the messages it rests on. The extraction prompt follows Codex's
@@ -1296,7 +1411,8 @@ build. No classifier is used (§8).
 |---|---|
 | No key | Status `needs-key`. Her figure and the dialog show a `no-key` notice in the system's voice that links to settings. Rooms, records and undo keep working (SPEC §7, floor 5) |
 | 401 or 403 | `bad-key` notice. The message is kept, and the next turn retries it |
-| Network down, or 5xx after retries | `unreachable` notice and status `offline`. The message is kept, and a retry action is offered. No reply is invented |
+| Network down or silent, after retries | `unreachable` notice and status `offline`. The message is kept and marked, and a retry is offered. No reply is invented |
+| 5xx or overload after retries | `provider-busy` notice. Same as above |
 | 429 after retries | `rate-limited` notice. Same as above |
 | The model returns no text for a `message` turn | One retry. Then a `reply-failed` notice |
 | Tool arguments fail the schema | `ok: false` with the schema error. Counts toward the caps |
@@ -1331,6 +1447,14 @@ build. No classifier is used (§8).
 - **The memory pipeline:** a run whose summary fails is finished by the next
   one and shows as failed until then; five missed diary days are written over
   two runs.
+- **Deleting across sessions:** a message, its picture and her note of it,
+  deleted after a new session carried a copy over, reach no later request,
+  before or after a restart, and no copy that leaves the device. One bubble of
+  hers goes alone.
+- **Silence:** a provider that accepts and says nothing, stops halfway or
+  never accepts fails within the limits of §4.3.4; an answer broken halfway
+  starts again without repeating anything.
+- **Emoji** survive a stream cut anywhere, the log and a restart.
 - **Deleting one message:** delete one stated preference after it was
   consolidated. The words are gone from the history, search, `loadEarlier` and
   a copy that leaves the device; the summary keeps the preference. Deleted
@@ -1365,7 +1489,9 @@ build. No classifier is used (§8).
   design.
 - **Live verification of the non-OpenAI adapters and of Azure OpenAI.**
   Until then they are fixture-tested only and labeled unverified (§4.3.2).
-- Web search; images in chat.
+- Web search.
+- **Pictures from her** other than her stickers, and a sticker library of the
+  user's own.
 - Proactive messages and any background work.
 - A content classifier for romantic and sexual content.
 - **The closed mind** replacing this agent behind `Mind`. Moving the user's

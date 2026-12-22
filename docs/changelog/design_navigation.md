@@ -2,6 +2,13 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.8.0
+
+- §4.7: `typing` becomes `activity`: thinking or typing, at work with words of her own, or reconnecting. The user's last message shows sent or read, and a failure is marked on it with a retry. She holds her bubbles while the user types, and what she would have sent while the app was away is there on return.
+- §4.7: pictures from the album, the camera, the Android keyboard and the web clipboard; her stickers.
+- §5.8: Chat shows the time over a message that comes a while after the one before.
+- §5.10: the top band takes only the taps on its buttons; the rest reach the room.
+
 ## 0.7.1
 
 - §4.1: `/prompts`, in debug mode.

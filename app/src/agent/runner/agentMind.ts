@@ -8,7 +8,7 @@
 import { isAbortError, type Clock } from '../foundation/clock';
 import type { Random } from '../foundation/random';
 import {
-  hasCompaction, lastMessageAt, lineAt, memoryActId, messageTurn, perceptionId, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages, unreadMessages, untoldFailure,
+  CARRIED, hasCompaction, isSaid, lastMessageAt, lineAt, memoryActId, messageTurn, perceptionId, repeats, selfStarted, readHistory, readMessages, sessionEnded, unfinishedConsents, unfinishedTurn, untakenMessages, unreadMessages, untoldFailure,
   type ConsentLine, type LoggedMessage, type LogLine, type Failure, type SessionLog, type SessionRef, type TurnPerception, type UndoLine,
 } from '../log/sessionLog';
 import { hashObject } from '../../history/objects';
@@ -26,6 +26,8 @@ import { MANUAL_INDEX, personaLayer, promptVersions, shippedTexts, type Characte
 import { CrisisFloor } from '../crisis/floor';
 import { helplinesFor } from '../crisis/helplines';
 import type { Moderate } from '../crisis/moderation';
+import type { PictureStore } from '../pictures/pictures';
+import type { Sticker } from '../stickers/book';
 import { momentBlock, userItemText } from './moment';
 
 export interface ToolContext {
@@ -52,6 +54,10 @@ export interface ToolResult {
   doing?: string;
   /** She leaves the message unanswered. */
   silent?: true;
+  /** What she wrote down about a picture of theirs. */
+  pictured?: { id: string; text: string };
+  /** A sticker for the chat. */
+  sticker?: Sticker;
 }
 
 export interface Tool {
@@ -88,6 +94,8 @@ export interface AgentMindOptions {
   /** Passive perceptions, for her trigger wakes (§4.11). */
   onPassive?: (p: Perception) => void;
   wakes?: () => Promise<{ skipped: string[]; left: number }>;
+  /** The pictures the user sent (§4.14). */
+  pictures?: Pick<PictureStore, 'read' | 'remove'>;
   recordTitle?: (id: string) => string | undefined;
   /** Where the user is when it is not a room, in words. */
   place?: () => string | undefined;
@@ -122,6 +130,9 @@ type LiveItem = { ref: SessionRef; line: ConsentLine | UndoLine; settled?: ItemS
 export const MAX_SAMPLES = 40;
 export const MAX_TOOL_CALLS = 80;
 const CARRY_OVER = 6;
+/** Pictures of theirs in front of her: past the first number, only the newest of the second stay, so the cache breaks rarely. */
+const PICTURES_MAX = 8;
+const PICTURES_KEPT = 4;
 /** Room work writes art and thinks longer; both count as output. */
 const BUILD_OUTPUT_TOKENS = 16_000;
 const OUTPUT_LIMIT = 4096;
@@ -166,6 +177,8 @@ export class AgentMind implements Mind {
   private reached = false;
   /** She chose not to answer. */
   private silent = false;
+  /** She answered with a sticker since the last message. */
+  private stickered = false;
   /** Messages taken into the history that no request has carried yet. */
   private unread: string[] = [];
   /** Messages being written down, not in the queue yet. */
@@ -336,18 +349,26 @@ export class AgentMind implements Mind {
       if (!wanted.size) break;
       const lines = await this.o.log.read(ref);
       const here = readMessages(lines).map((m) => m.id).filter((id) => wanted.has(id));
-      if (!here.length) continue;
+      // The session after a message's own may have taken a copy over (§5.2).
+      const copied = [...wanted].filter((id) => !here.includes(id) && repeats(lines, id));
+      if (!here.length && !copied.length) continue;
       here.forEach((id) => wanted.delete(id));
-      const line: LogLine = { t: 'deleted', at: this.nowIso(), ids: here };
+      const pictures = lines.flatMap((l) => (l.t === 'perceived' && l.perception.kind === 'message' && here.includes(l.perception.id) ? (l.perception.pictures ?? []).map((p) => p.id) : []));
+      const line: LogLine = { t: 'deleted', at: this.nowIso(), ids: [...here, ...copied] };
       if (this.ref && ref.session === this.ref.session) {
         await this.write(line);
         const after = await this.o.log.read(ref);
-        this.history = readHistory(after);
+        this.history = await this.inView(readHistory(after));
         if (hasCompaction(after)) this.recompact = true;
       } else {
         await this.o.log.append(ref, line);
       }
-      this.o.onDeleted?.(here, ref);
+      if (pictures.length) {
+        await this.o.pictures?.remove(pictures);
+        // One of them may have been looked at again. She can look anew at any that is left.
+        this.history = this.history.map((item) => (item.type === 'tool-output' ? withoutBytes(item) : item));
+      }
+      if (here.length) this.o.onDeleted?.(here, ref);
     }
   }
 
@@ -460,6 +481,8 @@ export class AgentMind implements Mind {
     const lines = await this.o.log.read(last);
     const lastAt = lines.map(lineAt).filter(Boolean).at(-1);
     this.lastHerAt = lastHerTime(lines);
+    // Nothing may wait between here and the end: a consent's turn starts as soon as anything does.
+    const history = await this.inView(readHistory(lines));
     await this.loadItems(sessions);
     if (this.consents.length) queueMicrotask(() => void this.pump());
     if (!lastAt || sessionEnded(Date.parse(lastAt), this.o.clock.now())) {
@@ -467,7 +490,7 @@ export class AgentMind implements Mind {
       return;
     }
     this.ref = last;
-    this.history = readHistory(lines);
+    this.history = history;
     this.lastActivity = Date.parse(lastAt);
     const untaken = untakenMessages(lines);
     this.unread = unreadMessages(lines);
@@ -517,17 +540,17 @@ export class AgentMind implements Mind {
 
   /** The last 6 messages of the previous session, through the read filter (§5.2). */
   private async carryOver(ref: SessionRef): Promise<Item[]> {
-    const shown = readMessages(await this.o.log.read(ref)).filter((m) => m.from !== 'system');
+    const shown = readMessages(await this.o.log.read(ref)).filter(isSaid).filter((m) => !(m.from === 'her' && m.sticker));
     const recent = shown.slice(-CARRY_OVER);
     const items: Item[] = [];
     for (const m of recent) {
-      const meta: Meta = { turn: 'carried', at: m.at, source: m.from === 'user' ? 'user' : 'her', message: m.id };
+      const meta: Meta = { turn: CARRIED, at: m.at, source: m.from === 'user' ? 'user' : 'her', message: m.id, ...(m.from === 'her' && { bubbles: [m.id] }) };
       const last = items.at(-1);
       // Bubbles of one say travel together as one assistant message.
       if (m.from === 'her' && last?.type === 'message' && last.role === 'assistant' && last.meta.message?.split('#')[0] === m.message) {
-        items[items.length - 1] = { ...last, text: `${last.text}\n\n${m.text}` };
+        items[items.length - 1] = { ...last, text: `${last.text}\n\n${m.text}`, meta: { ...last.meta, bubbles: [...last.meta.bubbles!, m.id] } };
       } else {
-        items.push({ type: 'message', role: m.from === 'user' ? 'user' : 'assistant', text: m.text, meta });
+        items.push({ type: 'message', role: m.from === 'user' ? 'user' : 'assistant', text: m.text, ...(m.from === 'user' && m.pictures && { pictures: m.pictures }), meta });
       }
     }
     return items;
@@ -627,7 +650,7 @@ export class AgentMind implements Mind {
     this.effort = cause === 'message' ? 'medium' : 'low';
     this.interrupted = false;
     this.working = false;
-    this.silent = false;
+    this.silent = this.stickered = false;
     const turn = this.o.random.id('turn');
     await this.ensureSession();
     this.texts = (await this.o.prompts?.()) ?? this.texts;
@@ -694,11 +717,13 @@ export class AgentMind implements Mind {
         await this.takeQueued(turn);
         continue;
       }
+      if (!result.said && this.stickered && !this.queue.length) return 'done';
       if (!result.said && !emptyRetried && this.lastUserMessage() && !this.quiet()) {
         emptyRetried = true;
         continue;
       }
-      if (!result.said && !this.quiet()) await this.notice('reply-failed', this.lastUserMessage());
+      // Nothing more to add after words she said earlier in the turn is no failure.
+      if (!result.said && !this.quiet() && this.lastUserMessage()) await this.notice('reply-failed', this.lastUserMessage());
       if (this.queue.length) await this.takeQueued(turn);
       else return 'done';
     }
@@ -824,14 +849,14 @@ export class AgentMind implements Mind {
     await this.settle();
     const taken = this.queue.splice(0);
     if (!taken.length) return;
-    this.silent = false;
+    this.silent = this.stickered = false;
     const wakes = await this.o.wakes?.();
     const care = this.crisis.note();
     const withdrawn = [...this.withheld.splice(0), ...taken.flatMap((q) => (q.kind === 'message' ? q.withdrawn ?? [] : []))];
     const since = [...this.passive.splice(0), ...this.toldFailure()];
     for (const [i, p] of taken.entries()) {
       const last = i === taken.length - 1;
-      const said = p.kind === 'message' ? p.text : this.eventText(p);
+      const said = p.kind === 'message' ? p.text || '(no words)' : this.eventText(p);
       const at = p.kind === 'message' ? p.context : this.o.here?.();
       const body = last
         ? userItemText(said, momentBlock({
@@ -851,11 +876,44 @@ export class AgentMind implements Mind {
       if (p.kind === 'message') {
         this.byMessage = true;
         this.unread.push(p.id);
-        await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
+        await this.appendItem({ type: 'message', role: 'user', text, ...(p.pictures && { pictures: await this.shown(p.pictures) }), meta: { ...this.meta(turn, 'user'), at: p.at, perception: p.id, message: p.id } });
       } else {
         await this.appendItem({ type: 'message', role: 'user', text, meta: { ...this.meta(turn, 'system'), at: p.at, perception: perceptionId(p) } });
       }
     }
+    this.fadePictures(turn);
+  }
+
+  private shown(pictures: Picture[]): Promise<Picture[]> {
+    return Promise.all(pictures.map(async (p) => {
+      const data = p.id ? await this.o.pictures?.read(p.id) : null;
+      return data ? { ...p, url: data.still ?? data.url } : p;
+    }));
+  }
+
+  /** A history from the log, with the newest pictures in front of her again. */
+  private async inView(history: Item[]): Promise<Item[]> {
+    let left = PICTURES_KEPT;
+    const out = [...history];
+    for (let i = out.length - 1; i >= 0 && left > 0; i--) {
+      const item = out[i];
+      if (item.type !== 'message' || !item.pictures?.length) continue;
+      left -= item.pictures.length;
+      out[i] = { ...item, pictures: await this.shown(item.pictures) };
+    }
+    return out;
+  }
+
+  /** Older pictures give way to her notes; those of the running turn stay. */
+  private fadePictures(turn: string) {
+    const held = this.history.reduce((n, item) => n + (item.type === 'message' ? (item.pictures ?? []).filter((p) => p.url).length : 0), 0);
+    if (held <= PICTURES_MAX) return;
+    let kept = 0;
+    this.history = [...this.history].reverse().map((item): Item => {
+      if (item.type !== 'message' || !item.pictures?.length) return item;
+      kept += item.pictures.length;
+      return kept <= PICTURES_KEPT || item.meta.turn === turn ? item : { ...item, pictures: item.pictures.map(({ url: _, ...p }) => p) };
+    }).reverse();
   }
 
   /** They tapped to try again: she learns why the last try failed, on the same message. */
@@ -916,6 +974,23 @@ export class AgentMind implements Mind {
       this.emit({ kind: 'doing', text: result.doing });
     }
     if (result.silent) this.silent = true;
+    if (result.pictured) {
+      const { id, text } = result.pictured;
+      await this.write({ t: 'pictured', at: this.nowIso(), picture: id, text });
+      this.history = this.history.map((item) => (item.type === 'message' && item.pictures?.some((p) => p.id === id) ? { ...item, pictures: item.pictures.map((p) => (p.id === id ? { ...p, note: text } : p)) } : item));
+    }
+    if (result.sticker) {
+      if (this.arriving > 0 || this.queue.some((p) => p.kind === 'message')) {
+        result.ok = false;
+        result.output = 'Not sent: they wrote first.';
+      } else {
+        const message = `msg_${key}`;
+        await this.write({ t: 'sticker', at: this.nowIso(), turn, message, sticker: result.sticker });
+        this.stickered = true;
+        this.lastHerAt = this.o.clock.now();
+        this.emit({ kind: 'sticker', message, sticker: result.sticker, turn });
+      }
+    }
     if (result.undo) await this.offerUndo(key, result.undo);
     const output = result.output.length > OUTPUT_LIMIT ? `${result.output.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]` : result.output;
     await this.appendItem({ type: 'tool-output', call: call.call, ok: result.ok, output, ...(result.picture && { picture: result.picture }), meta: this.meta(turn, 'tool') }, this.o.clock.now() - from);
@@ -984,7 +1059,7 @@ export class AgentMind implements Mind {
     }
     this.history = items;
     this.recompact = false;
-    await this.write({ t: 'compaction', at: this.nowIso(), items });
+    await this.write({ t: 'compaction', at: this.nowIso(), items: items.map(withoutBytes) });
   }
 
   // ─── helpers ───────────────────────────────────────────────────────────
@@ -1023,9 +1098,11 @@ export class AgentMind implements Mind {
 
   private async appendItem(item: Item, ms?: number) {
     this.history.push(item);
-    // The log keeps a picture's size, never its bytes.
-    const { picture } = item.type === 'tool-output' ? item : {};
-    await this.write({ t: 'item', item: picture ? { ...item, picture: { w: picture.w, h: picture.h } } as Item : item, ...(ms !== undefined && { ms }) });
+    await this.writeItem(item, ms);
+  }
+
+  private async writeItem(item: Item, ms?: number) {
+    await this.write({ t: 'item', item: withoutBytes(item), ...(ms !== undefined && { ms }) });
   }
 
   private takesImages() {
@@ -1060,6 +1137,13 @@ export class AgentMind implements Mind {
       }
     }
   }
+}
+
+/** The log keeps what a picture is, never its bytes. */
+function withoutBytes(item: Item): Item {
+  if (item.type === 'tool-output' && item.picture) return { ...item, picture: { w: item.picture.w, h: item.picture.h } };
+  if (item.type === 'message' && item.pictures) return { ...item, pictures: item.pictures.map(({ url: _, ...p }) => p) };
+  return item;
 }
 
 function lastHerTime(lines: LogLine[]): number | undefined {
