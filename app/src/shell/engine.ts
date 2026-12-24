@@ -19,5 +19,7 @@ export const logic: typeof engine = {
     if (!SCRIPTS_ON && isHerScript(r.pkg.id, r.pkg.script)) return { ok: false, reason: 'error', detail: 'Her scripts are off on this device' };
     return engine.prepare(r);
   },
+  idle: () => engine.idle!(),
+  concerns: (room, types) => engine.concerns!(room, types),
   settle: (script) => (SCRIPTS_ON ? engine.settle(script) : Promise.resolve({ ok: false as const, detail: 'Her scripts are off on this device' })),
 };

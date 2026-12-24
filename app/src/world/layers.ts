@@ -1,5 +1,5 @@
 /**
- * What of a place is nearer and farther than its wall (docs/ui/design_world_engine.md §8): the
+ * What of a place is nearer and farther than its wall (docs/ui/design_world_engine.md §4.2): the
  * view behind a window, the wall with everything that is written or pressed, and the things that
  * stand in front of it. They only come apart while the camera moves. Pure; the rooms say nothing
  * about it.

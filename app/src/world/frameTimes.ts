@@ -5,5 +5,7 @@ export interface FrameTimes {
   /** Six numbers a frame: `FRAME_NUMBERS`. */
   stop(): Promise<number[]>;
   best(): Promise<number>;
+  /** What the app takes of the phone's memory now, in MB; a build from before this was added has none. */
+  memory?(): Promise<number>;
 }
 export const frameTimes: FrameTimes | null = null;

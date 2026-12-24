@@ -4,7 +4,7 @@
  */
 import { useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,12 +23,14 @@ import { useRoomBlocks } from '../render/session';
 import { showScore } from '../music/music';
 import { wallAt } from '../music/wallArt';
 import { useWallPages, wallLight } from '../music/wallPlayback';
-import { pageBuild } from './builds';
+import { createStatusBand, type ReadLightness } from '../render/blocks/statusBand';
+import { pageBuild, useBuildMarks } from './builds';
+import { PlacePage } from './PlacePageLoader';
 import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
 import { roomHistory, roomUsesBlocks } from './roomHistory';
-import { pageOf } from './navigation';
+import { pageOf, type Entry } from './navigation';
 import { WayBack } from './WayBack';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
 import { BlockTopBand } from './BlockTopBand';
@@ -45,6 +47,7 @@ import { canKeep, keepFrom, type KeepResult } from './keepSticker';
 import { entryFromRoute, placeOf } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
+import { HomeSettingsCard } from './homeSettings';
 import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
 import { DiaryPage } from './diaryPage';
@@ -54,6 +57,7 @@ import { FolderPage } from './folderPage';
 import { PromptsPage } from './promptsPage';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
+import { herOnPage } from './told';
 
 /** Background, header row and back button around a screen's content. */
 function ScreenFrame({ title, kind = 'service', children }: { title?: string; kind?: 'service' | 'her'; children?: ReactNode }) {
@@ -99,25 +103,48 @@ function Grabber() {
   );
 }
 
+/** The longest build of hers is over after this. */
+const BUILD_MOST_MS = 12_000;
+const never = () => () => undefined;
+
+/** A room page above her home: a sub-page, a sheet, or a room reached by a jump. */
 export function RoomScreen() {
-  const shell = useShell();
   const route = useRoute();
+  const entry = entryFromRoute(route.name, route.params as Record<string, string>);
+  return <RoomPage entry={entry} itemKey={route.key} />;
+}
+
+/**
+ * A page of a room drawn live: every page above her home, and in her home what the still picture
+ * cannot do: arranging, watching her build, regions that scroll by themselves, a suspended room.
+ */
+export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArrange, onReady, onBuilt }: {
+  entry: Entry | null; itemKey: string;
+  /** It lies in a place of her home, which has the band and the status bar. */
+  home?: boolean;
+  arranging?: boolean; onArrange?: () => void;
+  /** Its first picture is there. */
+  onReady?: () => void;
+  /** Her build has been played. */
+  onBuilt?: () => void;
+}) {
+  const shell = useShell();
   const t = useT();
   const seg = useSegments();
   const safe = useSafeAreaInsets();
-  const entry = entryFromRoute(route.name, route.params as Record<string, string>);
   const room = entry?.kind === 'room' ? entry.room : '';
   const place = entry ? placeOf(entry) : '';
   const config = ROOMS[room];
   const exists = !!config && !!WORLD.rooms[room];
   const sheet = entry?.kind === 'room' && !!entry.sheet;
-  const isBase = shell.onBase && shell.top?.key === route.key;
-  const hasBack = shell.baseKey !== route.key;
-  const isTop = shell.top?.key === route.key;
+  // A place of her home is one whether the user is in it or on the way.
+  const isBase = !!home || (shell.onBase && shell.top?.key === itemKey);
+  const hasBack = !home && shell.baseKey !== itemKey;
+  const isTop = shell.top?.key === itemKey;
   const [headerHeight, measureHeader] = useState(0);
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
-  const instance = shell.instanceFor(route.key);
+  const instance = shell.instanceFor(itemKey);
   const nativeSheet = sheet && Platform.OS !== 'web';
   const blocks = useRoomBlocks(session, roomUsesBlocks(room));
   const blockChrome = blocks && !nativeSheet;
@@ -127,14 +154,15 @@ export function RoomScreen() {
   const [statusStyle, setStatusStyle] = useState<'dark' | 'light'>();
   const { setHeaderHeight } = shell;
   useLayoutEffect(() => {
-    if (isTop) setHeaderHeight(blockChrome ? CHROME_BUTTON : headerHeight);
-  }, [blockChrome, headerHeight, isTop, setHeaderHeight]);
+    if (isTop && !home) setHeaderHeight(blockChrome ? CHROME_BUTTON : headerHeight);
+  }, [blockChrome, headerHeight, isTop, home, setHeaderHeight]);
   useLayoutEffect(() => {
     if (session && instance) session.setChrome(instance, blockChrome ? { top: chrome.top, bottom: chrome.bottom } : undefined);
   }, [session, instance, blockChrome, chrome.top, chrome.bottom]);
   const [arrangedKey, setArrangedKey] = useState<string>();
   if (!isTop && arrangedKey !== undefined) setArrangedKey(undefined);
-  const arranging = isTop && arrangedKey === route.key;
+  const arranging = home ? !!arrangingHome : isTop && arrangedKey === itemKey;
+  const toggle = home ? onArrange : () => setArrangedKey(arranging ? undefined : itemKey);
   const paramsKey = JSON.stringify(entry?.kind === 'room' ? entry.params : {});
   const pageName = entry?.kind === 'room' && exists ? pageOf(WORLD, entry) : undefined;
   const [refusal, setRefusal] = useState<{ key: string; finding: Finding }>();
@@ -142,9 +170,9 @@ export function RoomScreen() {
   const arrangement = useMemo(() => arranging && pageName && instance && session
     ? arrangeRoom({ history: roomHistory, check: checkChange, room, page: pageName, params, instance,
       failed: reason => session.report({ code: 'arrange', detail: reason }),
-      refused: finding => setRefusal(finding && { key: route.key, finding }) })
-    : undefined, [arranging, pageName, params, instance, session, room, route.key]);
-  const refusalText = arranging && refusal?.key === route.key
+      refused: finding => setRefusal(finding && { key: itemKey, finding }) })
+    : undefined, [arranging, pageName, params, instance, session, room, itemKey]);
+  const refusalText = arranging && refusal?.key === itemKey
     ? t(`shell.${refusalKey(refusal.finding.code)}` as 'shell.arrange_refused_place', { name: shell.herName }) : undefined;
   const kindBackground = useRoomBackground(config?.kind ?? 'service');
   const wall = useWallColour();
@@ -159,8 +187,44 @@ export function RoomScreen() {
   }, [room, t]);
   const wallPage = useWallPages(room);
   // Only the page on top shows her builds; a covered page plays its own when it is shown again (block world §5.10.1).
-  const build = useMemo(() => (pageName && isTop ? pageBuild(room, pageName) : undefined), [room, pageName, isTop]);
+  const build = useMemo(() => {
+    if (!pageName || !isTop) return undefined;
+    const mine = pageBuild(room, pageName);
+    return { ...mine, focus: (at: Parameters<typeof mine.focus>[0]) => { mine.focus(at); if (!at) { onBuilt?.(); setBuilding(false); } } };
+  }, [room, pageName, isTop, onBuilt]);
   const meTap = useMemo(() => ({ onPress: shell.showDialog, label: t('shell.talk_to_her', { name: shell.herName }) }), [shell.showDialog, shell.herName, t]);
+  // Above her home a page is a place by itself (world engine §5.5), and live only for what a picture cannot do.
+  const [failed, setFailed] = useState(false);
+  const failedHere = useCallback(() => setFailed(true), []);
+  const suspended = useSyncExternalStore(session?.subscribeStatus ?? never, () => !!session?.isSuspended(), () => false);
+  const drawn = !home && blocks && !failed && !suspended && !!session && !!instance && !!pageName;
+  const marks = useBuildMarks();
+  const [building, setBuilding] = useState(false);
+  if (drawn && isTop && !building && marks.has(room) && pageBuild(room, pageName).peek()) setBuilding(true);
+  useEffect(() => {
+    if (!building) return;
+    const timer = setTimeout(() => setBuilding(false), BUILD_MOST_MS);
+    return () => clearTimeout(timer);
+  }, [building]);
+  const live = arranging || (building && isTop);
+  const [liveReady, setLiveReady] = useState(false);
+  if (liveReady && !live) setLiveReady(false);
+  const herHere = useCallback((there: boolean) => {
+    if (there) herOnPage.set(itemKey);
+    else if (herOnPage.get() === itemKey) herOnPage.set(null);
+  }, [itemKey]);
+  useEffect(() => () => herHere(false), [herHere]);
+  const readyHere = useCallback(() => setLiveReady(true), []);
+  const pageTitle = useSyncExternalStore(session?.store.subscribeTree ?? never, () => {
+    const root = instance && session?.store.getRoot(instance);
+    return root ? session?.store.getNode(root)?.props.title as Segment[] | string | undefined : undefined;
+  }, () => undefined);
+  const statusRows = Math.max(1, Math.ceil(safe.top / block) || chrome.top);
+  const readStatus = useCallback((read: ReadLightness, across: number) => {
+    const band = createStatusBand();
+    band.setSurface(undefined, read);
+    band.setView({ row: 0, rows: statusRows, width: across, layers: [], offsets: new Map(), report: setStatusStyle });
+  }, [statusRows]);
   const theme = useTheme();
   const herRoomAtNight = config?.kind === 'her' && kindBackground === theme.herRoom.night.bg;
 
@@ -172,16 +236,34 @@ export function RoomScreen() {
     );
   }
 
+  const bands = (title: Segment[] | string | undefined) => (
+    <>
+      <BlockTopBand spoken={spokenTitle(title)}
+        width={width} top={chrome.top * block} safeTop={safe.top} block={block}
+        back={hasBack} arranging={arranging} diary={config.kind === 'her' && rootPage}
+        onArrange={isTop ? toggle : undefined} />
+      <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
+    </>
+  );
   // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
   const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
         <HeaderRow spoken={spokenTitle(title)} profile={blocks || isBase} reserveBack={hasBack} onHeight={measureHeader}
-          arranging={arranging} onArrange={blocks && isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
+          arranging={arranging} onArrange={blocks && isTop ? toggle : undefined} />
       );
 
   return (
-    <View testID={isTop ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: background }}>
-      {isTop ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
-      {session && instance ? (
+    <View testID={isTop && !home ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: background }}>
+      {isTop && !home ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
+      {drawn ? (
+        <SpeedPlace.Provider value={place}>
+          <PlacePage key={instance} room={room} page={pageName!} params={params} session={session!} instance={instance!} top={nativeSheet ? space.l : 0}
+            chrome={nativeSheet ? { top: 0, bottom: Math.ceil(bottom / block) } : chrome} sheet={nativeSheet} active={isTop} walls={wallPage}
+            onFailed={failedHere} onLightness={readStatus} onHer={herHere} />
+        </SpeedPlace.Provider>
+      ) : null}
+      {session && instance && (!drawn || live) ? (
+        <View key="live" pointerEvents={!drawn || liveReady ? 'auto' : 'none'} style={drawn ? { position: 'absolute', inset: 0, opacity: liveReady ? 1 : 0 } : { flex: 1 }}>
         <SpeedPlace.Provider value={place}>
         <PageView
           session={session}
@@ -193,28 +275,24 @@ export function RoomScreen() {
           whenSuspended={<WayBack room={room} name={shell.herName} onDone={session.retry} />}
           blockChrome={blockChrome ? {
             insets: chrome,
-            statusRows: Math.max(1, Math.ceil(safe.top / block) || chrome.top),
+            statusRows,
             onStatusStyle: setStatusStyle,
-            overlay: (title) => <>
-              <BlockTopBand spoken={spokenTitle(title)}
-                width={width} top={chrome.top * block} safeTop={safe.top} block={block}
-                back={hasBack} arranging={arranging} diary={config.kind === 'her' && rootPage}
-                onArrange={isTop ? () => setArrangedKey(arranging ? undefined : route.key) : undefined} />
-              <View testID="block-bottom-band" accessible={false} onStartShouldSetResponder={() => true}
-                style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
-            </>,
+            overlay: (title) => home || drawn ? null : bands(title),
           } : undefined}
           meTap={meTap}
           wallTap={wallTap}
           wallPage={wallPage}
           build={build}
-          onScrollActivity={(active) => shell.setScrolling(route.key, active)}
+          onReady={drawn ? readyHere : onReady}
+          onScrollActivity={(active) => shell.setScrolling(itemKey, active)}
           scrollTopToken={isBase ? shell.scrollTopToken : undefined}
           initialScrollY={isBase ? shell.rememberedScroll(room) : undefined}
           onScrollY={isBase ? (y) => shell.rememberScroll(room, y) : undefined}
         />
         </SpeedPlace.Provider>
+        </View>
       ) : null}
+      {drawn && blockChrome ? bands(pageTitle) : null}
       {refusalText ? (
         <View testID="arrange-refusal" pointerEvents="none" accessibilityLiveRegion="polite"
           style={{ position: 'absolute', left: space.m, right: space.m, bottom: bottom + space.m, alignItems: 'center' }}>
@@ -234,15 +312,19 @@ function Arrival() {
   return null;
 }
 
+/** Chat above another page: opened from the dialog, or by a notification. */
 export function ChatScreen() {
+  return <ChatPage itemKey={useRoute().key} />;
+}
+
+export function ChatPage({ itemKey, home }: { itemKey: string; /** It is the last place of her home. */ home?: boolean }) {
   const shell = useShell();
   const t = useT();
-  const route = useRoute();
   const safe = useSafeAreaInsets();
   const messages = useShownMessages(shell.conversation);
-  const isTop = shell.top?.key === route.key;
-  const isBase = shell.onBase && isTop;
-  const hasBack = shell.baseKey !== route.key;
+  const isTop = shell.top?.key === itemKey;
+  const isBase = !!home || (shell.onBase && isTop);
+  const hasBack = !home && shell.baseKey !== itemKey;
   const bottom = useBottomInset(isBase);
   const s = useTheme().semantic;
   const scroll = useRef<ScrollViewInstance>(null);
@@ -392,34 +474,18 @@ export function FeelScreen() {
 }
 
 export function SettingsScreen() {
-  const { barPreference, setBarPreference } = useShell();
   const router = useRouter();
   const t = useT();
   return (
     <ScreenFrame title={t('shell.settings_title')}>
       <CharacterSettingsCard />
+      <HomeSettingsCard />
       <NotificationSettingsCard />
       <MusicSettingsCard />
       <ModelSettingsCard />
       <DataSettingsCard />
       <DebugSettingsCard />
-      {__DEV__ ? (
-        <>
-          <Card padding="m">
-            <Text role="label">{t('shell.navigation_bar')}</Text>
-            <View role="radiogroup" aria-label={t('shell.navigation_bar')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-              {(['pack', 'pixel', 'smooth'] as const).map(value => (
-                <Button key={value} tone={value === barPreference ? 'primary' : 'soft'}
-                  checked={value === barPreference}
-                  onPress={() => setBarPreference(value)}>
-                  {t('shell.navigation_' + value)}
-                </Button>
-              ))}
-            </View>
-          </Card>
-          <Button tone="soft" onPress={() => router.push('/dev')}>{t('shell.settings_dev')}</Button>
-        </>
-      ) : null}
+      {__DEV__ ? <Button tone="soft" onPress={() => router.push('/dev')}>{t('shell.settings_dev')}</Button> : null}
     </ScreenFrame>
   );
 }

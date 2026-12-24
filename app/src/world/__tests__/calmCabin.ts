@@ -1,13 +1,13 @@
 /**
  * Style pack "Calm Cabin": the look of the motion sample (design/motion.html),
- * for the world engine's prototype (docs/ui/design_world_engine.md §7.3).
+ * for the rooms of the world engine's tests (docs/ui/design_world_engine.md §7.4).
  * Warm Cabin's materials with wider, paler boards, fewer shades on a face,
  * controls whose edge and depth are drawn in their own blocks, and plain light.
  */
-import { sheet } from '../build.ts';
-import type { Art, BlockRef, ControlKind, PackColour, ShaderPack, StylePack } from '../types.ts';
-import { WARM_CABIN } from './warmCabin.ts';
-import { WARM_CABIN_SHADER } from './warmCabinShader.ts';
+import { sheet } from '../../blocks/build.ts';
+import type { Art, BlockRef, ControlKind, PackColour, ShaderPack, StylePack } from '../../blocks/types.ts';
+import { WARM_CABIN } from '../../blocks/packs/warmCabin.ts';
+import { WARM_CABIN_SHADER } from '../../blocks/packs/warmCabinShader.ts';
 
 const { planks, plaster } = WARM_CABIN.materials;
 

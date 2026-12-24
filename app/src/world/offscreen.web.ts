@@ -9,12 +9,14 @@ import { Skia, type SkImage, type SkSurface } from '@shopify/react-native-skia';
 export const STRIPS = false;
 export interface Offscreen { surface: SkSurface; image(): SkImage; rows(y: number, h: number): SkImage | null; done(): void }
 
+/** Every larger one would be a context more, and the old one is only given back some time later: large enough at once. */
+const LEAST = { w: 1440, h: 3200 };
 let kept: { surface: SkSurface; w: number; h: number } | undefined;
 
 export function offscreen(w: number, h: number): Offscreen | null {
   if (!kept || kept.w < w || kept.h < h) {
     kept?.surface.dispose();
-    const size = { w: Math.max(w, kept?.w ?? 0), h: Math.max(h, kept?.h ?? 0) };
+    const size = { w: Math.max(w, kept?.w ?? LEAST.w), h: Math.max(h, kept?.h ?? LEAST.h) };
     const surface = Skia.Surface.MakeOffscreen(size.w, size.h);
     kept = surface ? { surface, ...size } : undefined;
   }

@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.13
+
+- §3: `shell.home_*` for the settings of her home and `shell.feel_*` for the speed test. `shell.world_*` and `shell.navigation_*` are gone; `rooms.world.*` serves the engine's tests.
+
 ## 0.2.12
 
 - §3: `shell.world_*` and `rooms.world.*` for the world engine's prototype.

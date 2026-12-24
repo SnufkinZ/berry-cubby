@@ -21,7 +21,7 @@ const finish = () => reportOf([speed.stop(noFrames())!]);
 
 it('keeps nothing while no test runs', () => {
   speed.pressed();
-  speed.leaving('dock', 'a/');
+  speed.leaving('page', 'a/');
   expect(speed.time('scene', () => 7)).toBe(7);
   speed.arrived('a/', clock);
   expect(speed.stop(noFrames())).toBeNull();
@@ -67,16 +67,16 @@ it('leaves out a press that became a scroll', () => {
 it('gives each page its own wait when the user switches on before the first is there', () => {
   const [a, b] = [fresh(), fresh()];
   speed.start();
-  speed.leaving('dock', a);
+  speed.leaving('page', a);
   after(50);
   const mountedA = clock;
   after(50);
-  speed.leaving('dock', b);
+  speed.leaving('page', b);
   after(10);
   speed.arrived(a, mountedA);
   after(290);
   speed.arrived(b, clock);
-  expect(finish().waits.first).toMatchObject({ ready: { count: 1, median: 300 }, missed: { count: 1, max: 100 } });
+  expect(finish().waits.page).toMatchObject({ ready: { count: 1, median: 300 }, missed: { count: 1, max: 100 } });
 });
 
 it('does not take content of an earlier visit for that of a new one', () => {
@@ -84,27 +84,12 @@ it('does not take content of an earlier visit for that of a new one', () => {
   speed.start();
   const old = clock;
   after(10);
-  speed.leaving('dock', a);
+  speed.leaving('page', a);
   after(5);
   speed.arrived(a, old);
   after(195);
   speed.arrived(a, clock);
-  expect(finish().waits.first!.ready.median).toBe(200);
-});
-
-it('tells the first switch to a page from a later one', () => {
-  const a = fresh();
-  speed.start();
-  for (const ms of [500, 80]) {
-    speed.leaving('dock', a);
-    speed.open([a]);
-    after(ms);
-    speed.arrived(a, clock);
-    speed.open(['elsewhere/']);
-  }
-  const { waits } = finish();
-  expect(waits.first!.ready).toMatchObject({ count: 1, median: 500 });
-  expect(waits.again!.ready).toMatchObject({ count: 1, median: 80 });
+  expect(finish().waits.page!.ready.median).toBe(200);
 });
 
 it('measures from the tap that opened a page, and from no old tap; and how long it stood empty', () => {

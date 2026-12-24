@@ -2,6 +2,18 @@
 
 Source: [design_world_engine.md](../ui/design_world_engine.md)
 
+## 0.6.0
+
+- The engine draws the app: the dock rooms, and every subpage and sheet of a block room (§5.5). The prototype with its page, rooms, sounds and panel is gone; there is no switch back.
+- §4.2: live parts, played changes, native fields, reveal and increased contrast over the still picture.
+- §5.9: the live page remains for arranging, her builds, regions that scroll by themselves, suspended rooms, and pages a picture could not be made of.
+- §5.1.1: a place knows which types of records it was read from, and other changes leave it alone. While it may be outdated it is hidden, for the eye, the finger and a screen reader alike. When the new page cannot be drawn the live page takes over; the old one does not come back.
+- §5.3: pictures are kept on the device, without text, under what they were made of.
+- §5.6: she can be carried, put back and pinned in her home.
+- §5.7: the user chooses how far near and far part (medium at first) and whether the bar's drop stands out (it does at first).
+- §7.1: the speed test measures the app itself, in the user's own rooms.
+- §9 is gone: its changes are in the documents they concern.
+
 ## 0.5.0
 
 - §5.3: her home opens in one piece: covered until every dock place has its picture, then it lights up from where she stands. The places outlive the page. Only what the light has reached can be pressed.

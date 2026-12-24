@@ -11,8 +11,8 @@
 > - how the renderer resolves, composites, lays out, animates and hit-tests blocks;
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
-> - the navigation bar variants.
-> **Version:** 0.7.4
+> - the variants of the navigation band's buttons.
+> **Version:** 0.7.5
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -97,7 +97,7 @@ scripts are on.
   an official registry, placement rules, reserved behaviours (§4.2).
 - **Style packs** are official data: colour values, patterns, joins,
   effect tables, text colours and the material–text pairings they allow,
-  fonts, and the navigation bar variant (§4.3).
+  fonts, and the variant of the navigation band's buttons (§4.3).
 - **Art** is hers. It is a stack of sheets of block references, with
   optional state variants, data steps and animation frames (§4.4). Script
   art is an optional extra where scripts are on.
@@ -317,7 +317,7 @@ interface StylePack {
   textOn: Record<string /* BlockRef, or a type id as the default for its colours */, string[] /* recommended text colour names */>
   reveal: { plate: RGB }             // backing plate behind revealed text when outline and glow fall short (§4.8)
   fonts: { short: FontRef; long: FontRef; byScript?: Record<string, { short: FontRef; long: FontRef }> }
-  chrome?: {                         // the shell's bands (navigation §5.10); without it, the smooth bar
+  chrome?: {                         // the shell's bands (navigation §5.10); without it, the smooth buttons
     navBar: 'pixel' | 'smooth'
     ink?: string; inkMuted?: string; inkActive?: string; outline?: string   // text colour names
     bar?: Art; tab?: Art; ring?: Art  // skins of the `pixel` bar, its active tile and the profile ring
@@ -1144,16 +1144,22 @@ From the top, above her world:
 
 Nothing she builds draws above these bands.
 
-The bar's look comes from the pack's `chrome.navBar`:
-- `pixel`: official block art;
-- `smooth`: a native translucent bar with platform blur, a smooth outline
-  and radius, and no blocks.
+The bar itself is one glass for the whole app (navigation §5.4). The pack chooses the
+look of the buttons beside it.
 
-Its icons are official half-grain art in both variants. Her body in its band
-is drawn on the 3pt block grid, like her figure in a room. Both keep the bar's
-geometry, tap targets and rules (navigation §5.4).
+The buttons' look comes from the pack's `chrome.navBar`:
+- `pixel`: official block art;
+- `smooth`: native translucent buttons, with no blocks.
+
+Their icons are official half-grain art in both. Her body in its band
+is drawn on the 3pt block grid, like her figure in a room.
 
 ### 5.9 Two lighting layers
+
+A page of the shell is lit once into a still picture and drawn again only for what
+changed; what moves by itself is drawn over it
+([design_world_engine.md](design_world_engine.md) §4.2, §4.3). What this section says
+about light holds for that picture and for a page drawn live alike.
 
 Light is drawn in two layers, like Minecraft's own lighting and a shader
 pack:
@@ -1559,8 +1565,9 @@ room she builds (design_agent §4.5) and her `wall.place`/`wall.lift`
 (design_music §5.2). Undo, redo, restore and the user's arrange changes keep
 the plain transitions of §5.10.
 
-**Steps are the net visible changes.** The renderer compares the page as
-last shown with the page now, as every transition does. Only that
+**Steps are the net visible changes.** The build plays on the live page (world engine
+§5.9). The renderer compares the page as last shown with the page now, as every
+transition does. Only that
 difference is built, never the patch's intermediate states: a pot she adds,
 moves twice and redraws in one patch is laid once, at its final place, in
 its final drawing. The changes are ordered by her patch:

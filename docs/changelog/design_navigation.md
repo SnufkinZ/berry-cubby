@@ -2,6 +2,14 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.10.0
+
+- §4.1, §5.1, §5.2: one base, her home at `/?at=…`, with the dock rooms and Chat side by side. A dock tap or a sideways swipe moves the camera; nothing cross-fades or mounts. `/room/…` and `/chat` are always pushed. `/world` is gone.
+- §5.3: a dock room keeps its page for the session; it opens when the user first comes to it.
+- §5.4: the dock is the same glass on every page, with a drop of water that flows with the camera. §5.10: the pack chooses only the look of the band's buttons; the development setting for the bar is gone.
+- §5.6: one figure for her home; near a page's `me` she can be put back.
+- §4.1: `/feel` measures the app itself; settings hold how her home moves.
+
 ## 0.9.3
 
 - §4.1: `/world`, the prototype of the world engine, in debug mode.

@@ -17,7 +17,7 @@ const ready = async (check: () => boolean) => {
   expect(check()).toBe(true);
 };
 /** Everything of the page that has to do with near and far; the text and the buttons are kept short. */
-const change = (n: Map<string, RenderNode>) => n.set('body', { ...n.get('body')!, children: ['title', 'hardness', 'fishes'] });
+const change = (n: Map<string, RenderNode>) => n.set('body', { ...n.get('body')!, children: ['title', 'hardness'] });
 
 it.each([false, true])('is the still picture again when nothing moves (power saving: %s)', async (saving) => {
   const place = Object.assign(make(false), { casts: true });
@@ -83,8 +83,8 @@ it('puts in front what stands free, and leaves on the wall what is written, pres
     return box.x < r.x + r.w && r.x < box.x + box.w && box.y < r.y + r.h && r.y < box.y + box.h;
   };
   expect(['lamp', 'plant'].map((id) => on(near!.at, id))).toEqual([true, true]);
-  // The button, the vine over it, the can that follows it and the fish.
-  expect(['hard', 'vine', 'can', 'fish'].map((id) => on(near!.at, id))).toEqual([false, false, false, false]);
+  // The button, the vine over it, and the can that follows it.
+  expect(['hard', 'vine', 'can'].map((id) => on(near!.at, id))).toEqual([false, false, false]);
   expect(on(far!.at, 'window')).toBe(true);
   // Only the panes are open, not the frame.
   const open = far!.mask.bytes.filter((_, i) => i % 4 === 3 && far!.mask.bytes[i]).length;

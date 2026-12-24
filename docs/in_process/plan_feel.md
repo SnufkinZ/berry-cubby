@@ -117,36 +117,14 @@ choices, sounds, settings and delivery order below remain proposals.
   GPU frame time. A CPU sample test alone cannot establish the phone result.
   Review shadow strength and busy backgrounds separately after removing stripes.
 
-**The canvas comes first.** The main room in `BlockPage` uses `BlockCanvas`
-with the default `embedded=false`, hence a `SurfaceView`. Embedded scroll layers
-use `TextureView`. The choice decides two later steps. A hidden `SurfaceView`
-loses its surface, so a kept page may have to draw again when it returns (A1).
-The installed blur library cannot blur it at all (D4). Compare both on the
-requester's phone before building either.
+**The canvas is settled:** `TextureView`, which lies in the view tree and moves
+together with the text over it. A `SurfaceView` loses its surface when hidden and
+cannot be blurred.
 
-**Measuring.** A page in debug mode, **Speed test** (`/feel`), does it. The
-requester starts it, uses the app as usual for a few minutes and shares the
-result, which holds numbers and the phone's model, never content.
-
-- **Standard test.** One tap. The app visits the dock pages, holds a button down
-  without setting it off and opens a sheet by itself, the same on both canvases,
-  in the order A B B A after one round that does not count. It writes nothing,
-  she is not told of the visits, and Chat is left out while something there is
-  unread. The canvas choice rests on this one.
-- **Free use** records real use, first visits included.
-- Every wait belongs to one press or one place, so quick switching cannot mix
-  them up. A wait left early, by the native back gesture too, or still open at
-  the end counts as missed, with the time it had lasted. Missed waits are never
-  shown as 0 ms.
-- Each wait has three numbers: the frame is ready, the UI thread is through with
-  drawing it, and how long the place stood empty in front. The GPU and the
-  compositor come after and are not in them. `SurfaceView` and `TextureView`
-  differ there too, so a screen recording of the phone settles a close result.
-- For one press it counts the scenes built, the tiles looked at and drawn anew,
-  and the lightings prepared: how much of the world one lever moved (A5).
-- Rooms can use either canvas until the app restarts. Two fixed canvases, which
-  ignore that choice, stand side by side under a glass pane with moving water
-  behind it, with a button that hides them for a second.
+**Measuring.** A page in debug mode, **Speed test** (`/feel`), does it, in the app
+itself and in the requester's own rooms. What it measures and how, and what
+counts as good enough, is world engine §7.1 and §7.3. Two fixed canvases stand side
+by side under a glass pane there, to see on a phone which one the glass blurs.
 
 ### A. Keep the room ready
 
@@ -503,3 +481,11 @@ this proposal.
 **Change:** With near and far parted the phone holds 120 and 60 frames without a miss. Opening showed bare walls for about a second in each room, and a recording showed why the author found her way worse than before: Android cut her off at the edge of her own box, so she vanished in the air for 0.2 s. Browsers do not do that, and it had only been looked at there. After a sample in the browser that the author approved, her home now opens in one piece and lights up from where she stands, she walks from room to room with the finger, every place gets its picture before anything else is made, rooms made once stay while the app runs, and images are drawn off the finger's thread. A review found, rightly, that she still left the screen on fast swipes back, that buttons could be pressed before they were seen and did not darken at first, and that a room that failed counted as shown. All are reproduced, fixed and tested.
 **Result:** In the browser both rooms light up after about half a second, no empty room follows, and swiping while a room is prepared misses no frame. Nothing of this round has run on a phone.
 **Next:** The author runs the test with power saving on and off and says whether the opening feels long, whether her walk is right and how far near and far should part. No new features until then. After that: rooms kept on disk, so that opening does not wait at all (world engine §8). The cover is not to hide a wait that can be removed; that is the author's long-term aim.
+
+---
+### The engine moves into the app
+**Date:** 2026-12-24
+**Author:** Claude
+**Change:** The author asked for the engine in the app itself, with everything the prototype lacked and without a switch back. Dock rooms, Chat, subpages and sheets now stand on it (world engine 0.6.0): fields, moving art, played changes, carrying and pinning her, pictures kept on the device, and two settings, how far near and far part (medium) and the bar's drop (raised). The prototype's page and rooms are gone. A review of that found, rightly, that a hidden room still took taps, that a subpage opened again could show its old content, that an old picture came back when a new one could not be drawn, that a change to any record touched every room, and that the speed test had gone with the prototype while nothing new had been measured. All five are fixed, with tests; the speed test now measures the app itself. Trying it in a browser found one more fault of its own, which would have kept the app from starting.
+**Result:** In the browser all interactions work, her home opens without an empty room, and the standard test runs through. Nothing of this has run on a phone, and the module's new memory reading has not been compiled here.
+**Next:** The author builds it and runs the standard test with power saving off and on, best with four dock rooms. The wait on opening is measured there first; whether her home should open before every room is ready is decided with those numbers. Open: how quick the camera is. Then B1, B3, C and D.

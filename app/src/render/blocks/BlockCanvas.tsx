@@ -42,7 +42,7 @@ import { useBlockPress } from './useBlockPress';
 import { useDevicePower } from './useDevicePower';
 import { LampGestureSurface, useLampGesture } from './useLampGesture';
 import { useShaderPage } from './useShaderPage';
-import { useRoomSurface, type Surface } from './surface';
+import type { Surface } from './surface';
 import { PageDaylight } from './PageDaylight';
 import { ViewerHalo } from './ViewerHalo';
 import { flatLightness, shaderLightness, type ReadLightness } from './statusBand';
@@ -164,8 +164,7 @@ export const BlockCanvas = forwardRef<BlockCanvasHandle, BlockCanvasProps>(funct
   const B = blockPx(r) / r; // points per block, a whole number of physical pixels
   const reduced = useReducedMotion();
   const localCanvas = useRef<CanvasRef>(null);
-  const roomSurface = useRoomSurface();
-  const surfaceType = surface ?? (embedded ? 'TextureView' : roomSurface);
+  const surfaceType = surface ?? 'TextureView';
   const previewCanvas = useContext(CanvasProbeContext);
   const canvasRef = (__DEV__ && previewCanvas?.canvas) || localCanvas;
   const deviceSaving = useDevicePower();

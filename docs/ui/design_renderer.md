@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.12
+> **Version:** 0.3.13
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -302,7 +302,7 @@ what it shows under the band.
 ### 4.6 Bundled room source
 
 Official rooms (`app/src/rooms/`), gallery samples (`app/src/dev/rooms/`) and the
-rooms of the world engine's prototype (`app/src/world/rooms/`) are single files (`*.room`) with a
+rooms of the world engine's tests (`app/src/world/__tests__/rooms/`) are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
 compiled pages, parsed expressions, setup source text, an art table and a
@@ -336,6 +336,10 @@ parser. It loads the expression parser only to read what she writes (design_agen
   only when the room's id changes, so re-rendering a parent never resets a
   room. Until the snapshot arrives it shows the room's background only;
   a block page in the shell shows the lit colour of the pack's wall.
+- In the shell a page of a block room is drawn by the world engine from the same
+  tree ([design_world_engine.md](design_world_engine.md)); `PageView` draws it live
+  only where that engine cannot (its §5.9), and tells when its first picture is
+  there (`onReady`). Fields and the tap areas' own light are shared by both.
 - The adapter turns messages into store operations. A patch is applied as one
   unit: no frame shows half of a patch.
 - Each node component subscribes to its own id. A patch re-renders exactly the

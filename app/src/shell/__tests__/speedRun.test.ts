@@ -1,36 +1,48 @@
-import { getRoomSurface, setRoomSurface, type Surface } from '../../render/blocks/surface';
+import { Keyboard } from 'react-native';
+
 import { noFrames, speed } from '../../render/speed';
 import { roomRoot, type Entry } from '../navigation';
 import { placeOf } from '../routes';
-import { cancelStandard, lastResult, runStandard, standardRunning, startStandard } from '../speedRun';
+import { cancelStandard, lastResult, runStandard, standardRunning, startStandard, startUse, stopUse } from '../speedRun';
+import { tested, type TestedHome } from '../tested';
 
+const mockChecks = { moving: jest.fn(), opened: jest.fn(), memory: jest.fn(), use: jest.fn() };
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../config', () => ({ MAX_DOCK_SLOTS: 4, WORLD: { home: 'today', dock: [], rooms: { today: { pages: ['main', 'add'] }, me: { pages: ['main'] } } } }));
-jest.mock('../registry', () => ({ dockSlots: () => [{ room: 'today' }, { room: 'me' }] }));
+jest.mock('../../world/check', () => ({
+  checkMoving: (...a: unknown[]) => mockChecks.moving(...a), checkOpened: (...a: unknown[]) => mockChecks.opened(...a),
+  memoryNow: () => mockChecks.memory(), recordUse: (...a: unknown[]) => mockChecks.use(...a),
+}));
 
-/** An app of rooms that are there 20 ms after they are asked for. */
+const homeOf = () => ({ home: { places: [{ id: 'today' }, { id: 'me' }] }, stage: {}, view: { top: 60, bottom: 700 }, saving: false, start: () => null }) as unknown as TestedHome;
+
+/** An app whose pages are there 20 ms after they are asked for, and a home that takes 100 ms to open anew. */
 function app(unread = false) {
   let stack: Entry[] = [roomRoot('today'), { kind: 'screen', name: 'feel' }];
-  const visits: { place: string; surface: Surface }[] = [];
+  const visits: string[] = [], reopened: boolean[] = [];
   const show = (next: Entry[]) => {
     stack = next;
     const place = placeOf(next.at(-1)!);
     speed.open(next.map(placeOf));
     setTimeout(() => speed.arrived(place, performance.now()), 20);
   };
-  const press = { down: jest.fn(() => { setTimeout(() => speed.pressShown(speed.thisPress()), 5); return true; }), up: jest.fn() };
-  speed.offerPress('today/', press);
+  tested.home = homeOf();
+  tested.reopen = (kept) => {
+    reopened.push(kept);
+    tested.home = null;
+    setTimeout(() => { tested.home = homeOf(); }, 100);
+  };
+  const field = { focus: jest.fn(), blur: jest.fn(), measureInWindow: (done: (...at: number[]) => void) => done(0, 440, 300, 44) };
+  tested.field = field as unknown as typeof tested.field;
   return {
-    visits, press, top: () => stack.at(-1)!,
+    visits, reopened, field, top: () => stack.at(-1)!,
     driver: {
       uiFrames: noFrames,
       shell: () => ({
         onBase: stack.length === 1, unread, top: { entry: stack.at(-1)! },
         dockTap: (target: string) => {
-          const entry: Entry = target === 'chat' ? { kind: 'chat' } : roomRoot(target);
-          visits.push({ place: target, surface: getRoomSurface() });
-          speed.leaving('dock', placeOf(entry));
-          show([entry]);
+          visits.push(target);
+          stack = [target === 'chat' ? { kind: 'chat' } : roomRoot(target)];
         },
         back: () => { stack = stack.slice(0, -1); },
       }),
@@ -46,40 +58,81 @@ function app(unread = false) {
   };
 }
 
-beforeEach(() => jest.useFakeTimers());
-afterEach(() => jest.useRealTimers());
+let heard: ((e: unknown) => void) | null = null;
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((_: string, listener: (e: unknown) => void) => {
+    heard = listener;
+    return { remove: () => { heard = null; } };
+  }) as never);
+  mockChecks.moving.mockReset().mockResolvedValue({ landed: true });
+  mockChecks.opened.mockReset().mockImplementation(async () => ({ wait: 700 }));
+  mockChecks.memory.mockReset().mockResolvedValueOnce(300).mockResolvedValue(310);
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
-it('does the same on both canvases, comes back, and leaves the canvas as it was', async () => {
-  setRoomSurface('SurfaceView');
+it('measures the real home from end to end, opens it anew twice, and comes back', async () => {
   const a = app();
+  a.field.focus.mockImplementation(() => void setTimeout(() => heard?.({ endCoordinates: { screenY: 500 } }), 120));
+  const first = tested.home!;
   startStandard();
   const done = runStandard(a.driver);
-  await jest.advanceTimersByTimeAsync(200_000);
+  await jest.advanceTimersByTimeAsync(60_000);
   await done;
   const result = lastResult();
   if (result?.kind !== 'standard') throw new Error('no result');
-  expect(result.a.waits.again!.ready.count).toBe(result.b.waits.again!.ready.count);
-  expect(result.a.waits.press!.ready.count).toBe(10);
-  expect(result.b.waits.sheet).toMatchObject({ ready: { count: 4 }, missed: { count: 0 } });
-  const order = a.visits.map((v) => v.surface).filter((s, i, all) => s !== all[i - 1]);
-  expect(order).toEqual(['SurfaceView', 'TextureView', 'SurfaceView']);
-  expect(a.press.up).toHaveBeenCalledTimes(25);
+  expect(result.pages.waits.sheet).toMatchObject({ ready: { count: 3 }, missed: { count: 0 } });
+  expect(result).toMatchObject({ rooms: 2, skippedChat: false, moving: { landed: true }, keyboard: { above: 16 }, memory: { before: 300, after: 310 } });
+  // The rooms of the user, Chat with them.
+  expect(mockChecks.moving.mock.calls[0].slice(0, 4)).toEqual([first.stage, first.home, first.view, 3]);
+  // From nothing first; in the end it stands as always, with what it keeps.
+  expect(a.reopened).toEqual([false, true]);
+  expect(mockChecks.opened.mock.calls[1][1]).toBe(tested.home!.home);
+  expect(a.field.blur).toHaveBeenCalled();
   expect(a.top()).toEqual({ kind: 'screen', name: 'feel' });
-  expect(getRoomSurface()).toBe('SurfaceView');
   expect(standardRunning()).toBe(false);
 });
 
-it('stays out of Chat while something there is unread, and stops when told to', async () => {
+it('stays out of Chat while something there is unread', async () => {
   const a = app(true);
   startStandard();
   const done = runStandard(a.driver);
-  await jest.advanceTimersByTimeAsync(3_000);
-  cancelStandard();
-  await jest.advanceTimersByTimeAsync(10_000);
+  await jest.advanceTimersByTimeAsync(60_000);
   await done;
-  expect(a.visits.length).toBeGreaterThan(0);
-  expect(a.visits.some((v) => v.place === 'chat')).toBe(false);
+  expect(a.visits).not.toContain('chat');
+  expect(a.field.focus).not.toHaveBeenCalled();
+  expect(mockChecks.moving.mock.calls[0][3]).toBe(2);
+  expect(lastResult()).toMatchObject({ skippedChat: true, keyboard: null });
+});
+
+it('stops when told to, and leaves her home as it was', async () => {
+  const a = app(true), before = lastResult();
+  mockChecks.opened.mockImplementation(async (_s, _h, stopped: () => boolean) => {
+    cancelStandard();
+    return stopped() ? null : {};
+  });
+  startStandard();
+  const done = runStandard(a.driver);
+  await jest.advanceTimersByTimeAsync(60_000);
+  await done;
+  expect(a.reopened).toEqual([false, true]);
+  expect(lastResult()).toBe(before);
   expect(a.top()).toEqual({ kind: 'screen', name: 'feel' });
   expect(speed.on()).toBe(false);
   expect(standardRunning()).toBe(false);
+});
+
+it('counts what the user does by themselves in her home', async () => {
+  app();
+  const used = { blank: 0 };
+  mockChecks.use.mockResolvedValue(async () => used);
+  startUse();
+  expect(speed.on()).toBe(true);
+  await stopUse(noFrames());
+  expect(mockChecks.use).toHaveBeenCalledWith(tested.home!.stage);
+  expect(lastResult()).toMatchObject({ kind: 'free', used });
+  expect(speed.on()).toBe(false);
 });

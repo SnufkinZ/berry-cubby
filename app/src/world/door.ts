@@ -3,13 +3,15 @@
  * the colour of its wall and where she stands, kept from the last time, so that the cover of the
  * next opening is already the place's own.
  */
-import { CALM_CABIN, CALM_CABIN_SHADER } from '../blocks/packs/calmCabin';
+import { WARM_CABIN } from '../blocks/packs/warmCabin';
+import { WARM_CABIN_SHADER } from '../blocks/packs/warmCabinShader';
 import AsyncStorage from '../profile/storage';
 import { wallColour } from '../render/blocks/wallColour';
+import type { Spot } from './figure';
 
 const KEY = 'berrycubby.world.door';
 /** `hour`: the light the colour was seen in; null for the picture of power saving, which has none. */
-interface Door { wall: string; hour: number | null; her: { x: number; y: number; width: number } | null }
+interface Door { wall: string; hour: number | null; her: { x: number; y: number; width: number; fixed?: boolean } | null }
 let doors: Record<string, Door> = {};
 let loaded: Promise<void> | null = null;
 
@@ -34,7 +36,7 @@ const bare = new Map<string, string>();
 function plain(hour: number | null): string {
   const key = String(hour);
   let colour = bare.get(key);
-  if (!colour) bare.set(key, (colour = wallColour(CALM_CABIN, hour ?? 0, CALM_CABIN_SHADER, hour !== null)));
+  if (!colour) bare.set(key, (colour = wallColour(WARM_CABIN, hour ?? 0, WARM_CABIN_SHADER, hour !== null)));
   return colour;
 }
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
@@ -52,7 +54,7 @@ export function doorColour(room: string, saving: boolean, hour: number): string 
   return door ? inLight(door.wall, door.hour, light) : plain(light);
 }
 /** Where she stood in it, in points of the place; null when that is not known for a screen of this width. */
-export function doorSpot(room: string, saving: boolean, width: number): { x: number; y: number } | null {
+export function doorSpot(room: string, saving: boolean, width: number): Spot | null {
   const her = (doors[keyOf(room, saving)] ?? doors[keyOf(room, !saving)])?.her;
-  return her && her.width === width ? { x: her.x, y: her.y } : null;
+  return her && her.width === width ? { x: her.x, y: her.y, ...(her.fixed && { fixed: true }) } : null;
 }

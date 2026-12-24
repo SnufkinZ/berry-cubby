@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type PageMotion = 'crossfade' | 'push' | 'pop';
+export type PageMotion = 'push' | 'pop';
 
 export function PageStack({ children }: { children: ReactNode }) {
   return children;

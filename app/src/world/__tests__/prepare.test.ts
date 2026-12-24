@@ -5,7 +5,7 @@ import { createEngine } from '../../engine/host/layer';
 import { wasmCore } from '../../engine/__tests__/wasmCore';
 import type { EngineCore, RoomPackage } from '../../engine/types';
 import type { LogicMessage } from '../../protocol';
-import { rooms } from '../rooms/generated';
+import { rooms } from './rooms/generated';
 
 jest.setTimeout(30000);
 const packages: Record<string, RoomPackage> = Object.fromEntries(Object.entries(rooms).map(([id, { artObjects: _a, ...pkg }]) => [id, pkg as RoomPackage]));
@@ -73,6 +73,21 @@ it('says what the live room says, and leaves no state, no record and no message 
       .filter((n) => n.artValue === undefined).sort((a, b) => a.id.localeCompare(b.id));
     expect(plain(result.nodes.values(), 'trial/')).toEqual(plain((snapshot as Extract<LogicMessage, { type: 'snapshot' }>).nodes, 'p1/'));
     room.close();
+  } finally { await stop(); }
+});
+
+it('says what a page was read from, and goes on when something else is written', async () => {
+  const { engine, log, store, stop } = setUp();
+  try {
+    await until(() => log.some((m) => m.type === 'snapshot'));
+    const today = packages['world-today'], write = (type: string) => { let told = false; return () => { if (!told) store.listeners.forEach((l) => l(new Set([type]))); told = true; }; };
+    const other = await engine.prepare({ pkg: today, instance, turn: write('note') });
+    if (!other.ok) throw new Error(other.detail);
+    expect([...other.reads]).toEqual(['task']);
+    expect(await engine.prepare({ pkg: today, instance, turn: write('task') })).toMatchObject({ ok: false, reason: 'stopped' });
+    // The open room knows it of itself; one that is not open has nothing to say.
+    await engine.idle!();
+    expect([['world-today', 'task'], ['world-today', 'note'], ['world-her', 'task']].map(([room, type]) => engine.concerns!(room, new Set([type])))).toEqual([true, false, false]);
   } finally { await stop(); }
 });
 

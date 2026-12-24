@@ -48,6 +48,8 @@ export interface PageViewProps {
   wallTap?: RoomContextValue['wallTap'];
   wallPage?: RoomContextValue['wallPage'];
   build?: RoomContextValue['build'];
+  /** The page's first picture has been drawn. */
+  onReady?: () => void;
   onScrollActivity?: (active: boolean) => void;
   /** Each change scrolls the page back to the top. */
   scrollTopToken?: number;
@@ -69,6 +71,7 @@ export function PageView({
   wallTap,
   wallPage,
   build,
+  onReady,
   onScrollActivity,
   scrollTopToken,
   initialScrollY,
@@ -141,6 +144,7 @@ export function PageView({
             key={root}
             root={root}
             arrange={arrange}
+            onReady={onReady}
             openPortal={(room, page) => session.openPortal(instance, room, page)}
             scrollTarget={scroll ? attachScroll : undefined}
             topInset={fullBleed ? 0 : insets?.top}

@@ -1,7 +1,7 @@
 /**
  * Root layout (docs/ui/design_navigation.md §1, §4.1): providers, the one
- * global page stack, and the shell's overlays above it — the dock, her
- * peeking figure and the floating dialog.
+ * global page stack with her home at its bottom, and the shell's overlays above
+ * it: her figure on other pages and the floating dialog.
  */
 import { Stack } from 'expo-router';
 import { Platform, View } from 'react-native';
@@ -12,7 +12,6 @@ import { DesignProvider, useTheme } from '../design/theme';
 import { I18nProvider, useDirection } from '../i18n';
 import { MeasureHost } from '../view/MeasureHost';
 import '../view/app';
-import { Dock } from '../shell/chrome';
 import { CompanionBody, FloatingDialog } from '../shell/her';
 import { MusicRecord } from '../shell/MusicRecord';
 import { ScoreSheet } from '../shell/ScoreSheet';
@@ -46,23 +45,18 @@ export default function RootLayout() {
               <ShellRoot>
                 <PageStack>
                   <Stack screenOptions={{ headerShown: false }}>
-                    <Stack.Screen
-                      name={ROUTE.root}
-                      // A base switch cross-fades; a room reached by a jump slides in like any push (§5.2).
-                      options={({ route }) => ({ animation: (route.params as { _go?: string } | undefined)?._go ? 'default' : 'fade' })}
-                    />
+                    {/* The one base (§5.2). Everything else lies above it and slides in. */}
+                    <Stack.Screen name={ROUTE.home} options={{ animation: 'none' }} />
                     <Stack.Screen
                       name={ROUTE.sheet}
                       options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
                     />
-                    <Stack.Screen name={ROUTE.chat} options={{ animation: 'fade' }} />
                     <Stack.Protected guard={__DEV__}>
                       <Stack.Screen name={ROUTE.dev} />
                     </Stack.Protected>
                   </Stack>
                 </PageStack>
                 <CompanionBody />
-                <Dock />
                 <MusicRecord />
                 <ScoreSheet />
                 <FloatingDialog />

@@ -1,16 +1,17 @@
 import { Animated, Platform, Pressable, TextInput, View } from 'react-native';
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 import type { RenderNode, TapValue } from '../../protocol';
 import { useInputView, useNode, useRoom } from '../context';
 import { useSegments } from '../segments';
 import { intersect, isBlockControl, type Box, type PageBox } from './pageLayout';
 import { formatProp, type Label } from './pageText';
 
-type Inputs = RefObject<Map<string, { focus(): void }>>;
+type Inputs = { current: Pick<Map<string, { focus(): void }>, 'delete'> & { set(id: string, input: { focus(): void }): unknown } };
 type Focus = (id?: string) => void;
 const at = (b: Box, B: number) => ({ left: b.x * B, top: b.y * B, width: b.w * B, height: b.h * B });
 
-function Entry({
+/** A native field over the picture. */
+export function Entry({
   node,
   inputs,
   focus,
@@ -141,7 +142,7 @@ const IDLE_MS = 400;
  * one block wide, glowing, over the blocks it passes. It follows the
  * player's clock each frame while the music sounds, and is gone otherwise.
  */
-function WallLight({ light, B }: { light: () => number | null; B: number }) {
+export function WallLight({ light, B }: { light: () => number | null; B: number }) {
   const [x] = useState(() => new Animated.Value(0));
   const [shown] = useState(() => new Animated.Value(0));
   useEffect(() => {

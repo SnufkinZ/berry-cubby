@@ -5,9 +5,12 @@
  * were numbers or booleans (`count:n,done:b`), so their types survive the URL.
  */
 import type { Params } from '../protocol/index.ts';
+import { HOME_ROOM } from './config';
 import type { Entry } from './navigation';
 
 export const ROUTE = {
+  /** Her home: the dock rooms and Chat side by side. `at` names the one in front. */
+  home: 'index',
   root: 'room/[roomId]/index',
   page: 'room/[roomId]/[page]',
   sheet: 'room/[roomId]/sheet/[page]',
@@ -19,7 +22,6 @@ export const ROUTE = {
   prompts: 'prompts',
   folder: 'folder',
   feel: 'feel',
-  world: 'world',
   diary: 'diary',
   dev: 'dev',
 } as const;
@@ -48,12 +50,24 @@ function pageParams(raw: RawParams): Params {
   return out;
 }
 
+/** The place in front of her home. */
+export function homeEntry(at: unknown): Entry {
+  if (at === 'chat') return { kind: 'chat' };
+  return { kind: 'room', room: typeof at === 'string' && at ? at : HOME_ROOM, page: null, params: {} };
+}
+/** The base entry as the route of her home names it. */
+export const homeAt = (e: Entry): string => (e.kind === 'chat' ? 'chat' : e.kind === 'room' ? e.room : HOME_ROOM);
+/** A dock place is one place for the app session, however often the user comes and goes. */
+export const dockKey = (e: Entry): string => `dock:${homeAt(e)}`;
+
 /** The stack entry a route shows, or null for routes outside the stack model (e.g. the launch redirect). */
 export function entryFromRoute(name: string, raw: RawParams): Entry | null {
   const room = typeof raw?.roomId === 'string' ? raw.roomId : '';
   const page = typeof raw?.page === 'string' ? raw.page : '';
   const go = raw?._go === '1';
   switch (name) {
+    case ROUTE.home:
+      return homeEntry(raw?.at);
     case ROUTE.root:
       return { kind: 'room', room, page: null, params: pageParams(raw), ...(go ? { visitStart: true as const } : {}) };
     case ROUTE.page:
@@ -69,7 +83,6 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
     case ROUTE.prompts:
     case ROUTE.folder:
     case ROUTE.feel:
-    case ROUTE.world:
     case ROUTE.diary:
     case ROUTE.dev:
       return { kind: 'screen', name };
@@ -100,7 +113,9 @@ function encode(p: Params): Record<string, string> {
   return out;
 }
 
-export function hrefFor(e: Entry): Href {
+/** `base`: as a place of her home, and not above it. */
+export function hrefFor(e: Entry, base = false): Href {
+  if (base) return { pathname: '/', params: { at: homeAt(e) } };
   if (e.kind === 'chat') return { pathname: '/chat' };
   if (e.kind === 'screen') return { pathname: `/${e.name}` };
   const params = { ...encode(e.params), roomId: e.room, ...(e.visitStart ? { _go: '1' } : {}) };

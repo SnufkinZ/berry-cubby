@@ -14,9 +14,3 @@ export function coveredBlocks(top: number, bottom: number, onBase: boolean, titl
     bottom: Math.ceil((bottom + (onBase ? DOCK_GAP + DOCK_HEIGHT : 0)) / block),
   };
 }
-
-/** The centre of each equal share of the tablist, measured from its physical left edge. */
-export function dockCentre(width: number, count: number, index: number, rtl: boolean) {
-  const fromStart = space.s + (width - 2 * space.s) * (index + 0.5) / count;
-  return rtl ? width - fromStart : fromStart;
-}

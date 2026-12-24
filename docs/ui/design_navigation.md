@@ -1,13 +1,13 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.9.3
+> **Version:** 0.10.0
 > **Status:** Current
-> **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
+> **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md); [design_world_engine.md](design_world_engine.md)
 > **Location:** `docs/ui/design_navigation.md`
 > **Code:** `app/src/app/**`, `app/src/shell/**`, `app/src/rooms/**`, `app/modules/body-gesture/**`, `app/modules/keyboard-images/**`, `app/index.ts`
 
-> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the bar comes in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6). §5.10 is the chrome on block pages; §4.6 and §5.5 now describe pages that are not block pages.
+> **Superseded in part (2026-11-24).** [design_block_world.md](design_block_world.md) (ADR-0004) changes the shell's look and adds rules around it: the band's buttons come in a pixel and a smooth variant chosen by the style pack, icons are official half-block art, the platform bands sit above her world, and hit priority puts `me` above her controls (block world §5.5, §5.8). Behaviour, routes and the stack are unchanged. This doc keeps describing the code that runs today. The marked sections are rewritten when the block renderer lands (plan_block_world §9, steps 5–6). §5.10 is the chrome on block pages; §4.6 and §5.5 now describe pages that are not block pages.
 
 ## 0. Design Intent
 
@@ -49,12 +49,16 @@ What is on screen, back to front:
  overlays above everything: sheet · floating dialog (dark scrim + history + input)
 ```
 
+- **Her home.** The dock rooms and Chat stand side by side under one camera
+  ([design_world_engine.md](design_world_engine.md)). It is one page and stays
+  mounted.
 - **Global page stack.** One stack for the whole app. Its bottom entry, the
-  **base**, is always the root page of a dock room. Everything above it is a
+  **base**, is her home with one place in front: a dock room's root page or Chat.
+  Everything above it is a
   sub-page of some room, a cross-room jump, or a platform screen (profile,
   settings).
-- **Dock.** Visible only while the base is on top. Tapping a dock entry
-  replaces the base.
+- **Dock.** Visible only while the base is on top. A tap on an entry, or a sideways
+  swipe, goes to another place of her home.
 - **Rooms.** A room is opened once in the logic layer and may show several
   **page instances** at a time (its root page and pages it pushed), all from
   one script instance and one node store (§4.4).
@@ -96,13 +100,15 @@ What is on screen, back to front:
 
 | Item | Owner |
 |---|---|
-| Routes, root providers, launch redirect | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
+| Routes, root providers | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
+| Her home, the one base page: dock rooms and Chat side by side, their gestures, her figure there and the way to the live page | `app/src/shell/HomeScreen.tsx`; what it is made of from the rooms, `app/src/shell/homeSource.ts`; drawing and movement, [design_world_engine.md](design_world_engine.md) |
+| Pages of block rooms above her home | `app/src/shell/PlacePage.tsx`, inside `app/src/shell/screens.tsx` |
 | Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts` |
-| Dock: layout, material, items, active state | `app/src/shell/chrome.tsx` |
+| Dock: layout, material, drop, items, active state | `app/src/world/DockView.tsx` |
 | Page chrome: header row, floating back button, insets | `app/src/shell/chrome.tsx` |
-| Block-page chrome (§5.10): the top band, `$chrome` geometry, the bar variant in use and its art, the development override | `app/src/shell/BlockTopBand.tsx`, `app/src/shell/chromeGeometry.ts`, `app/src/shell/blockChromeLook.ts`, `app/src/shell/ChromeArt.tsx`, `app/src/shell/ShellProvider.tsx` |
+| Block-page chrome (§5.10): the top band, `$chrome` geometry, the pack's chrome art | `app/src/shell/BlockTopBand.tsx`, `app/src/shell/chromeGeometry.ts`, `app/src/shell/blockChromeLook.ts`, `app/src/shell/ChromeArt.tsx`, `app/src/shell/ShellProvider.tsx` |
 | Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.ts` |
-| Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/shell/her.tsx` (view and gestures) |
+| Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/shell/her.tsx` (view and gestures above her home); `app/src/shell/HomeScreen.tsx` and `app/src/world/HerView.tsx` (in her home) |
 | Floating dialog | `app/src/shell/her.tsx` |
 | Bundled shell configuration: room registry, dock, her default place in each room | `app/src/shell/config.ts` |
 | Conversation store (§4.7) | `app/src/shell/conversation.ts` |
@@ -139,16 +145,16 @@ A base entry whose page is gone shows the room's first page.
 
 | Route | Screen | Presentation |
 |---|---|---|
-| `/` | Redirects to `/room/today` | — |
-| `/room/[roomId]` | A room's root page | Base (when the room is in the dock) or pushed |
+| `/?at=…` | Her home: the dock rooms and Chat. `at` names the one in front, a room id or `chat`; Today without it | The base, always |
+| `/room/[roomId]` | A room's root page, reached by a jump or a link | Pushed |
 | `/room/[roomId]/[page]` | A sub-page; `?…` carries its params | Pushed |
 | `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet (native stack sheet presentation) |
-| `/chat` | The Chat room | Base (dock) |
-| `/profile`, `/settings` | Platform screens. Settings also hold her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
+| `/chat` | Chat above another page: from the dialog or a notification | Pushed |
+| `/profile`, `/settings` | Platform screens. Settings also hold how her home moves (world engine §5.7), her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
 | `/diary` | Her diary (design_agent §4.8), opened from the book in her room (§5.10) | Pushed |
 | `/memory`, `/prompts` | What she remembers, and her prompts to reword; in debug mode only (design_agent §4.9) | Pushed |
 | `/folder` | A check of the shared-folder module on a phone, in debug mode and on Android only; it goes once she can use a folder ([plan_obsidian.md](../in_process/plan_obsidian.md) §9) | Pushed |
-| `/feel` | The speed test, in debug mode only. Its standard test walks through the dock by itself; she is not told of those visits, and Chat is left out while something there is unread ([plan_feel.md](../in_process/plan_feel.md) §0) | Pushed |
+| `/feel` | The speed test, in debug mode only. Its standard test goes through her home by itself; she is not told of those visits, and Chat is left out while something there is unread ([design_world_engine.md](design_world_engine.md) §7.1) | Pushed |
 | `/world` | The prototype of the world engine, in debug mode only. Its rooms are its own; it shows and changes the user's real tasks ([design_world_engine.md](design_world_engine.md) §7.3) | Pushed |
 | `/dev` | Component gallery and sample rooms; the block canvas demo, sample block pages and the shader spike (tabs) | Pushed; development builds only |
 
@@ -483,12 +489,12 @@ type BodyEvent =
 
 ### 5.1 Launch, resume and deep links
 
-- **Cold start** opens `/room/today` as the base.
+- **Cold start** opens her home with Today in front.
 - **Resume** from the background keeps everything where it was (the OS keeps
   the app's state; nothing is restored by us).
-- **Deep link** (a notification, a web URL) on cold start: Today becomes the
-  base and the target is pushed above it, so back leads to Today. This also
-  applies to links to Chat and her room. A link to Today opens it directly.
+- **Deep link** (a notification, a web URL) on cold start: her home opens with
+  Today in front and the target is pushed above it, so back leads to Today. This
+  also applies to links to Chat and her room. A link to Today opens it directly.
 - **Deep link while the app is running or in the background:** the dialog
   and any sheet close, and the target is pushed on the current stack, so
   back returns to where the user was (e.g. Chat, if they left the app
@@ -505,7 +511,7 @@ delivery; integration of that rule with incoming platform links is pending.
 
 | Action | From | Effect |
 |---|---|---|
-| Tap a dock entry | The base on top | Replace the base with that room's root page (cross-fade, `motion.quick`). Tapping the current entry scrolls its page to the top |
+| Tap a dock entry, or swipe sideways | Her home on top | The camera moves to that place (world engine §4.4). The base entry becomes that room when it settles; no page is mounted or left. Tapping the current entry scrolls its page to the top |
 | `push(page)` | A page instance on top | Push `page` of the same room (platform slide) |
 | `sheet(page)` | A page instance on top, no sheet open | Present `page` as a sheet over the top page. One sheet at a time |
 | `go(room, …)` | A page instance on top | Push the target room's page (root page if none). Always a push, even to a dock room, so back returns exactly where the user was |
@@ -542,15 +548,17 @@ the platform's problem log for her (building system §12).
   engine restores its committed named state. Today stores tasks as shared
   `task` records. Saving a task and clearing its draft commit before the
   sheet closes. Its outstanding count uses the full query total across pages.
-- A base page's scroll position is remembered per dock room for the session.
+- **Her home is one page and stays mounted.** Every dock room has one page instance
+  there for the session, from the moment the user first came to it, whether it is
+  in front or not. Until then its place shows a prepared picture, and the room is
+  not open (world engine §5.1).
+- A dock room's scroll position lasts for the session.
 - Nothing that must keep running depends on a room being open: timers store
   their end time and schedule a notification, daily work uses recurring
   tasks, and business events are stored and delivered later (building system
   §9). Keeping a room open only preserves what is on screen.
 
 ### 5.4 The dock
-
-> Its material, colours and icons are superseded by [design_block_world.md](design_block_world.md) §5.8 (pixel or smooth bar from the pack, half-block icons). Geometry, entries and rules stay.
 
 - A pill floating above the bottom safe area with a gap of `space.m`,
   horizontally inset `space.m` within the content column, height 64.
@@ -559,15 +567,15 @@ the platform's problem log for her (building system §12).
 - **Icons only** on screen; each entry's label is its accessibility label and
   appears as a tooltip on long-press. Icons are 24 within a 48 touch target.
   Each entry has the tab role, and the active one is announced as selected.
-- The active entry rises into a raised circle (`shadow.m`) and its icon uses
-  `accent-highlight`; inactive icons use `ink-muted`. Changing entries
-  animates the circle with the `motion.base` spring.
-- **Material:** a background blur under a `chrome-dock` tint layer and
-  `shadow.m`. Where blur is unavailable or reduce-transparency is on, the
-  tint is drawn at `chrome-dock-solid` opacity instead.
-- The dock is visible only while a base page is on top; it slides away
-  (`motion.base`) when anything is pushed, and the room's bottom inset
-  changes with it.
+- The active entry lies under a **drop of water** that flows from entry to entry
+  with the camera, also under the finger (world engine §4.4). It stands out of the
+  bar; the user may have it lie in it (world engine §5.7). Icons under it take
+  their own colour, the others are muted.
+- **Material:** glass, a background blur under a light tint, on every page of her
+  home alike. Where blur is unavailable or reduce-transparency is on, the tint is
+  drawn solid instead.
+- The dock is part of her home, so it is there only while nothing lies above it. A
+  page above her home gets a bottom inset without it.
 - A slot whose room does not exist is omitted and reported.
 - An entry whose room has a page with a pending build of hers shows a small
   mark until each such page has been shown, or its build dropped ([design_block_world.md](design_block_world.md) §5.10.1).
@@ -621,7 +629,9 @@ checker, arrange mode nor the room history is involved.
 then returns; this is not a move (block world §5.10.1).
 
 **Where it shows.** On every page of every room except her room (where `me`
-stands in the scene) and Chat. Hidden while a sheet, the dialog or the
+stands in the scene) and Chat. In her home she is one figure for all places and
+walks from one to the next (world engine §5.6). Where a page has a `me` she stands
+there until she is moved, and is not shown a second time. Hidden while a sheet, the dialog or the
 keyboard is up. Each room keeps its own placement (`RoomEntry.body` until
 she or the user moves her); all pages of a room share it. Placements last
 for the app session until the data layer stores them.
@@ -643,7 +653,9 @@ the nearest place that does not (`motion.base`).
 - Press and move beyond the touch slop (6): she follows the finger. On
   release within 24 of the window's left or right edge she settles peeking
   at that edge, at the release height; elsewhere she stands at the release
-  point, kept inside the band. Settling uses the `motion.base` spring.
+  point, kept inside the band. Settling uses the `motion.base` spring. Within 48
+  of where a dock page has its `me` she stands there again as if never moved; this
+  is reported to her as a drag.
 - Press and release without moving: the floating dialog opens (§5.7).
 - Press and hold (500) without moving: a small menu with **Pin here** or
   **Unpin**.
@@ -713,8 +725,8 @@ this section uses: peeking, standing, walking, being dragged and pinned;
 
 ### 5.8 Chat
 
-Chat is a platform room at `/chat` and the last dock entry; it is a base when
-opened from the dock and a pushed page when opened from the dialog. It shows the full
+Chat is a platform room and the last dock entry: the last place of her home, and a
+pushed page at `/chat` when opened from the dialog. It shows the full
 conversation with the same input, with the time above a message that comes on a
 new day or half an hour after the one before; later it also hosts groups and friends.
 The peeking figure is not shown there. The input stays above the keyboard. Its
@@ -734,8 +746,7 @@ content is the chat design's.
 
 ### 5.10 Chrome around block rooms
 
-> Built (2026-11-28). On block pages this replaces §4.6 and §5.5 and takes
-> the bar's look from [design_block_world.md](design_block_world.md) §5.8.
+> Built (2026-11-28). On block pages this replaces §4.6 and §5.5.
 > Pages that are not block pages (Chat, profile, settings, native sheets)
 > keep §4.6 and §5.5.
 
@@ -851,7 +862,7 @@ with no scenery uses `<page clear="chrome" padding="3">`.
   profile menu of §5.5 on root and sub-pages. While arranging it shows
   **Done** in the same place.
 - **Back button** on sub-pages, at the top start, fixed (§5.5), drawn in
-  the bar's variant. A base page covered by a sheet or a pushed page stays a
+  the variant of the pack. A base page covered by a sheet or a pushed page stays a
   base and draws none.
 - **Her diary**, on her room's root page only: a small book in half blocks
   beside the profile button, which opens `/diary`. It is the platform's and
@@ -870,29 +881,13 @@ with no scenery uses `<page clear="chrome" padding="3">`.
   material buffers tinted by the sky of the moment. Scrolling regions
   report what they show under the band.
 
-**The bar in two variants.** `chrome.navBar` in the pack picks the look
-(block world §5.8). Geometry, entries, roles, labels, the active entry and
-the rules of §5.4 are the same in both, so switching changes no layout and
-no tap target.
-- **One frame.** Both variants use §5.4's frame: height 64, the same
-  width, the same entry centres, 48 touch targets and `$chrome.bottom`.
-  Switching variants moves nothing under the finger and nothing in the
-  page.
-- **`pixel`.** Inside that frame, the pack's official `chrome.bar` skin (a
-  `nine` stretch) is drawn at the largest whole-block size that fits,
-  centred, by the block renderer with elevation shadow; the active entry's
-  `chrome.tab` skin is aligned to the same grid around its entry's centre.
-  The bar is opaque. The active tile slides with the `motion.base` spring
-  and comes to rest on the grid.
-- **`smooth`.** The bar of §5.4: platform blur under the `chrome-dock` tint,
-  a smooth outline and full radius; the active entry rises into a raised
-  circle.
-- **Icons** in both: official half-grain art, 16 × 16 half blocks (24),
-  inactive in `chrome.inkMuted`, active in `chrome.inkActive`. Today, her
-  room, Chat, the back arrow and the default avatar are the first set.
-- **Unlit.** The bands are drawn above the shader layer and never lit by
-  the page's light or sky, so they read the same at every hour. A night
-  look for the bar is deferred.
+**The bar and the band's buttons.** The bar is the glass of §5.4 whatever the pack;
+its icons for official rooms are drawn on a coarse grid of their own, and a room of
+hers brings its art. `chrome.navBar` in the pack picks the look of the buttons in the
+band: `pixel`, the pack's official ring, or `smooth`, `chrome-button` material.
+Geometry and tap targets are the same in both. The bands are drawn above the shader
+layer and never lit by the page's light or sky, so they read the same at every
+hour. A night look is deferred.
 
 **Pack additions.** The pack's `chrome` (block world §4.3) gains the text
 colours named above and three skins; the icons are the pack's `icons`
@@ -902,7 +897,7 @@ under the names `today`, `her`, `chat`, `back` and `avatar`:
 chrome: {
   navBar: 'pixel' | 'smooth'
   ink: string; inkMuted: string; inkActive: string; outline: string   // text colour names
-  bar: Art; tab: Art; ring: Art                                       // official skins, used by `pixel`
+  bar: Art; tab: Art; ring: Art                                       // official skins; the shell uses `ring`
 }
 ```
 
@@ -914,13 +909,6 @@ The pack gate checks, at 3:1 or better (§7):
   raised circle's `surface-raised` (`smooth`): what the active icon is
   actually drawn on.
 
-**Comparing the variants.** In development builds, settings gain
-**Navigation bar: Pack / Pixel / Smooth**, a row of three choices. It
-overrides the pack for the session on every block page, without reopening
-rooms. Warm Cabin's value is chosen by the author after the comparison;
-until then it is `pixel`. Its chrome art is a placeholder until the
-official art.
-
 **Official rooms.** Today and her room place what matters with
 `y-from="chrome"` (or `clear="chrome"`), so nothing functional sits under a
 band, and their scenery (wall, window, sky) runs under both.
@@ -929,10 +917,11 @@ band, and their scenery (wall, window, sky) runs under both.
 
 1. From every screen, the way back is visible or a system gesture away, and
    repeated back actions reach a base page.
-2. The dock appears on base pages and nowhere else.
+2. The dock appears in her home and nowhere else.
 3. The shell alone changes the stack; scripts only request (§4.3).
 4. All page instances of a room share one script instance and its state.
-5. Dock rooms stay open for the app session.
+5. Dock rooms stay open for the app session once the user has been there, and her
+   home is never unmounted by going from one to another.
 6. Her figure or a `me` node is on every room page except Chat, and tapping
    either opens the dialog.
 7. Scrolled to its end, no room content lies under the dock or the bottom
@@ -961,8 +950,9 @@ band, and their scenery (wall, window, sky) runs under both.
 | Her body released or moved over the dock, back button or profile button | Slides to the nearest free place |
 | Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
+| A page cannot be drawn as a still picture | It is shown live (world engine §5.9) |
 | A functional block of hers under a band (§5.10) | The band's buttons and the bar keep the tap; the checker warns (an error on official rooms) |
-| A pack without `chrome` colours or skins (§5.10) | The `smooth` bar with the visual system's chrome tokens; the pack gate fails official packs |
+| A pack without `chrome` colours or skins (§5.10) | The buttons of the band in the visual system's chrome tokens; the pack gate fails official packs |
 
 **Navigation acceptance cases** (model and routed tests live in
 `app/src/shell/__tests__/`):
@@ -985,7 +975,7 @@ band, and their scenery (wall, window, sky) runs under both.
   closes when popped;
 - the logic layer expands only open instances, prefixes ids, answers `pages`
   with one patch, and sends `navigate` without changing anything itself;
-- the dock is shown on base pages only; insets change with it;
+- the dock is shown in her home only; insets change with it;
 - her body is absent in her room and Chat and hidden while the dialog,
   a sheet or the keyboard is up; tapping her or a `me` node opens the dialog;
   back closes the dialog before popping;
@@ -1006,8 +996,7 @@ band, and their scenery (wall, window, sky) runs under both.
   at text size ×2 and stays fixed while the title fades; `y-from="chrome"`
   places below the band on a short and a tall safe area; an arrange drag
   above the band stores `y-from="page"`, and undo restores the attribute;
-  switching the bar variant keeps every entry's centre and the page's
-  layout; the active icon reaches 3:1 over `tab` and over the raised
+  the active icon reaches 3:1 over `tab` and over the raised
   circle.
 
 **Manual browser and phone acceptance cases:** transitions and the edge swipe,

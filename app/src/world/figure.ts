@@ -42,7 +42,9 @@ export interface Figure {
 }
 export const figure = (place: number): Figure => ({ way: spring(place, BEHIND), gait: spring(0, 0.16), steps: 0, lean: spring(0, 0.2), dx: spring(0, 0.4), dy: spring(0, 0.4), seen: true, hop: -1 });
 
-export type Spots = readonly ({ x: number; y: number } | null)[];
+/** Where she stands in a place, in points. `fixed`: on the screen and not on the page, so she does not scroll with it. */
+export interface Spot { x: number; y: number; fixed?: boolean }
+export type Spots = readonly (Spot | null)[];
 /** The spots before and after a point of the line, and how far it is from the one to the other. */
 export function between(spots: Spots, x: number): { a: number; b: number; f: number } | null {
   'worklet';

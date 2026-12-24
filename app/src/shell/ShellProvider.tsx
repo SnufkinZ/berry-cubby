@@ -26,7 +26,7 @@ import { createDialogHistory } from './dialogHistory';
 import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
 import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
-import { entryFromRoute, hrefFor, placeOf, ROUTE } from './routes';
+import { dockKey, entryFromRoute, homeAt, hrefFor, placeOf, ROUTE } from './routes';
 import { useUnread } from './unread';
 import { speed } from '../render/speed';
 import { standardRunning } from './speedRun';
@@ -46,7 +46,6 @@ import { clearOldDemoKeys } from '../profile/storage';
 import { appClock } from '../time/appClock';
 
 export type StackItem = HostedEntry;
-export type BarPreference = 'pack' | 'pixel' | 'smooth';
 
 export interface LoggedProblem {
   room: string;
@@ -56,8 +55,6 @@ export interface LoggedProblem {
 interface ShellValue {
   body: RoomBodies;
   headerHeight: number;
-  barPreference: BarPreference;
-  setBarPreference(preference: BarPreference): void;
   setHeaderHeight(height: number): void;
   stack: StackItem[];
   top: StackItem | undefined;
@@ -65,6 +62,11 @@ interface ShellValue {
   onBase: boolean;
   /** The bottom page's key when it is a base: it stays a base, with no way back, while something covers it. */
   baseKey: string | undefined;
+  /** The rooms can be opened: what the user and she made of them is known. */
+  ready: boolean;
+  /** A dock room goes live, and stays so for the session (§5.3). */
+  openDock(room: string): void;
+  report(room: string, problem: Problem): void;
   sessionFor(room: string): RoomSession | null;
   instanceFor(routeKey: string): string | null;
   dockTap(target: string): void;
@@ -106,7 +108,7 @@ export function useShell(): ShellValue {
 type NavRoute = { key: string; name: string; params?: Record<string, unknown>; state?: NavState };
 type NavState = { routes: NavRoute[]; index?: number };
 
-const KNOWN = new Set<string>([...Object.values(ROUTE), 'index']);
+const KNOWN = new Set<string>(Object.values(ROUTE));
 
 /** The routes of the navigator that holds our screens (the router may wrap it). */
 function ourRoutes(state: NavState | undefined): NavRoute[] {
@@ -122,7 +124,7 @@ function readStack(state: NavState | undefined): StackItem[] {
   const out: StackItem[] = [];
   for (const r of ourRoutes(state)) {
     const entry = entryFromRoute(r.name, r.params as Record<string, string>);
-    if (entry) out.push({ key: r.key, entry });
+    if (entry) out.push({ key: r.name === ROUTE.home ? dockKey(entry) : r.key, entry });
   }
   return out;
 }
@@ -158,7 +160,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const [body] = useState(() => new RoomBodies((room) => ROOMS[room]?.body ?? DEFAULT_BODY));
   const [headerHeight, setHeaderHeight] = useState(0);
-  const [barPreference, setBarPreference] = useState<BarPreference>('pack');
   const character = useSyncExternalStore(subscribeCharacter, currentCharacter, currentCharacter);
   useEffect(() => void loadCharacter(), []);
   const localeTag = useLocale().tag;
@@ -295,7 +296,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   // ── carrying out decisions ───────────────────────────────────────────────
   const execute = useCallback(
-    (op: Op, dockSwitch = false) => {
+    (op: Op) => {
       setDialogFor(null);
       // On the web the dialog's extra history entry goes first, so the router navigates from the page's own entry.
       dialogHistory.closed(() => {
@@ -308,12 +309,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
             transitionPage(() => router.back(), 'pop');
             return;
           case 'replaceBase': {
-            const replace = () => router.replace(hrefFor(op.entry) as never);
-            speed.leaving(dockSwitch ? 'dock' : 'page', placeOf(op.entry));
-            if (dockSwitch) transitionPage(replace, 'crossfade');
+            // Her home stays; only the place in front is another one. The camera goes there.
+            if (stackRef.current[0]?.key.startsWith('dock:')) router.setParams({ at: homeAt(op.entry) } as never);
             else {
               finishPageTransition();
-              replace();
+              router.replace(hrefFor(op.entry, true) as never);
             }
             return;
           }
@@ -341,7 +341,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const apply = useCallback(
     (room: string, d: Decision, what: string) => {
-      if (d.ok) execute(d.op, what === 'dock');
+      if (d.ok) execute(d.op);
       else log(room, { code: 'nav_refused', detail: `${what}: ${d.reason}` });
     },
     [execute, log],
@@ -350,29 +350,41 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // ── rooms (§4.4, §5.3) ───────────────────────────────────────────────────
   const [host] = useState(() => new RoomHost(logic, WORLD, (room, p) => log(room, p)));
   const hostVersion = useSyncExternalStore(host.subscribe, host.getVersion);
+  /** Dock rooms the user has been to this session. Each has one page there, in front or not. */
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  const openDock = useCallback((room: string) => setOpened((old) => (old.includes(room) ? old : [...old, room])), []);
+  const openedRef = useRef(opened);
+  const hosted = useCallback(() => {
+    const docked = openedRef.current.filter((room) => WORLD.dock.includes(room)).map((room): StackItem => {
+      const entry = roomRoot(room);
+      return { key: dockKey(entry), entry };
+    });
+    return [...docked, ...stackRef.current.filter((x) => !docked.some((d) => d.key === x.key))];
+  }, []);
   const leaveGone = useCallback(() => {
     const gone = pageGone(stackRef.current.map((x) => x.entry), WORLD);
     if (gone?.ok) execute(gone.op);
   }, [execute]);
   useEffect(() => onCatalogChange(() => {
-    host.sync(stackRef.current, getInitialChrome);
+    host.sync(hosted(), getInitialChrome);
     leaveGone();
-  }), [host, getInitialChrome, leaveGone]);
+  }), [host, hosted, getInitialChrome, leaveGone]);
   // Her rooms come and go, and the dock changes (navigation §4.2).
   const registry = useRegistry();
   useEffect(() => subscribeRegistry(() => {
-    host.sync(stackRef.current, getInitialChrome);
+    host.sync(hosted(), getInitialChrome);
     leaveGone();
-  }), [host, getInitialChrome, leaveGone]);
+  }), [host, hosted, getInitialChrome, leaveGone]);
 
   useEffect(() => {
     stackRef.current = stack;
+    openedRef.current = opened;
     speed.open(stack.map((x) => placeOf(x.entry)));
     if (catalogReady) {
-      host.sync(stack, getInitialChrome);
+      host.sync(hosted(), getInitialChrome);
       leaveGone();
     }
-  }, [stack, host, catalogReady, getInitialChrome, leaveGone]);
+  }, [stack, opened, host, hosted, catalogReady, getInitialChrome, leaveGone]);
 
   useEffect(() => () => host.close(), [host]);
 
@@ -406,11 +418,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     launched.current = true;
     if (stack.length !== 1) return;
     const first = stack[0].entry;
-    if (first.kind === 'room' && first.room === WORLD.home && first.page === null) return;
+    if (stack[0].key.startsWith('dock:') && (first.kind === 'chat' || WORLD.dock.includes((first as Extract<Entry, { kind: 'room' }>).room))) return;
     const [home, target] = coldStart(WORLD, stack[0].entry);
     // The router accepts navigation only after its first render has finished.
     setTimeout(() => {
-      router.replace(hrefFor(home) as never);
+      router.replace(hrefFor(home, true) as never);
       if (target) router.push(hrefFor(target) as never);
     }, 0);
   }, [stack, router, catalogReady]);
@@ -459,10 +471,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return {
       stack,
       top: stack[stack.length - 1],
-      body, headerHeight, setHeaderHeight, barPreference, setBarPreference,
+      body, headerHeight, setHeaderHeight,
       // The dock may change under the same stack.
       onBase: registry >= 0 && stack.length === 1 && isBase(WORLD, stack[0].entry),
       baseKey: registry >= 0 && stack[0] && isBase(WORLD, stack[0].entry) ? stack[0].key : undefined,
+      ready: catalogReady, openDock, report: log,
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
       dockTap: (target) => apply(target, dockTap(entries, WORLD, target), 'dock'),
@@ -502,7 +515,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, body, headerHeight, barPreference, host, hostVersion, apply, execute, dialogOpen, unread, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry]);
+  }, [stack, body, headerHeight, host, hostVersion, apply, execute, dialogOpen, unread, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry, catalogReady, openDock, log]);
 
   return <ShellContext.Provider value={value}>
     {children}

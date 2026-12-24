@@ -2,6 +2,11 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.7.5
+
+- §5.8: the navigation bar is one glass for the whole app; the pack's `chrome.navBar` is the look of the buttons beside it.
+- §5.9, §5.10.1: pages of the shell are still pictures of the world engine; her build plays on the live page.
+
 ## 0.7.4
 
 - §4.3: `boards` takes `tones`, whole boards a stop lighter or darker. Existing packs draw as before.

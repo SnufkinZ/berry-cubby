@@ -62,6 +62,13 @@ export class RoomBodies {
     this.update(room, { placement, pinned: false, movedBy: 'user' }, { kind: 'dragged', room, to: placement });
   }
 
+  /** Put back where she stands by herself there. */
+  putBack(room: string) {
+    if (this.state(room).pinned) return;
+    const placement = normalized(this.initial(room));
+    this.update(room, { placement, pinned: false, movedBy: 'default' }, { kind: 'dragged', room, to: placement });
+  }
+
   pin(room: string, pinned: boolean) {
     const state = this.state(room);
     if (state.pinned !== pinned) {

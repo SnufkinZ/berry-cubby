@@ -19,7 +19,7 @@ app/
 |-- scripts/           # generate-showcase-tokens.mjs (showcase token block); compile-rooms.mjs (*.room -> generated/*.ts)
 `-- src/
     |-- app/           # Expo Router routes: _layout (providers, page stack, shell overlays), room/, chat, profile, settings, dev
-    |-- shell/         # navigation shell: stack rules, room host, dock and page chrome, her figure and dialog, screens
+    |-- shell/         # navigation shell: stack rules, room host, her home, page chrome, her figure and dialog, screens
     |-- rooms/         # bundled official rooms: *.room (+ generated/)
     |-- design/        # tokens.ts (single token source), contrast, fonts, theme context, components/, icons
     |-- i18n/          # locale registry, locales/*.json, store (switching, preference), hooks, formatting
@@ -33,7 +33,7 @@ app/
     |-- agent/         # showcase brain (design_agent): Mind, prompts/ (constitution, personas), runner/ (turn loop, moment), log/ (session log), model/ (adapters, record/replay), foundation/
     |-- time/          # appClock: the app's wall clock, which the demo sets
     |-- profile/       # the demo profile: its marker, database and prefixed storage
-    |-- world/         # world engine prototype: kept places, camera, touch on the UI thread, its test (debug mode only)
+    |-- world/         # world engine: kept places, still pictures, camera, touch on the UI thread, what the speed test measures
     |-- demo/          # the demo: script, recordings, the replay session, its bar
     `-- dev/           # development-only: component gallery, RoomsDemo, rooms/*.room (+ generated/)
 ...

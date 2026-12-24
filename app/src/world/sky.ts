@@ -1,5 +1,5 @@
 /**
- * The hour the prototype's places are lit for. The light moves on in steps, not every
+ * The hour the places are lit for. The light moves on in steps, not every
  * minute: a step relights every place, and nobody sees a minute's difference.
  */
 import { skyClock, type SkyClock } from '../blocks/skyClock';

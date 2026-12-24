@@ -5,14 +5,17 @@
  */
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 
-/** `first` and `again`: a switch by the bar to a page not yet, or already, seen since the app started. */
-export const WAITS = ['press', 'first', 'again', 'page', 'sheet'] as const;
+/** `press`: on a live page. Going from room to room is nothing to wait for; her home measures that itself (world/check.ts). */
+export const WAITS = ['press', 'page', 'sheet'] as const;
 export type Wait = (typeof WAITS)[number];
 export const STAGES = ['layout', 'scene', 'tiles', 'light'] as const;
 export type Stage = (typeof STAGES)[number];
 /** What one press set in motion: scenes built, tiles looked at and drawn anew, lightings prepared. */
 export const COUNTS = ['scenes', 'checked', 'rebuilt', 'lights'] as const;
 export type Count = (typeof COUNTS)[number];
+
+/** When the app's code began to run. */
+export const STARTED = performance.now();
 
 export interface Spread { count: number; median: number; p95: number; max: number }
 export interface Frames { count: number; late: number; frozen: number; longest: number }
@@ -107,7 +110,6 @@ let going: { wait: Wait; place: string; since: number; asked: number; shown: num
 let touched: number | null = null;
 let frame = 0;
 let afterDraw: ((done: (at: number) => void) => void) | null = null;
-const seen = new Set<string>();
 const testers = new Map<string, PressTester>();
 const listeners = new Set<() => void>();
 let settling: (() => void)[] = [];
@@ -242,12 +244,12 @@ export const speed = {
     if (run) touched = touchTime(at);
   },
   /** The app starts to go to a place. */
-  leaving(how: 'dock' | 'page' | 'sheet', place: string) {
+  leaving(how: 'page' | 'sheet', place: string) {
     if (!run) return;
     giveUpGoing();
     const asked = now();
     going = {
-      wait: how === 'dock' ? (seen.has(place) ? 'again' : 'first') : how,
+      wait: how,
       place,
       since: touched !== null && asked - touched < TOUCH_KEPT_MS ? touched : asked,
       asked,
@@ -257,8 +259,6 @@ export const speed = {
   },
   /** The places open now, the front one last. It also catches a native back, which asks nobody. */
   open(places: readonly string[]) {
-    const front = places.at(-1);
-    if (front !== undefined) seen.add(front);
     if (!run || !going) return;
     if (places.includes(going.place)) going.shown ??= now();
     else if (going.shown !== null) giveUpGoing();

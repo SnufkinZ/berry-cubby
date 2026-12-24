@@ -41,7 +41,9 @@ import { ActivityRow } from './activity';
 import { type Message, type SystemItem } from './conversation';
 import { useShownMessages } from './debugMode';
 import { pageOf } from './navigation';
+import { tested } from './tested';
 import { useShell } from './ShellProvider';
+import { herOnPage, useTold } from './told';
 import { Attachments, SentPictures, usePictureDrafts } from './pictures';
 import { StickerView } from './StickerView';
 import { KeyboardImages } from './KeyboardImages';
@@ -55,7 +57,7 @@ import { DemoLine } from '../demo/DemoBar';
 const webTouch = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
 
 /** Standing beside a piece of her work, on the side with more room, its feet at the piece's foot. */
-function besideWork(at: Focus, band: Band): BodyPlacement {
+export function besideWork(at: Focus, band: Band): BodyPlacement {
   const gap = 4;
   const right = at.x + at.w / 2 < band.width / 2;
   const left = right ? at.x + at.w + gap : at.x - STANDING - gap;
@@ -65,11 +67,12 @@ function besideWork(at: Focus, band: Band): BodyPlacement {
   return { x: band.rtl ? 1 - x : x, y };
 }
 
-/** Hide the body on pages with their own figure or an active system overlay. */
+/** Her figure on the pages above her home. In her home the engine draws her (world engine §5.6). */
 export function CompanionBody() {
   const shell = useShell();
+  const drawn = useTold(herOnPage);
   const top = shell.top?.entry;
-  if (top?.kind !== 'room' || top.sheet || ROOMS[top.room]?.kind === 'her' || shell.dialogOpen || shell.keyboardUp) return null;
+  if (shell.onBase || top?.kind !== 'room' || top.sheet || ROOMS[top.room]?.kind === 'her' || shell.dialogOpen || shell.keyboardUp || drawn === shell.top?.key) return null;
   return <MovableBody key={shell.top?.key} room={top.room} />;
 }
 
@@ -443,6 +446,7 @@ export function Composer({ onSend, extra, inDialog }: { onSend: (text: string, p
       {DEMO ? null : <RoundButton icon="image" label={t('shell.picture_add')} onPress={pictures.toggle} />}
       <KeyboardImages onImage={(uri) => { if (!DEMO) void pictures.add([uri]); }} style={{ flex: 1 }}>
       <TextInput
+        ref={inDialog ? undefined : (field) => { tested.field = field; }}
         aria-label={t('shell.message_label')}
         placeholder={t('shell.message_placeholder')}
         placeholderTextColor={s['ink-muted']}

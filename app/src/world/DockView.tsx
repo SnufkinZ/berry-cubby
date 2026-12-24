@@ -1,17 +1,23 @@
 /**
- * The bar of the prototype (docs/ui/design_world_engine.md §4.4): glass with a
+ * The bar (docs/ui/design_world_engine.md §4.4, navigation §5.4): glass with a
  * drop of water that flows from icon to icon, a function of the camera while a
  * finger moves it. Drop and icons are one drawing, so they never come apart.
  */
 import { BlurView } from 'expo-blur';
-import { Canvas, PaintStyle, Picture, Skia, StrokeCap, TileMode, createPicture, vec, type SkPath } from '@shopify/react-native-skia';
-import { useEffect, type ComponentProps } from 'react';
+import { Canvas, FilterMode, MipmapMode, PaintStyle, Picture, Skia, StrokeCap, TileMode, createPicture, vec, type SkImage, type SkPath } from '@shopify/react-native-skia';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector, useManualGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
-import { scheduleOnUI } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
+import { resolveArt } from '../blocks/stageA';
+import type { Art, StylePack } from '../blocks/types';
+import { Text } from '../design/components';
+import { useTheme } from '../design/theme';
+import { radius, shadow, space } from '../design/tokens';
 import { useT } from '../i18n';
+import { makeImage } from '../render/blocks/CanvasTiles';
 import { covered, dropAt, neck, rise } from './drop';
 import { clamp } from './springs';
 import { goTo, SLOP_PT, type Stage } from './stage';
@@ -31,10 +37,11 @@ const CELL = 2;
 const ICONS = {
   sun: ['......#......', '.#....#....#.', '..#.......#..', '....#####....', '...#oo####...', '...#o#####...', '##.#######.##', '...#######...', '...#######...', '....#####....', '..#.......#..', '.#....#....#.', '......#......'],
   heart: ['..###...###..', '.#####.#####.', '##oo#########', '##o##########', '#############', '.###########.', '..#########..', '...#######...', '....#####....', '.....###.....', '......#......'],
+  home: ['......#......', '.....###.....', '....#####....', '...#######...', '..#########..', '.###########.', '#############', '..#########..', '..##ooo####..', '..##ooo#oo#..', '..##ooo#oo#..', '..##ooo####..', '..##ooo####..'],
   chat: ['..#########..', '.###########.', '#############', '#############', '##oo#oo#oo###', '##oo#oo#oo###', '#############', '.###########.', '..#########..', '..###........', '..##.........'],
 };
 export type BarIcon = keyof typeof ICONS;
-const LIT: Record<BarIcon, string> = { sun: '#E58A2B', heart: '#E5506D', chat: '#3F8F6B' };
+const LIT: Record<BarIcon, string> = { sun: '#E58A2B', heart: '#E5506D', chat: '#3F8F6B', home: '#4F7FB8' };
 const REST_INK = '#76503F', REST_LIGHT = '#F7E3CF', LIT_LIGHT = '#FFF6E8';
 
 /** An icon's cells of one kind as a path around (0, 0), centred by what is drawn. */
@@ -62,24 +69,50 @@ function shine() {
   return paint;
 }
 
-export interface BarItem { icon: BarIcon; label: string }
+/** `art`: a room of hers may have an icon of her own. */
+export interface BarItem {
+  icon: BarIcon; art?: Art; label: string;
+  /** What a screen reader says, with whatever waits there. */
+  spoken: string;
+  /** A message of hers is unread, or something she built has not been seen. */
+  mark?: 'unread' | 'built';
+}
 
-export function DockView({ stage, items, width, blur, raised, behind }: {
-  stage: Stage; items: readonly BarItem[]; width: number; blur: boolean; raised: boolean;
+/** An icon of hers as a picture, a pixel a cell. */
+function pictureOf(art: Art, pack: StylePack): SkImage | null {
+  const { w, h, cells } = resolveArt(art, pack), bytes = new Uint8Array(4 * w * h);
+  cells.forEach((cell, i) => {
+    if (cell) bytes.set([...[1, 3, 5].map((at) => parseInt(cell.colour.slice(at, at + 2), 16)), 255], 4 * i);
+  });
+  return w && h ? makeImage({ w, h, bytes }) : null;
+}
+/** How long a finger rests on an entry before it is named. */
+const NAMED_MS = 500;
+/** An icon of hers is so many points wide and high at most. */
+const ART_PT = 26;
+
+export function DockView({ stage, items, selected, pack, width, blur, raised, behind, onAgain }: {
+  stage: Stage; items: readonly BarItem[]; /** The place the user is in. */ selected: number; pack: StylePack; width: number; blur: boolean; raised: boolean;
+  /** The entry of the place in front was tapped. */
+  onAgain: () => void;
   /** What the glass blurs on Android. */
   behind?: ComponentProps<typeof BlurView>['blurTarget'];
 }) {
   const t = useT();
+  const s = useTheme().semantic;
   const count = items.length;
-  const { head, tail, size, own, bar } = stage;
+  const { head, tail, size, own, bar, goal } = stage;
   // It comes up with the light: nothing can be chosen before there is something to see.
   const up = useAnimatedStyle(() => ({ transform: [{ translateY: BELOW * (1 - bar.get()) }] }));
-  const icons = useSharedValue<{ ink: SkPath; light: SkPath; lit: string }[]>([]);
+  const icons = useSharedValue<{ ink: SkPath; light: SkPath; lit: string; own: SkImage | null }[]>([]);
   const paints = useSharedValue<{ water: ReturnType<typeof water>; shine: ReturnType<typeof shine> } | null>(null);
+  // A mark or a new word changes no icon.
+  const drawn = JSON.stringify(items.map(({ icon, art }) => [icon, art]));
+  const looks = useMemo(() => JSON.parse(drawn).map(([icon, art]: [BarIcon, Art | undefined]) => ({ icon, art })) as Pick<BarItem, 'icon' | 'art'>[], [drawn]);
   useEffect(() => {
-    icons.set(items.map(({ icon }) => ({ ink: cellsOf(icon, '#'), light: cellsOf(icon, 'o'), lit: LIT[icon] })));
+    icons.set(looks.map(({ icon, art }) => ({ ink: cellsOf(icon, '#'), light: cellsOf(icon, 'o'), lit: LIT[icon], own: art ? pictureOf(art, pack) : null })));
     paints.set({ water: water(), shine: shine() });
-  }, [items, icons, paints]);
+  }, [looks, pack, icons, paints]);
 
   const picture = useDerivedValue(() => {
     const { rtl } = size.get(), p = paints.get();
@@ -113,12 +146,18 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
       gleam(drop.x1, drop.r1, 1);
       const apart = clamp(Math.abs(drop.x1 - drop.x2) / 20, 0, 1);
       if (apart > 0) gleam(drop.x2, drop.r2, apart);
-      icons.get().forEach(({ ink, light, lit }, i) => {
+      icons.get().forEach(({ ink, light, lit, own: hers }, i) => {
         const k = covered(drop, slot(i));
         canvas.save();
         // An icon stands in the middle of the drop: raised as far as that is.
         canvas.translate(slot(i), BAR_HEIGHT / 2 - up * k);
         canvas.scale(1 + 0.1 * k, 1 + 0.1 * k);
+        if (hers) {
+          const scale = Math.min(CELL, ART_PT / Math.max(hers.width(), hers.height())), wide = hers.width() * scale, high = hers.height() * scale;
+          canvas.drawImageRectOptions(hers, Skia.XYWHRect(0, 0, hers.width(), hers.height()), Skia.XYWHRect(-wide / 2, -high / 2, wide, high), FilterMode.Nearest, MipmapMode.None);
+          canvas.restore();
+          return;
+        }
         const layer = (inkOf: string, lightOf: string, alpha: number) => {
           if (alpha <= 0) return;
           for (const [path, colour] of [[ink, inkOf], [light, lightOf]] as const) {
@@ -137,21 +176,50 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
 
   // The bar gives a new goal at any time, also while the world moves.
   const start = useSharedValue<{ id: number; x: number; y: number } | null>(null);
+  /** The entry a finger rests on is named, and lifting it does nothing more. */
+  const named = useSharedValue(false);
+  const [tip, setTip] = useState<number | null>(null);
+  const naming = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(naming.current), []);
+  const touched = (i: number) => {
+    clearTimeout(naming.current);
+    if (i < 0) return;
+    naming.current = setTimeout(() => {
+      named.set(true);
+      setTip(i);
+      naming.current = setTimeout(() => setTip(null), 1500);
+    }, NAMED_MS);
+  };
+  const lifted = () => {
+    if (tip === null) clearTimeout(naming.current);
+  };
+  const entry = (x: number) => {
+    'worklet';
+    const from = size.get().rtl ? width - x : x;
+    return clamp(Math.floor(((from - PAD) / (width - 2 * PAD)) * count), 0, count - 1);
+  };
   const gesture = useManualGesture({
     onTouchesDown: (e) => {
       'worklet';
       const touch = e.changedTouches[0];
-      if (!start.get() && touch) start.set({ id: touch.id, x: touch.x, y: touch.y });
+      if (start.get() || !touch) return;
+      start.set({ id: touch.id, x: touch.x, y: touch.y });
+      named.set(false);
+      scheduleOnRN(touched, entry(touch.x));
     },
     onTouchesUp: (e) => {
       'worklet';
       const from = start.get(), touch = e.changedTouches.find((c) => c.id === from?.id);
       if (!from || !touch) return;
       start.set(null);
+      scheduleOnRN(lifted);
+      if (named.get()) return;
       // A finger that slid off its icon meant something else.
       if (Math.abs(touch.x - from.x) > TAB / 2 || Math.abs(touch.y - from.y) > TAB / 2 + SLOP_PT) return;
-      const x = size.get().rtl ? width - from.x : from.x;
-      if (!own.get().finger) goTo(stage, clamp(Math.floor(((x - PAD) / (width - 2 * PAD)) * count), 0, count - 1));
+      if (own.get().finger) return;
+      const to = entry(from.x);
+      if (to === goal.get()) scheduleOnRN(onAgain);
+      goTo(stage, to);
     },
     onFinalize: () => {
       'worklet';
@@ -171,10 +239,27 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
           <Picture picture={picture} />
         </Canvas>
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', paddingHorizontal: PAD }]}>
-          {items.map(({ label }, i) => (
-            <Pressable key={label} role="tab" aria-label={label} style={{ flex: 1 }} onPress={() => scheduleOnUI(goTo, stage, i)} />
+          {items.map(({ spoken, mark }, i) => (
+            <Pressable key={i} role="tab" aria-label={spoken} aria-selected={i === selected} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+              onPress={() => {
+                if (i === selected) onAgain();
+                scheduleOnUI(goTo, stage, i);
+              }}>
+              {mark && i !== selected ? (
+                <View testID={mark === 'unread' ? 'dock-unread' : 'dock-built'} style={{
+                  position: 'absolute', top: BAR_HEIGHT / 2 - 18, left: '50%', marginLeft: 8, width: 9, height: 9,
+                  backgroundColor: s[mark === 'unread' ? 'status-danger' : 'accent-her'], borderWidth: 1, borderColor: s['surface-raised'],
+                }} />
+              ) : null}
+            </Pressable>
           ))}
         </View>
+        {tip !== null && items[tip] ? (
+          <View pointerEvents="none" style={{ position: 'absolute', bottom: BAR_HEIGHT + RAISED + space.s, alignSelf: 'center', backgroundColor: s['surface-raised'],
+            borderRadius: radius.s, paddingHorizontal: space.s, paddingVertical: space.xs, boxShadow: shadow.s }}>
+            <Text role="label">{items[tip].label}</Text>
+          </View>
+        ) : null}
       </Animated.View>
     </GestureDetector>
   );

@@ -168,9 +168,15 @@ describe('routes (§4.1)', () => {
     expect(sneaky.params).toMatchObject({ roomId: 'today', page: 'detail' });
   });
 
-  it('ignores platform keys and the launch route', () => {
+  it('ignores platform keys, and reads the place in front of her home', () => {
     expect(entryFromRoute(ROUTE.root, { roomId: 'today', _x: '1', id: '3' })).toEqual({ kind: 'room', room: 'today', page: null, params: { id: '3' } });
-    expect(entryFromRoute('index', {})).toBeNull();
+    expect(entryFromRoute(ROUTE.home, {})).toEqual({ kind: 'room', room: 'today', page: null, params: {} });
+    expect(entryFromRoute(ROUTE.home, { at: 'me' })).toMatchObject({ kind: 'room', room: 'me' });
+    expect(entryFromRoute(ROUTE.home, { at: 'chat' })).toEqual({ kind: 'chat' });
+    // A place of her home, and the same page above it.
+    expect(hrefFor({ kind: 'chat' }, true)).toEqual({ pathname: '/', params: { at: 'chat' } });
+    expect(hrefFor({ kind: 'chat' })).toEqual({ pathname: '/chat' });
+    expect(entryFromRoute('somewhere', {})).toBeNull();
   });
 });
 

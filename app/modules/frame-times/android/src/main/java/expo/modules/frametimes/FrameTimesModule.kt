@@ -1,6 +1,7 @@
 package expo.modules.frametimes
 
 import android.os.Build
+import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -50,6 +51,13 @@ class FrameTimesModule : Module() {
         ?.filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now?.physicalHeight }
         ?.maxOfOrNull { it.refreshRate.toDouble() } ?: 0.0
     }.runOnQueue(Queues.MAIN)
+
+    /** What the app takes of the phone's memory now, in megabytes, with what the graphics chip holds for it. */
+    AsyncFunction("memory") {
+      val info = Debug.MemoryInfo()
+      Debug.getMemoryInfo(info)
+      info.totalPss / 1024.0
+    }
 
     OnDestroy {
       record?.let { old -> Handler(Looper.getMainLooper()).post { old.end() } }

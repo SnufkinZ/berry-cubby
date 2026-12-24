@@ -2,6 +2,11 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.13
+
+- §5.1: in the shell a block room's page is drawn by the world engine; the live page tells when its first picture is there. Every canvas of a room is a `TextureView`.
+- §4.6: the engine's own rooms are its tests' (`app/src/world/__tests__/rooms/`).
+
 ## 0.3.12
 
 - §4.6: `compile-rooms.mjs` also compiles `app/src/world/rooms/`.

@@ -29,6 +29,8 @@ import { formatProp, labelBlocks, pageLabel, type Label } from './pageText';
 export interface BlockPageProps {
   root: string;
   arrange?: ArrangePage;
+  /** Its first picture has been drawn. */
+  onReady?: () => void;
   scrollTarget?: (offset: SharedValue<number> | null) => void;
   viewportHeight?: number;
   topInset?: number;
@@ -45,9 +47,10 @@ interface Probe {
   width: number;
 }
 
+const FIRST_DRAWN_MS = 90;
 let lastWidth = { window: 0, page: 0 };
 
-export default function BlockPage({ root, arrange, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
+export default function BlockPage({ root, arrange, onReady, scrollTarget, viewportHeight, topInset = 0, bottomInset = 0, chrome, scrollRow = 0, statusRows = 0, onStatusStyle, openPortal }: BlockPageProps) {
   const { store, channel, meTap, wallTap, wallPage, report, build: pageBuilds } = useRoom();
   const artForLayer = useMemo(() => store.getArt.bind(store), [store]);
   const getPageNodes = useMemo(() => pageNodesSnapshot(store.getTree, root), [store, root]);
@@ -197,6 +200,13 @@ export default function BlockPage({ root, arrange, scrollTarget, viewportHeight,
     return drawScene(drawn);
   }), [drawScene, drawn]);
   useArrival(!!scene);
+  const there = !!scene;
+  useEffect(() => {
+    if (!there || !onReady) return;
+    // A new canvas shows its first picture a few frames late.
+    const timer = setTimeout(onReady, FIRST_DRAWN_MS);
+    return () => clearTimeout(timer);
+  }, [there, onReady]);
   useEffect(() => {
     if (!pressed || !speed.on()) return;
     const press = speed.thisPress();

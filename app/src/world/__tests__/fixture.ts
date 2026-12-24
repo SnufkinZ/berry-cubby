@@ -1,26 +1,27 @@
 /** A page with everything that makes a picture hard, and places that show it, for the tests that draw for real. */
 import { createHash } from 'node:crypto';
 
+import type { Art } from '../../blocks/types';
 import type { RenderNode } from '../../protocol';
 import type { LabelContext, Measurer } from '../../view/measure';
 import type { Place as PlaceClass, Source, Surroundings } from '../place';
-import { rooms } from '../rooms/generated';
+import { rooms } from './rooms/generated';
 import { startSkia } from './skia';
 
 export type { PlaceClass };
 /** Loaded once Skia is there: what draws makes its shaders when it loads. */
-export const engine = {} as { Place: typeof PlaceClass; readCells: typeof import('../painter').readCells; products: typeof import('../products'); pack: typeof import('../../blocks/packs/calmCabin') };
+export const engine = {} as { Place: typeof PlaceClass; readCells: typeof import('../painter').readCells; products: typeof import('../products'); pack: typeof import('./calmCabin') };
 export async function startEngine() {
   await startSkia();
   /* eslint-disable @typescript-eslint/no-require-imports */
   engine.Place = require('../place').Place;
   engine.readCells = require('../painter').readCells;
   engine.products = require('../products');
-  engine.pack = require('../../blocks/packs/calmCabin');
+  engine.pack = require('./calmCabin');
   /* eslint-enable @typescript-eslint/no-require-imports */
 }
 
-export const arts = new Map(Object.values(rooms).flatMap((r) => Object.entries(r.artObjects ?? {})));
+export const arts = new Map<string, Art>(Object.values(rooms).flatMap((r) => Object.entries((r.artObjects ?? {}) as unknown as Record<string, Art>)));
 const text = (v: unknown) => (Array.isArray(v) ? v.join('') : typeof v === 'string' ? v : '');
 const context = { density: 1, column: 330, fontScale: 1, rtl: false, zoom: 1, script: 'Latn', language: 'en', format: text } as unknown as LabelContext;
 export const measurer = async (): Promise<Measurer> => ({
@@ -63,7 +64,7 @@ export function page(change: (n: Map<string, RenderNode>) => void = () => undefi
   return { root: 'main', nodes, art: (hash) => arts.get(hash) };
 }
 export const around: Surroundings = { hour: 17.5, saving: false, depth: false, rows: 140, chromeTop: 0, chromeBottom: 0 };
-export const make = (ahead = true) => Object.assign(new engine.Place('test', engine.pack.CALM_CABIN, engine.pack.CALM_CABIN_SHADER, measurer, (id) => id === 'fish'), { pressedAhead: ahead });
+export const make = (ahead = true) => Object.assign(new engine.Place('test', engine.pack.CALM_CABIN, engine.pack.CALM_CABIN_SHADER, measurer), { pressedAhead: ahead });
 export const pixels = (p: PlaceClass) => Buffer.from(engine.readCells(p.shown!.picture, p.shown!.w, p.shown!.h, p.shown!.B)!);
 export const madeOf = (p: PlaceClass) => {
   const scene = p.drawn!.scene;
@@ -71,7 +72,7 @@ export const madeOf = (p: PlaceClass) => {
 };
 const hashOf = (bytes: Uint8Array) => createHash('md5').update(bytes).digest('hex');
 export const looksReady = async (p: PlaceClass) => {
-  const wanted = p.shown!.controls.filter((c) => c.ours || c.struck).length;
+  const wanted = p.shown!.controls.filter((c) => c.ours).length;
   for (let i = 0; i < 2000 && p.looks.size < wanted; i++) await new Promise((r) => setTimeout(r, 2));
   expect(p.looks.size).toBe(wanted);
 };

@@ -1,21 +1,38 @@
 /**
- * The standard speed test (docs/in_process/plan_feel.md §0): the same visits,
- * presses and sheet on both canvases, in the order A B B A after one round that
- * does not count, so that filled caches favour neither. It presses without
- * setting anything off, and she is not told of the visits.
+ * The standard speed test (docs/in_process/plan_feel.md §0, docs/ui/design_world_engine.md §7.1):
+ * measured in the app as it is, in the user's own rooms. It sets nothing off, writes nothing, and
+ * she is not told of the visits.
  */
 import { useSyncExternalStore } from 'react';
+import { Keyboard } from 'react-native';
 
-import { getRoomSurface, setRoomSurface, type Surface } from '../render/blocks/surface';
-import { reportOf, speed, type Frames, type Run, type SpeedReport } from '../render/speed';
-import { MAX_DOCK_SLOTS, WORLD } from './config';
-import { roomRoot, type Entry } from './navigation';
-import { dockSlots } from './registry';
+import { reportOf, speed, type Frames, type SpeedReport } from '../render/speed';
+import { checkMoving, checkOpened, memoryNow, recordUse, type Moving, type Opened, type Used } from '../world/check';
+import type { Opening } from '../world/home';
+import { WORLD } from './config';
+import type { Entry } from './navigation';
 import { hrefFor, placeOf } from './routes';
+import { tested } from './tested';
 
-export type SpeedResult =
-  | { kind: 'free'; canvas: 'a' | 'b'; report: SpeedReport }
-  | { kind: 'standard'; a: SpeedReport; b: SpeedReport };
+/** Chat's field over the keyboard: how long that took, and how far above it stands; negative when it is covered. Null when no keyboard came. */
+export interface KeyboardSeen { ms: number; above: number }
+export interface Standard {
+  kind: 'standard';
+  saving: boolean; rooms: number;
+  /** Something of hers in Chat is unread, so nobody went there. */
+  skippedChat: boolean;
+  /** This start of the app. */
+  start: Opening | null;
+  /** Opened anew, with nothing kept and with what the device keeps. */
+  fresh: Opened | null; kept: Opened | null;
+  moving: Moving | null;
+  /** Sheets opened: `waits.sheet`. */
+  pages: SpeedReport;
+  keyboard: KeyboardSeen | null;
+  /** MB, before and after. */
+  memory: { before: number; after: number } | null;
+}
+export type SpeedResult = { kind: 'free'; report: SpeedReport; used: Used | null } | Standard;
 
 export interface Driver {
   shell: () => { onBase: boolean; unread: boolean; top?: { entry: Entry }; dockTap(target: string): void; back(): void };
@@ -23,15 +40,19 @@ export interface Driver {
   uiFrames: () => Frames;
 }
 
-const ORDER: readonly Surface[] = ['SurfaceView', 'SurfaceView', 'TextureView', 'TextureView', 'SurfaceView'];
-const LAPS = 2;
-const PRESSES = 5;
-const SHEETS = 2;
+const SHEETS = 3;
 /** A page that takes longer than this has failed. */
 const GIVE_UP_MS = 5_000;
+/** Her home takes no longer than this to be there again. */
+const REOPEN_MOST_MS = 10_000;
+const KEYBOARD_MOST_MS = 2_000;
+/** The page has moved out of the keyboard's way by then. */
+const KEYBOARD_REST_MS = 600;
 /** Between two steps: what the last one started gets done. */
 const REST_MS = 350;
 const SHEET: Entry = { kind: 'room', room: 'today', page: 'add', params: {}, sheet: true };
+/** Sheets, moving, opened from nothing, opened with what is kept. */
+const PARTS = 4;
 
 let state: { round: number; rounds: number } | null = null;
 let cancelled = false;
@@ -50,21 +71,33 @@ export const useSpeedResult = () => useSyncExternalStore(subscribe, lastResult, 
 /** Whether the app is walking through its rooms by itself. */
 export const standardRunning = () => state !== null;
 
-export function keepResult(next: SpeedResult) {
-  result = next;
-  changed();
-}
-
 export function startStandard() {
   if (state || speed.on()) return;
   cancelled = false;
-  state = { round: 1, rounds: ORDER.length };
+  state = { round: 1, rounds: PARTS };
   changed();
 }
 
 export const cancelStandard = () => {
   cancelled = true;
 };
+
+/** Counts while the user uses the app as usual. */
+let using: Promise<(() => Promise<Used>) | null> = Promise.resolve(null);
+export function startUse() {
+  if (state || speed.on()) return;
+  speed.start();
+  const home = tested.home;
+  using = home ? recordUse(home.stage).catch(() => null) : Promise.resolve(null);
+}
+export async function stopUse(ui: Frames) {
+  const run = speed.stop(ui), end = await using;
+  using = Promise.resolve(null);
+  const used = (await end?.().catch(() => null)) ?? null;
+  if (!run) return;
+  result = { kind: 'free', report: reportOf([run]), used };
+  changed();
+}
 
 const rest = (ms = REST_MS) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -73,75 +106,101 @@ const goOn = () => {
   if (cancelled) throw new Cancelled();
 };
 
-async function until(ok: () => boolean) {
-  for (const end = Date.now() + GIVE_UP_MS; !ok(); await rest(50)) {
+async function until(ok: () => boolean, most = GIVE_UP_MS) {
+  for (const end = Date.now() + most; !ok(); await rest(50)) {
     goOn();
-    if (Date.now() > end) throw new Cancelled();
+    if (Date.now() > end) throw new Error('The speed test waited in vain');
+  }
+}
+
+/** Puts the cursor into Chat's field, which is in view, and takes it away again. */
+async function checkKeyboard(): Promise<KeyboardSeen | null> {
+  const { field } = tested;
+  if (!field) return null;
+  const from = performance.now();
+  let came: { ms: number; top: number } | null = null;
+  const heard = Keyboard.addListener('keyboardDidShow', (e) => { came ??= { ms: performance.now() - from, top: e.endCoordinates.screenY }; });
+  try {
+    field.focus();
+    for (const end = Date.now() + KEYBOARD_MOST_MS; !came && Date.now() < end; await rest(50)) goOn();
+    const seen = came as { ms: number; top: number } | null;
+    if (!seen) return null;
+    await rest(KEYBOARD_REST_MS);
+    const bottom = await new Promise<number>((done) => field.measureInWindow((_x, y, _w, h) => done(y + h)));
+    return { ms: seen.ms, above: seen.top - bottom };
+  } finally {
+    heard.remove();
+    field.blur();
+    Keyboard.dismiss();
+    await rest();
   }
 }
 
 export async function runStandard({ shell, router, uiFrames }: Driver) {
-  const before = getRoomSurface();
-  const runs: { surface: Surface; run: Run }[] = [];
+  let reopened = false;
+  const stopped = () => cancelled;
+  const part = (round: number) => {
+    goOn();
+    state = { round, rounds: PARTS };
+    changed();
+  };
   try {
     if (router.canDismiss()) router.dismissAll();
-    await until(() => shell().onBase);
-    const rooms = dockSlots().slice(0, MAX_DOCK_SLOTS).map((d) => d.room);
+    await until(() => shell().onBase && !!tested.home);
+    const { saving, home, view, stage, start } = tested.home!, before = await memoryNow();
     // Opening Chat would mark what she wrote as read.
-    const places = [...rooms.filter((r) => r !== WORLD.home), ...(shell().unread ? [] : ['chat']), WORLD.home];
-    const front = () => {
-      const top = shell().top?.entry;
-      return top?.kind === 'chat' ? 'chat' : top?.kind === 'room' ? top.room : undefined;
-    };
-    const visit = async (place: string) => {
+    const skippedChat = shell().unread;
+    shell().dockTap(home.places[0].id);
+    await rest(1_000);
+
+    speed.start();
+    for (let n = 0; WORLD.rooms.today?.pages.includes('add') && n < SHEETS; n++) {
       goOn();
-      if (front() === place) return;
-      shell().dockTap(place);
+      speed.leaving('sheet', placeOf(SHEET));
+      router.push(hrefFor(SHEET) as never);
       await speed.settled(GIVE_UP_MS);
-      await until(() => front() === place);
       await rest();
-    };
-    for (const [i, surface] of ORDER.entries()) {
-      state = { round: i + 1, rounds: ORDER.length };
-      changed();
-      await visit(WORLD.home);
-      setRoomSurface(surface);
-      await rest(800);
-      speed.start();
-      await rest(100);
-      for (let lap = 0; lap < LAPS; lap++) for (const place of places) await visit(place);
-      const tester = speed.pressTester(placeOf(roomRoot(WORLD.home)));
-      for (let n = 0; tester && n < PRESSES; n++) {
-        goOn();
-        speed.pressed();
-        if (!tester.down()) {
-          speed.pressOver(true);
-          break;
-        }
-        await speed.settled(GIVE_UP_MS);
-        tester.up();
-        await rest();
-      }
-      for (let n = 0; WORLD.rooms.today?.pages.includes('add') && n < SHEETS; n++) {
-        goOn();
-        speed.leaving('sheet', placeOf(SHEET));
-        router.push(hrefFor(SHEET) as never);
-        await speed.settled(GIVE_UP_MS);
-        await rest();
-        shell().back();
-        await until(() => shell().onBase);
-        await rest();
-      }
-      const run = speed.stop(uiFrames());
-      if (run && i > 0) runs.push({ surface, run });
+      shell().back();
+      await until(() => shell().onBase);
+      await rest();
     }
-    const of = (which: Surface) => reportOf(runs.filter((r) => r.surface === which).map((r) => r.run));
-    result = { kind: 'standard', a: of('SurfaceView'), b: of('TextureView') };
+    const pages = reportOf([speed.stop(uiFrames())!]);
+    let keyboard: KeyboardSeen | null = null;
+    if (!skippedChat) {
+      shell().dockTap('chat');
+      await rest(1_200);
+      keyboard = await checkKeyboard();
+      shell().dockTap(home.places[0].id);
+      await rest(1_000);
+    }
+
+    part(2);
+    const moving = await checkMoving(stage, home, view, home.places.length + (skippedChat ? 0 : 1), stopped);
+    goOn();
+
+    const reopen = async (kept: boolean): Promise<Opened | null> => {
+      const { reopen: open } = tested;
+      if (!open) return null;
+      const old = tested.home;
+      reopened = true;
+      open(kept);
+      await until(() => !!tested.home && tested.home !== old, REOPEN_MOST_MS);
+      return checkOpened(tested.home!.stage, tested.home!.home, stopped);
+    };
+    part(3);
+    const fresh = await reopen(false);
+    part(4);
+    const kept = await reopen(true);
+    reopened = false;
+    goOn();
+    const after = await memoryNow();
+    result = { kind: 'standard', saving, rooms: home.places.length, skippedChat, start: start(), fresh, kept, moving, pages, keyboard, memory: before !== null && after !== null ? { before, after } : null };
   } catch (error) {
     if (!(error instanceof Cancelled)) console.warn('[speed] the standard test failed', error);
   } finally {
     speed.stop(uiFrames());
-    setRoomSurface(before);
+    // Stopped in between, her home would go on without keeping its pictures.
+    if (reopened) tested.reopen?.(true);
     if (shell().top?.entry.kind !== 'screen') router.push(hrefFor({ kind: 'screen', name: 'feel' }) as never);
     // She is told of openings again only once no room of the walk is in front.
     await rest();

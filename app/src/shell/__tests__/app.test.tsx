@@ -17,6 +17,8 @@ import { PageView } from '../../render/RoomView';
 import { RoomSession } from '../../render/session';
 import { addToDock } from '../registry';
 import { roomHistory } from '../roomHistory';
+import { setLanguagePreference } from '../../i18n/store';
+import { forgetHome } from '../../world/home';
 
 // Exercise the same SQL and migrations as the installed app, with an isolated database.
 let mockDb: SqlConnection;
@@ -67,7 +69,7 @@ jest.mock('../../agent/appClient', () => ({
   appModelClient: () => ({ kind: 'openai-responses', stream: mockStream }),
 }));
 jest.mock('../../design/fonts', () => ({ useAppFonts: () => true }));
-jest.mock('expo-battery', () => ({ useLowPowerMode: () => false }));
+jest.mock('expo-battery', () => ({ useLowPowerMode: () => false, isLowPowerModeEnabledAsync: async () => false, addLowPowerModeListener: () => ({ remove() {} }) }));
 // React Native's status bar keeps its pending update as a module-level setImmediate handle.
 // The first one is made under renderRouter's fake timers; once the tests switch to real
 // timers, clearing that fake handle with Node's clearImmediate corrupts Node's count of
@@ -107,6 +109,11 @@ jest.mock('react-native-reanimated/mock', () => {
   return {
     __esModule: true,
     default: { Text, View, ScrollView, createAnimatedComponent: <C,>(c: C) => c },
+    makeMutable: shared,
+    useAnimatedRef: () => React.useRef(null),
+    useFrameCallback: () => ({ setActive() {}, isActive: false }),
+    withTiming: <T,>(v: T) => v,
+    withDelay: <T,>(_ms: number, v: T) => v,
     useSharedValue: <T,>(v: T) => React.useState(() => shared(v))[0],
     useDerivedValue: <T,>(f: () => T) => shared(f()),
     useAnimatedReaction: () => {},
@@ -114,6 +121,15 @@ jest.mock('react-native-reanimated/mock', () => {
     useAnimatedStyle: <T,>(f: () => T) => f(),
     useReducedMotion: () => false,
     isSharedValue: () => false,
+  };
+});
+// Fingers on her home are answered on the UI thread; here its controls are used as a screen reader does.
+jest.mock('react-native-gesture-handler', () => {
+  const { View } = jest.requireActual('react-native');
+  const none = () => ({});
+  return {
+    GestureDetector: ({ children }: { children: React.ReactNode }) => children, GestureHandlerRootView: View, GestureStateManager: { activate() {} },
+    usePanGesture: none, useLongPressGesture: none, useManualGesture: none, useSimultaneousGestures: none,
   };
 });
 jest.mock('../../engine/platform', () => {
@@ -132,6 +148,7 @@ afterAll(async () => {
 beforeEach(async () => {
   // The engine answers from a worker thread in real time.
   jest.useRealTimers();
+  forgetHome();
   i18n.__resetForTests();
   await AsyncStorage.clear();
   await i18n.initI18n();
@@ -143,12 +160,18 @@ beforeEach(async () => {
 
 const appDir = './src/app';
 
+// expo-router's testing library fakes the timers while it starts the app, and `launch` takes the real ones
+// back. A frame asked for in between would never come, and what her home was doing would stand still for good.
+const realTimeout = setTimeout;
+const frame = (run: (at: number) => void) => realTimeout(() => run(performance.now()), 16);
+Object.defineProperty(global, 'requestAnimationFrame', { configurable: true, get: () => frame, set: () => undefined });
+
 /**
  * Rooms lay out once their frame is measured; tests measure every frame on screen.
  * Block pages also measure each label before placing it; every label measures one line.
  */
 async function measure() {
-  const frames = ['room-frame', 'block-frame', /^canvas:/].flatMap((id) => screen.queryAllByTestId(id));
+  const frames = ['room-frame', 'block-frame', 'place-frame', /^canvas:/].flatMap((id) => screen.queryAllByTestId(id));
   for (const f of frames) {
     await fireEvent(f, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 800 } } });
   }
@@ -178,8 +201,13 @@ async function launch(url = '/') {
   await act(async () => jest.runOnlyPendingTimers()); // e.g. the cold-start redirect
   jest.useRealTimers(); // renderRouter switches to fake timers; the engine needs real ones
   await see('Morning walk');
+  // Behind the cover nothing can be pressed yet.
+  await settle(() => !screen.queryByTestId('world-cover', { includeHiddenElements: true }));
   return r;
 }
+
+/** The place in front of her home, or the page above it. */
+const at = (r: { getPathname(): string; getSearchParams(): Record<string, unknown> }) => (r.getPathname() === '/' ? String(r.getSearchParams().at ?? 'today') : r.getPathname());
 
 /** The dock's tabs are reachable (it is hidden from accessibility while off screen). */
 const dockShown = () => screen.queryAllByRole('tab').length > 0;
@@ -228,7 +256,7 @@ function unrefLongTimers() {
 describe('navigation shell (design_navigation §5)', () => {
   it('opens on Today with the dock; checks a task; the add sheet hides the dock and adds a task', async () => {
     const r = await launch();
-    expect(r.getPathname()).toBe('/room/today');
+    expect(at(r)).toBe('today');
     expect(screen.getByRole('tab', { name: 'Today', selected: true })).toBeOnTheScreen();
     await see('1 thing left. One at a time.');
     await activate(screen.getByRole('checkbox', { name: 'Morning walk' }));
@@ -244,7 +272,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await type(screen.getByLabelText('Task'), 'Call home');
     await settle(() => !screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled);
     await activate(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
+    await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
     await see('Call home');
     await see('1 thing left. One at a time.');
     await waitFor(() => expect(dockShown()).toBe(true));
@@ -254,22 +282,22 @@ describe('navigation shell (design_navigation §5)', () => {
     const r = await launch();
     expect(screen.getAllByRole('button', { name: 'Talk to Juni' }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: "Juni's diary" })).toBeNull();
-    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/me'), { timeout: 15000 });
+    await activate(screen.getByRole('tab', { name: "Juni's room" }));
+    await waitFor(() => expect(at(r)).toBe('me'), { timeout: 15000 });
     await see('Watered 0 times');
     // Her diary lies in her room, and only there.
     await fireEvent.press(screen.getByRole('button', { name: "Juni's diary" }));
     await waitFor(() => expect(r.getPathname()).toBe('/diary'), { timeout: 15000 });
     await see("Juni hasn't written anything yet. An entry appears the day after you two talk.");
-    await testRouter.back('/room/me');
+    await testRouter.back('/?at=me');
     await activate(screen.getByRole('button', { name: 'Water the plant' }));
     await see('Watered 1 time');
     // Only her own `me` in the scene; the peeking figure is not shown in her room.
     expect(screen.getAllByRole('button', { name: 'Talk to Juni' })).toHaveLength(1);
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
-    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
+    await activate(screen.getByRole('tab', { name: 'Today' }));
+    await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
+    await activate(screen.getByRole('tab', { name: "Juni's room" }));
     await see('Watered 1 time');
   });
 
@@ -333,7 +361,7 @@ describe('navigation shell (design_navigation §5)', () => {
 
     expect(await pressBack()).toBe(true);
     expect(screen.queryByLabelText('Message')).toBeNull();
-    expect(r.getPathname()).toBe('/room/today');
+    expect(at(r)).toBe('today');
     // At Today with nothing open, back is left to the system (it leaves the app).
     expect(await pressBack()).toBe(false);
     spy.mockRestore();
@@ -355,7 +383,7 @@ describe('navigation shell (design_navigation §5)', () => {
     try {
       await fireEvent.changeText(screen.getByLabelText('Message'), 'are you there?');
       await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
-      await testRouter.back('/room/today');
+      await testRouter.back('/');
       expect(screen.queryByText('Here all along.')).toBeNull();
       expect(screen.queryByTestId('dock-unread')).toBeNull();
       // Long enough to read it and type, with Chat closed.
@@ -419,14 +447,14 @@ describe('navigation shell (design_navigation §5)', () => {
     await perform('pin');
     expect(figure()).toHaveAccessibleName('Talk to Juni, pinned');
     expect(figure().props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(['unpin']);
-    await fireEvent.press(screen.getByRole('tab', { name: "Juni's room" }));
+    await activate(screen.getByRole('tab', { name: "Juni's room" }));
     await see('Watered 0 times');
     expect(screen.queryByTestId('companion-body')).toBeNull();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Today' }));
+    await activate(screen.getByRole('tab', { name: 'Today' }));
     await see('Morning walk');
     expect(figure()).toHaveAccessibleName('Talk to Juni, pinned');
     await perform('unpin');
-    await fireEvent.press(figure());
+    await activate(figure());
     expect(screen.getByLabelText('Message')).toBeOnTheScreen();
   });
 
@@ -436,7 +464,7 @@ describe('navigation shell (design_navigation §5)', () => {
     jest.useRealTimers();
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Back' }).length).toBeGreaterThan(0), { timeout: 15000 });
     await fireEvent.press(screen.getAllByRole('button', { name: 'Back' }).at(-1)!);
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
+    await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
   });
 
   it('puts Today beneath a cold-start link to a sheet', async () => {
@@ -448,7 +476,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await type(screen.getByLabelText('Task'), 'Call home');
     await settle(() => !screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled);
     await activate(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(r.getPathname()).toBe('/room/today'), { timeout: 15000 });
+    await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
     await see('Call home');
   });
 });
@@ -456,32 +484,43 @@ describe('navigation shell (design_navigation §5)', () => {
 it('draws no title over an official room and keeps the band still while the page scrolls', async () => {
   await launch();
   expect(screen.queryByTestId('block-title')).toBeNull();
-  expect(screen.getByTestId('block-title-spoken', { includeHiddenElements: true })).toHaveTextContent('Today');
+  expect(screen.getAllByTestId('block-title-spoken', { includeHiddenElements: true })[0]).toHaveTextContent('Today');
   const bandHeight = () => StyleSheet.flatten(screen.getByTestId('block-top-band').props.style).height;
   const before = bandHeight();
-  await fireEvent.scroll(screen.getByTestId('block-page-scroll'), { nativeEvent: {
+  await fireEvent.scroll(screen.getByTestId('place-scroll'), { nativeEvent: {
     contentOffset: { x: 0, y: 200 }, contentSize: { width: 390, height: 1000 },
     layoutMeasurement: { width: 390, height: 800 },
   } });
   expect(bandHeight()).toBe(before);
 });
 
-it('uses the same tab targets and page layout after a session bar override', async () => {
+it('puts her home into another language while it stays where it is', async () => {
   await launch();
-  const frame = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
-  const targets = () => screen.getAllByRole('tab').map(node => StyleSheet.flatten(node.props.style));
-  const bar = frame('dock-pixel');
-  const band = frame('block-bottom-band');
-  const tabs = targets();
+  await see('Add a task');
+  try {
+    await act(() => setLanguagePreference('zh-Hans'));
+    await see('添加任务');
+    expect(screen.queryByText('Add a task')).toBeNull();
+    // The room beside it too, though nobody has been there.
+    await settle(() => !!screen.queryByText('给植物浇水', { includeHiddenElements: true }));
+    expect(screen.getByText('给植物浇水', { includeHiddenElements: true })).toBeTruthy();
+  } finally {
+    await act(() => setLanguagePreference('en'));
+  }
+});
+
+it('keeps how her home moves in the settings', async () => {
+  await launch();
   await testRouter.push('/settings');
-  await measure();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Smooth' }));
-  expect(screen.getByRole('radio', { name: 'Smooth' })).toBeChecked();
-  await testRouter.back('/room/today');
-  await see('Morning walk');
-  expect(frame('dock-smooth')).toMatchObject({ height: bar.height, width: bar.width, bottom: bar.bottom });
-  expect(frame('block-bottom-band')).toEqual(band);
-  expect(targets()).toEqual(tabs);
+  await see('Near and far');
+  expect(screen.getByRole('radio', { name: 'Medium' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Raised' })).toBeChecked();
+  await fireEvent.press(screen.getByRole('radio', { name: 'None' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'In the bar' }));
+  expect(screen.getByRole('radio', { name: 'None' })).toBeChecked();
+  expect(JSON.parse((await AsyncStorage.getItem('berrycubby.home.look'))!)).toEqual({ depth: 'none', raised: false });
+  await fireEvent.press(screen.getByRole('radio', { name: 'Medium' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Raised' }));
 });
 
 it.each([false, true])('keeps back and retry available after suspension (has snapshot: %s)', async hasSnapshot => {
@@ -577,8 +616,8 @@ it('puts a room she built in the dock with her icon, and draws no title over it'
   });
   // Her build waits for the room's first open, so its entry carries the mark (block world §5.10.1).
   await activate(screen.getByRole('tab', { name: /^Garden, .+ built something here$/ }));
-  await waitFor(() => expect(r.getPathname()).toBe('/room/garden'), { timeout: 15000 });
+  await waitFor(() => expect(at(r)).toBe('garden'), { timeout: 15000 });
   await see('Hello garden');
   expect(screen.queryByTestId('block-title')).toBeNull();
-  expect(screen.getByTestId('block-title-spoken', { includeHiddenElements: true })).toHaveTextContent('Garden');
+  expect(screen.getAllByTestId('block-title-spoken', { includeHiddenElements: true }).at(-1)).toHaveTextContent('Garden');
 });

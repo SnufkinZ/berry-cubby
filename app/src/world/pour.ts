@@ -102,7 +102,7 @@ function pour(s: Stage, pours: SharedValue<Pours>, at: number) {
       p.fills.push({ from, to: performance.now(), moved: busy });
     }
     if (!worked) continue;
-    // While it is tested, at once: the test asks what went on.
+    // While speed is measured, at once: the test asks what went on.
     if (p.fills.length >= TOLD_AT || s.own.get().answers) {
       scheduleOnRN(noteFills, p.fills);
       p.fills = [];

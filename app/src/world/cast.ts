@@ -126,6 +126,7 @@ export function mainColour({ at, px, strips }: Cast): string | null {
     const s = seen.get(key);
     if (s) { s[0]++; s[1] += r; s[2] += g; s[3] += b; } else seen.set(key, [1, r, g, b]);
   }
+  if (!seen.size) return null;
   const [count, ...sum] = [...seen.values()].reduce((a, b) => (b[0] > a[0] ? b : a)), main = sum.map((v) => v / count), near = [0, 0, 0, 0];
   for (let i = 0; i < bytes.length; i += 4) {
     if (main.some((v, c) => Math.abs(v - bytes[i + c]) > NEAR)) continue;
