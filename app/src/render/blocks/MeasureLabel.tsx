@@ -50,26 +50,27 @@ export function MeasureLabel({
   onLayout: (e: LayoutChangeEvent) => void;
 }) {
   if (label.photo) return <PhotoSize uri={label.photo.uri} width={maxWidth} onLayout={onLayout} />;
+  // A box of the widest width around it: an absolute text on its own is measured as wide as what
+  // it lies in and only then made narrower, which leaves it the height of too few lines.
   return (
-    <Text
-      testID="measure-label"
-      aria-hidden
-      importantForAccessibility="no-hide-descendants"
-      pointerEvents="none"
-      numberOfLines={label.maxLines}
-      allowFontScaling={fontScale === undefined}
-      android_hyphenationFrequency="normal"
-      style={{
-        position: 'absolute',
-        opacity: 0,
-        maxWidth,
-        fontSize: label.size === undefined || fontScale === undefined ? label.size : label.size * fontScale,
-        fontFamily: label.family,
-        fontWeight: label.weight,
-      }}
-      onLayout={onLayout}
-    >
-      {label.text || ' '}
-    </Text>
+    <View pointerEvents="none" style={{ position: 'absolute', opacity: 0, width: maxWidth, alignItems: 'flex-start' }}>
+      <Text
+        testID="measure-label"
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+        numberOfLines={label.maxLines}
+        allowFontScaling={fontScale === undefined}
+        android_hyphenationFrequency="normal"
+        style={{
+          maxWidth,
+          fontSize: label.size === undefined || fontScale === undefined ? label.size : label.size * fontScale,
+          fontFamily: label.family,
+          fontWeight: label.weight,
+        }}
+        onLayout={onLayout}
+      >
+        {label.text || ' '}
+      </Text>
+    </View>
   );
 }
