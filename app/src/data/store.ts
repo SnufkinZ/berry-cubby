@@ -336,6 +336,10 @@ export class DataStore {
       return row && JSON.parse(row.checkpoint);
     });
   }
+  /** Counts what the room itself has committed, whatever happened to records. */
+  stateRevision(room: string): number {
+    return available(() => this.db().getFirstSync<{ r: number }>('SELECT revision AS r FROM room_state WHERE room=?', room)?.r ?? 0);
+  }
   /** Changes whenever the room's committed state or any stored record changes (engine §4.3, trial expansion). */
   revisionKey(room: string) {
     return available(() => {
