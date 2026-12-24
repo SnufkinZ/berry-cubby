@@ -2,6 +2,7 @@
 import type { SkCanvas, SkImage } from '@shopify/react-native-skia';
 
 import type { RenderNode } from '../../protocol';
+import type { Cast } from '../cast';
 import type { Rect } from '../painter';
 import { around, engine, make, page, startEngine } from './fixture';
 
@@ -19,61 +20,58 @@ const ready = async (check: () => boolean) => {
 const change = (n: Map<string, RenderNode>) => n.set('body', { ...n.get('body')!, children: ['title', 'hardness', 'fishes'] });
 
 it.each([false, true])('is the still picture again when nothing moves (power saving: %s)', async (saving) => {
-  const place = make(false);
+  const place = Object.assign(make(false), { casts: true });
   await place.show(page(change), { ...around, hour: 20.5, saving, depth: true });
   await ready(() => !!place.depth);
-  const { near, far } = place.depth!, { w, h, B, picture } = place.shown!;
+  const { near, far } = place.depth!, { w, h, px, picture, B, cast: whole } = place.shown!;
   /* eslint-disable @typescript-eslint/no-require-imports -- what draws makes its shaders when it loads */
   const { Skia, BlendMode, FilterMode, MipmapMode } = require('@shopify/react-native-skia') as typeof import('@shopify/react-native-skia');
   const { filling } = require('../pour') as typeof import('../pour');
-  const { drawVeil } = require('../veil') as typeof import('../veil');
   const { offscreen } = require('../offscreen') as typeof import('../offscreen');
-  const { makeImage } = require('../../render/blocks/CanvasTiles') as typeof import('../../render/blocks/CanvasTiles');
   /* eslint-enable @typescript-eslint/no-require-imports */
   const all: Rect = { x: 0, y: 0, w, h };
-  const fill = (p: typeof picture, at: Rect, strip: number) => {
-    const f = filling(p, at, B, 1);
+  const fill = (of: Cast) => {
+    const f = filling(of);
     let steps = 0;
-    while (!f.done) { f.next(strip); steps++; }
+    while (!f.done) { f.next(); steps++; }
     return { image: f.image!, steps };
   };
   const draw = (at: Rect, how: (c: SkCanvas) => void) => {
-    const t = offscreen(at.w, at.h)!;
+    const t = offscreen(at.w * px, at.h * px)!;
     how(t.surface.getCanvas());
     t.surface.flush();
     return t.image();
   };
   const bytes = (image: SkImage) => Buffer.from(image.readPixels() as Uint8Array);
-  const still = fill(picture, all, Infinity), strips = fill(picture, all, 1600);
-  // An image filled strip by strip is the same image.
-  expect([still.steps, strips.steps > 8]).toEqual([1, true]);
-  expect(bytes(strips.image).equals(bytes(still.image))).toBe(true);
+  // Drawn strip by strip on one thread and put together on another it is the picture.
+  const still = fill(whole!), direct = draw(all, (c) => { c.scale(px / B, px / B); c.drawPicture(picture); });
+  expect(still.steps).toBeGreaterThan(5);
+  expect(bytes(still.image).equals(bytes(direct))).toBe(true);
 
   const lay = (c: SkCanvas, image: SkImage, at: Rect, paint = Skia.Paint()) =>
-    c.drawImageRectOptions(image, Skia.XYWHRect(0, 0, image.width(), image.height()), Skia.XYWHRect(at.x, at.y, at.w, at.h), FilterMode.Nearest, MipmapMode.None, paint);
-  const veil = (at: Rect, full: SkImage, under: SkImage, mask: { w: number; h: number; bytes: Uint8Array }, only: boolean) =>
-    draw(at, (c) => drawVeil(c, at, 1, { image: full, at: all }, { image: under, at }, { image: makeImage(mask)!, at }, only));
-  const bare = fill(near!.bare, near!.at, 1600).image, view = fill(far!.view, far!.at, 1600).image;
-  // A lamp's light on the glass goes with the lamp.
-  const cleared = draw(all, (c) => { lay(c, still.image, all); lay(c, bare, near!.at); });
-  const things = veil(near!.at, still.image, bare, near!.mask, false), panes = veil(far!.at, cleared, view, far!.mask, true);
+    c.drawImageRectOptions(image, Skia.XYWHRect(0, 0, image.width(), image.height()), Skia.XYWHRect(at.x * px, at.y * px, at.w * px, at.h * px), FilterMode.Nearest, MipmapMode.None, paint);
+  const bare = fill(near!.casts!.bare).image, things = fill(near!.casts!.things).image, panes = fill(far!.casts!.panes).image;
+  const views = far!.casts!.views.map((v) => ({ at: v.at, image: fill(v).image }));
   const hole = Skia.Paint();
   hole.setBlendMode(BlendMode.DstOut);
   const wall = draw(all, (c) => {
     lay(c, still.image, all);
     lay(c, bare, near!.at);
-    lay(c, makeImage(far!.mask)!, far!.at, hole);
+    lay(c, far!.casts!.holes, far!.at, hole);
     lay(c, panes, far!.at);
   });
-  const again = bytes(draw(all, (c) => { lay(c, view, far!.at); lay(c, wall, all); lay(c, things, near!.at); })), wanted = bytes(still.image);
+  const again = bytes(draw(all, (c) => { views.forEach((v) => lay(c, v.image, v.at)); lay(c, wall, all); lay(c, things, near!.at); })), wanted = bytes(still.image);
   let most = 0;
   for (let i = 0; i < wanted.length; i++) most = Math.max(most, Math.abs(wanted[i] - again[i]));
   // Two layers of eight bits each, so a step or two of 255 may be lost.
   expect(most).toBeLessThanOrEqual(3);
   // The things themselves are whole and the wall under them has nothing of them.
-  const inside = near!.mask.bytes.findIndex((v) => v === 255);
-  expect(bytes(things)[inside + 3]).toBe(255);
+  const inside = near!.mask.bytes.findIndex((v) => v === 255) / 4, x = inside % near!.at.w, y = (inside - x) / near!.at.w;
+  expect(bytes(things)[4 * (y * px * near!.at.w * px + x * px) + 3]).toBe(255);
   expect(bytes(bare).equals(bytes(draw(near!.at, (c) => lay(c, still.image, { x: -near!.at.x, y: -near!.at.y, w, h }))))).toBe(false);
+  // Its main colour is the wall's: birch, warm and light, whatever stands in front of it.
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(place.wall!.slice(i, i + 2), 16));
+  expect(r > g && g > b && b > 40).toBe(true);
 });
 
 it('puts in front what stands free, and leaves on the wall what is written, pressed or in its way', async () => {

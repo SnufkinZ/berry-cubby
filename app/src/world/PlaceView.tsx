@@ -7,13 +7,13 @@
 import { BlendMode, Canvas, FilterMode, MipmapMode, Picture, Skia, TileMode, createPicture, type SkImage } from '@shopify/react-native-skia';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { makeMutable, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import { useSegments } from '../render/segments';
 import { makeImage } from '../render/blocks/CanvasTiles';
 import { formatProp } from '../render/blocks/pageText';
-import { PLAIN, fillPlace, letGoOf, type Apart, type Filled, type Looks, type Still, type Wanted } from './fill';
+import { PLAIN, fillPlace, letGoOf, nothingFilled, type Apart, type Filled, type Looks, type Still, type Wanted } from './fill';
 import type { Rect } from './painter';
 import type { Place, Shown, Words } from './place';
 import type { Pours } from './pour';
@@ -40,24 +40,48 @@ const cellImage = (owner: object, cells: { w: number; h: number; bytes: Uint8Arr
   return made.get(owner) ?? null;
 };
 
-export function PlaceView({ place, index, stage, pours, wall, width, height, onActivate }: {
-  place: Place; index: number; stage: Stage; pours: SharedValue<Pours>; wall: string; width: number; height: number;
+/** What of a place is on the graphics side. It outlives the page: a place that was shown once is there at once the next time. */
+interface Screen {
+  /** The last whose picture is there. Its text comes with its picture; until then the old ones stay, both. */
+  there: Shown | null;
+  still: SharedValue<Still | null>; looks: SharedValue<Looks>; apart: SharedValue<Apart | null>; filled: SharedValue<Filled>;
+  /** When the canvases of the layers were laid out; 0 while they are not. */
+  ready: SharedValue<number>;
+  /** 1 once the picture and the text can appear together. */
+  whole: SharedValue<number>;
+}
+const screens = new WeakMap<Place, Screen>();
+export function screenOf(place: Place): Screen {
+  let screen = screens.get(place);
+  if (!screen) screens.set(place, (screen = {
+    there: null, still: makeMutable<Still | null>(null), looks: makeMutable<Looks>({}), apart: makeMutable<Apart | null>(null),
+    filled: makeMutable<Filled>(nothingFilled()), ready: makeMutable(0), whole: makeMutable(0),
+  }));
+  return screen;
+}
+
+/** What of a place the user sees now: the newest, as soon as its picture is there. Only that can be touched. */
+export function onScreen(place: Place): Shown | null {
+  const { shown } = place, { there } = screenOf(place);
+  return shown && shown.picture === there?.picture ? shown : there;
+}
+
+export function PlaceView({ place, index, stage, pours, wall, width, height, onActivate, onShown }: {
+  place: Place; index: number; stage: Stage; pours: SharedValue<Pours>;
+  /** The colour of its wall as long as the place does not know it itself. */
+  wall: string; width: number; height: number;
   onActivate: (id: string) => void;
+  /** Something else is on the screen now. */
+  onShown: () => void;
 }) {
   const target = useSyncExternalStore(place.subscribe, () => place.shown, () => place.shown);
   const version = useSyncExternalStore(place.subscribe, () => place.version, () => place.version);
-  /** The last whose picture is filled. Its text comes with its picture; until then the old ones stay, both. */
-  const [there, setThere] = useState<Shown | null>(null);
+  const colour = useSyncExternalStore(place.subscribe, () => place.wall, () => place.wall) ?? wall;
+  const [screen] = useState(() => screenOf(place));
+  const [there, setThere] = useState(screen.there);
   const shown = target && target.picture === there?.picture ? target : there;
   const wantedNow = useRef(target);
-  const still = useSharedValue<Still | null>(null);
-  const looks = useSharedValue<Looks>({});
-  const apart = useSharedValue<Apart | null>(null);
-  const filled = useSharedValue<Filled>({ still: null, looks: {}, apart: null, parts: null, now: null, lost: 0, shown: 0, told: 0 });
-  /** When the canvases of the layers were laid out; 0 while they are not. */
-  const ready = useSharedValue(0);
-  /** 1 once the picture and the text can appear together. */
-  const whole = useSharedValue(0);
+  const { still, looks, apart, filled, ready, whole } = screen;
   // Only what a drawing reads: whatever it captures draws it again.
   const { at, own, size, scrolls, press, carried, feel } = stage;
   const scroll = scrolls[index];
@@ -66,26 +90,47 @@ export function PlaceView({ place, index, stage, pours, wall, width, height, onA
   const [finished] = useState(() => (at: number) => place.filledUp(at));
   const [arrived] = useState(() => (key: number) => {
     const latest = wantedNow.current;
-    if (latest && keyOf(latest.picture) === key) setThere(latest);
+    if (!latest || keyOf(latest.picture) !== key) return;
+    screen.there = latest;
+    setThere(latest);
   });
+  useEffect(() => () => scheduleOnUI(() => {
+    'worklet';
+    // The canvases of the layers go with the page. Until the next ones are there the place is in one piece.
+    const f = filled.get(), on = apart.get();
+    if (on && f.apart === on) {
+      const made: Record<string, SkImage> = {};
+      if (on.near) Object.assign(made, { bare: on.near.bare, things: on.near.things });
+      if (on.far) {
+        made.panes = on.far.panes;
+        on.far.views.forEach((v, i) => { made['view ' + i] = v.image; });
+      }
+      f.parts = { stamp: on.stamp, made };
+      f.apart = null;
+      apart.set(null);
+    }
+    ready.set(0);
+  }), [filled, apart, ready]);
   useEffect(() => {
     wantedNow.current = target;
     if (!target) return;
-    const { B, px, w, h, picture } = target, { depth } = place;
+    const { B, w, h, picture, cast } = target, { depth } = place;
     const wanted: Wanted = {
       version,
-      key: keyOf(picture), whole: target.whole, picture, w, h, B, px,
-      looks: [...place.looks].map(([id, { shade, picture: pressed, stamp, area, offset }]) => ({
-        id, stamp, area, offset, picture: pressed, shadeAt: shade?.at ?? null, shade: shade && cellImage(shade, { w: shade.at.w, h: shade.at.h, bytes: shade.bytes }) })),
-      depth: depth && {
-        stamp: depth.stamp,
-        near: depth.near && { at: depth.near.at, bare: depth.near.bare, mask: cellImage(depth.near.mask, depth.near.mask) },
-        far: depth.far && { at: depth.far.at, view: depth.far.view, views: depth.far.views, mask: cellImage(depth.far.mask, depth.far.mask) },
-      },
+      key: keyOf(picture), whole: target.whole, picture, w, h, B, cast,
+      looks: target.controls.flatMap(({ id }) => {
+        const look = place.looks.get(id), shade = look ? look.shade : target.shades.get(id);
+        if (!look && !shade) return [];
+        const dark = { shadeAt: shade?.at ?? null, shade: shade ? cellImage(shade, { w: shade.at.w, h: shade.at.h, bytes: shade.bytes }) : null };
+        return [look ? { id, stamp: look.stamp, area: look.area, offset: look.offset, cast: look.cast, ...dark }
+          : { id, stamp: 'shade ' + JSON.stringify(shade!.at), area: shade!.at, offset: { x: 0, y: 0 }, cast: null, ...dark }];
+      }),
+      depth: depth && { stamp: depth.stamp, near: depth.near?.casts ?? null, far: depth.far?.casts ?? null },
     };
     scheduleOnUI(fillPlace, stage, pours, index, filled, still, looks, apart, ready, wanted, arrived, finished);
   }, [target, version, place, stage, pours, index, filled, still, looks, apart, ready, arrived, finished]);
 
+  useLayoutEffect(onShown, [shown, onShown]);
   // The text is in the native tree by now; the picture follows in the same turn of the UI thread.
   const key = there ? keyOf(there.picture) : 0;
   useLayoutEffect(() => {
@@ -157,7 +202,7 @@ export function PlaceView({ place, index, stage, pours, wall, width, height, onA
     ready.set(performance.now());
   });
   return (
-    <Animated.View testID={`place-${place.id}`} style={[{ position: 'absolute', top: 0, left: 0, width, height, backgroundColor: wall, overflow: 'hidden' }, moved]}>
+    <Animated.View testID={`place-${place.id}`} style={[{ position: 'absolute', top: 0, left: 0, width, height, backgroundColor: colour, overflow: 'hidden' }, moved]}>
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={1} showsVerticalScrollIndicator={false} overScrollMode="never" style={{ flex: 1 }}>
         {shown ? (
           <Animated.View style={[{ width: shown.w * shown.B, height: shown.h * shown.B, alignSelf: 'center' }, seen]}>

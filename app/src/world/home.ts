@@ -49,28 +49,59 @@ interface Kept { place: Place; session: RoomSession | null; held: Held[]; prepar
 /** How long preparing took, for the engine's panel. */
 export interface Readiness { place: string; ms: number; longestTurn: number; how: 'prepared' | 'live' | 'failed'; why?: string }
 
+/** The home of this app session. It is made once, and outlives the page. */
+let ours: Home | null = null;
+export const homeOf = (ids: readonly string[], around: Omit<Surroundings, 'hour'>): Home => {
+  if (!ours) {
+    ours = new Home(ids, around);
+    for (const place of ours.places) place.casts = true;
+  }
+  return ours;
+};
+/** Everything of it goes, so that the next is made from nothing: for the engine's test. */
+export function forgetHome() {
+  ours?.close();
+  ours = null;
+}
+
 export class Home {
   readonly places: Place[];
   readonly readiness: Readiness[] = [];
   /** Places the user reached before they were ready (§5.3). */
   misses = 0;
+  /** Ms from opening the page to its places uncovered; null while nothing was, or nothing had to be. */
+  opened: number | null = null;
   private readonly kept: Kept[];
   private around: Surroundings;
   private started = performance.now();
   private closed = false;
   private stop: (() => void)[] = [];
+  private begun = false;
+  /** Somebody looks at it. The light does not move on while nobody does. */
+  private seen = true;
+  /** Places that cannot be shown: nobody has to wait for them. */
+  readonly failures = new Set<number>();
+  private onFailure: (i: number) => void = () => undefined;
+  private report: (room: string, p: Problem) => void = () => undefined;
+  /** Every place first gets its picture; what comes after that waits until all have theirs. */
+  private free: () => void = () => undefined;
+  private readonly firstOver = new Promise<void>((go) => { this.free = go; });
 
-  constructor(ids: readonly string[], around: Omit<Surroundings, 'hour'>, private report: (room: string, p: Problem) => void = () => undefined,
-    private logic: LogicLayer & Preparation = prototypeLogic()) {
+  constructor(ids: readonly string[], around: Omit<Surroundings, 'hour'>, private logic: LogicLayer & Preparation = prototypeLogic()) {
     this.around = { ...around, hour: worldClock.read() };
     this.places = ids.map((id) => new Place(id, CALM_CABIN, CALM_CABIN_SHADER, () => measurer(MEASURE_WAIT_MS), (node) => STRUCK[id]?.includes(node) ?? false,
       (e) => this.failed(id, e)));
+    for (const place of this.places) place.before = () => this.firstOver;
     this.kept = this.places.map((place) => ({ place, session: null, held: [], preparing: 0, over: () => undefined }));
   }
 
   /** The place in front first; then the others, one at a time. */
   async start(front: number): Promise<void> {
-    this.stop.push(worldClock.subscribe(() => this.surround({ hour: worldClock.read() })));
+    if (this.begun) return;
+    this.begun = true;
+    this.stop.push(worldClock.subscribe(() => {
+      if (this.seen) this.surround({ hour: worldClock.read() });
+    }));
     const records = () => this.kept.forEach((k, i) => {
       if (!k.session) void this.prepare(i);
     });
@@ -78,10 +109,37 @@ export class Home {
     this.stop.push(() => void deviceStore.listeners.delete(records));
     await this.visit(front);
     for (const [i, k] of this.kept.entries()) if (!k.session && !this.closed) await this.prepare(i);
+    // On a page the first pictures are uncovered before anything else is made.
+    if (!this.places.some((p) => p.watched)) this.free();
+  }
+  /** The places have been uncovered, `ms` after the page was opened. */
+  uncovered(ms: number) {
+    this.opened = ms;
+  }
+  /** Now their pressed looks and layers can be made. */
+  goOn() {
+    this.free();
+  }
+  /** A page shows it, and wants to hear of what goes wrong. Returns how to end that. */
+  look(report: (room: string, p: Problem) => void, onFailure: (i: number) => void): () => void {
+    this.report = report;
+    this.onFailure = onFailure;
+    this.failures.forEach(onFailure);
+    this.seen = true;
+    if (this.begun) {
+      this.surround({ hour: worldClock.read() });
+      this.places.forEach((p) => p.refresh().catch((e: unknown) => this.failed(p.id, e)));
+    }
+    return () => {
+      if (this.report !== report) return;
+      this.report = this.onFailure = () => undefined;
+      this.seen = false;
+    };
   }
 
   close() {
     this.closed = true;
+    this.free();
     this.stop.forEach((f) => f());
     for (const k of this.kept) {
       k.preparing++;
@@ -96,6 +154,13 @@ export class Home {
   }
   private failed(room: string, e: unknown) {
     this.report(room, { code: 'draw_failed', detail: e instanceof Error ? e.message : String(e) });
+    this.without(this.places.findIndex((p) => p.id === room));
+  }
+
+  private without(i: number) {
+    if (this.kept[i].place.shown) return;
+    this.failures.add(i);
+    this.onFailure(i);
   }
 
   /** The page as nobody has seen it yet. Commits, writes and publishes nothing. */
@@ -110,6 +175,7 @@ export class Home {
       // It opens when the user gets there, as a miss.
       if (result.reason === 'stopped') return this.prepare(i);
       this.readiness.push({ place: id, ms: performance.now() - start, longestTurn, how: 'failed', why: `${result.reason}: ${result.detail}` });
+      this.without(i);
       return;
     }
     const shown = await k.place.show({ ...withoutInstance(result.root, result.nodes), art: (h) => arts.get(h) }, this.around)
@@ -166,7 +232,9 @@ export class Home {
     k.session = session;
     session.setProblemListener((p) => {
       this.report(id, p);
-      if (!k.place.shown) k.over();
+      if (k.place.shown) return;
+      this.without(i);
+      k.over();
     });
     return new Promise((resolve) => {
       k.over = resolve;

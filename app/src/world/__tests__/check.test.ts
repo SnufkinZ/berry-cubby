@@ -116,7 +116,7 @@ const good: EngineReport = {
   knocks: { wanted: 10, direct: 10, later: 0, silent: 0, running: true, ms: spreadOf(1) },
   preparing: { times: 5, dropped: 0, filling: spreadOf(300), fills: 20, work: { press: 0.95, echo: 0.9 },
     swipes: [{ depth: 0, flow: smooth, times: 2, work: 1, stop: [] }, { depth: 0.08, flow: smooth, times: 1, work: 0.9, stop: [] }], press: quick, echo: spreadOf(60), echoAlone: { ...spreadOf(20), count: 8 }, echoes: 8 }, lumps: new Map([['read', { count: 1, longest: 3, over: 0 }]]),
-  cold: { flow: smooth, second: 900, blank: 0 },
+  cold: { flow: smooth, wait: 1400, lacking: 0, blank: 0 },
 };
 
 it('passes only what was seen, and never claims to have heard', () => {
@@ -129,6 +129,10 @@ it('passes only what was seen, and never claims to have heard', () => {
   expect(verdicts({ ...good, knocks: { ...good.knocks, direct: 9, silent: 1 } }).knocks).toBe(false);
   expect(verdicts({ ...good, knocks: { ...good.knocks, running: false } }).knocks).toBe(false);
   expect(verdicts({ ...good, preparing: { ...good.preparing, echo: spreadOf(71) } }).prepareEcho).toBe(false);
+  expect(verdicts({ ...good, cold: { ...good.cold!, wait: 3100 } }).coldReady).toBe(false);
+  expect(verdicts({ ...good, cold: { ...good.cold!, blank: 8 } }).coldBlank).toBe(false);
+  // Opened without a place that failed: quick, and nobody happened to look there. It has not passed.
+  expect(verdicts({ ...good, cold: { ...good.cold!, wait: 100, lacking: 1 } })).toMatchObject({ coldReady: false, coldBlank: false });
   // Without the system's record the times prove nothing, good or bad.
   expect(verdicts({ ...good, recorded: false })).toMatchObject({ press: null, busy: null, move: null, preparePress: null });
 });
@@ -153,7 +157,7 @@ it('passes nothing that was not there: no switch, no preparing, no press', () =>
 });
 
 it('has a name for every step it times', () => {
-  const names = ['layout', 'scene', 'materials', 'picture', 'words', 'pressed', 'read', 'split', 'fill'];
+  const names = ['layout', 'scene', 'materials', 'picture', 'words', 'pressed', 'read', 'split', 'cast', 'fill'];
   for (const name of names) expect(en.shell).toHaveProperty(`world_l_${name}`);
 });
 

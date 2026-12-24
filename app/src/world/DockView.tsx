@@ -8,7 +8,7 @@ import { Canvas, PaintStyle, Picture, Skia, StrokeCap, TileMode, createPicture, 
 import { useEffect, type ComponentProps } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector, useManualGesture } from 'react-native-gesture-handler';
-import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import { useT } from '../i18n';
@@ -23,6 +23,8 @@ const TAB = 48;
 const RAISED = 14;
 /** Room around the bar for the drop's shadow. */
 const MARGIN = 12 + RAISED;
+/** So far down it is out of sight. */
+const BELOW = 2 * BAR_HEIGHT + MARGIN;
 /** Points a cell of an icon. */
 const CELL = 2;
 /** `#` in the icon's colour, `o` in its light. */
@@ -69,7 +71,9 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
 }) {
   const t = useT();
   const count = items.length;
-  const { head, tail, size, own } = stage;
+  const { head, tail, size, own, bar } = stage;
+  // It comes up with the light: nothing can be chosen before there is something to see.
+  const up = useAnimatedStyle(() => ({ transform: [{ translateY: BELOW * (1 - bar.get()) }] }));
   const icons = useSharedValue<{ ink: SkPath; light: SkPath; lit: string }[]>([]);
   const paints = useSharedValue<{ water: ReturnType<typeof water>; shine: ReturnType<typeof shine> } | null>(null);
   useEffect(() => {
@@ -157,7 +161,7 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
 
   return (
     <GestureDetector gesture={gesture}>
-      <View testID="world-dock" role="tablist" aria-label={t('shell.dock')} style={{ width, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, boxShadow: '0px 12px 28px rgba(90,50,30,0.22), 0px 2px 5px rgba(90,50,30,0.18)' }}>
+      <Animated.View testID="world-dock" role="tablist" aria-label={t('shell.dock')} style={[{ width, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, boxShadow: '0px 12px 28px rgba(90,50,30,0.22), 0px 2px 5px rgba(90,50,30,0.18)' }, up]}>
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.glass, { backgroundColor: blur ? 'rgba(255,250,241,0.42)' : 'rgba(255,248,238,0.9)' }]}>
           {blur ? <BlurView intensity={36} tint="light" style={StyleSheet.absoluteFill}
             {...(Platform.OS === 'android' && { blurTarget: behind, blurMethod: 'dimezisBlurViewSdk31Plus' as const })} /> : null}
@@ -171,7 +175,7 @@ export function DockView({ stage, items, width, blur, raised, behind }: {
             <Pressable key={label} role="tab" aria-label={label} style={{ flex: 1 }} onPress={() => scheduleOnUI(goTo, stage, i)} />
           ))}
         </View>
-      </View>
+      </Animated.View>
     </GestureDetector>
   );
 }

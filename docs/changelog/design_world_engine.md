@@ -2,6 +2,16 @@
 
 Source: [design_world_engine.md](../ui/design_world_engine.md)
 
+## 0.5.0
+
+- §5.3: her home opens in one piece: covered until every dock place has its picture, then it lights up from where she stands. The places outlive the page. Only what the light has reached can be pressed.
+- §5.6: she walks through one continuous space, also under the finger, and is never out of view on her way. No more leap.
+- §5.1, §5.2: every place gets its picture before pressed looks and layers. Images are drawn on the JS thread and only put together on the finger's.
+- §4.5: a control darkens from the first moment it can be touched; only what is on the screen can be.
+- §6: the first opening is the exception to "an animation never adds a wait", until pictures are kept on disk.
+- §7.1, §7.3: the test measures the opening and names places that are missing; a place given up is not one shown.
+- §7.6: the second results from the phone. §8: rooms that outlive the app are planned.
+
 ## 0.4.0
 
 - §4.2: near and far part while the camera moves; at rest they are the still picture again.

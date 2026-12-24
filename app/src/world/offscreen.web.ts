@@ -5,9 +5,9 @@
  */
 import { Skia, type SkImage, type SkSurface } from '@shopify/react-native-skia';
 
-/** The one surface is used by everyone in turn, so each image is filled in one go. */
+/** The one surface is used by everyone in turn, so each image is made in one go. */
 export const STRIPS = false;
-export interface Offscreen { surface: SkSurface; image(): SkImage; done(): void }
+export interface Offscreen { surface: SkSurface; image(): SkImage; rows(y: number, h: number): SkImage | null; done(): void }
 
 let kept: { surface: SkSurface; w: number; h: number } | undefined;
 
@@ -24,5 +24,6 @@ export function offscreen(w: number, h: number): Offscreen | null {
   canvas.restoreToCount(1);
   canvas.clear(Skia.Color('transparent'));
   canvas.save();
-  return { surface, image: () => surface.makeImageSnapshot(Skia.XYWHRect(0, 0, w, h)).makeNonTextureImage()!, done: () => undefined };
+  const rows = (y: number, rows: number) => surface.makeImageSnapshot(Skia.XYWHRect(0, y, w, rows)).makeNonTextureImage()!;
+  return { surface, rows, image: () => rows(0, h), done: () => undefined };
 }

@@ -678,7 +678,11 @@
     "world_l_words": "文字和按钮",
     "world_l_pressed": "按下的样子",
     "world_l_read": "比较画面",
-    "world_l_fill": "画成图（管手指的线程）",
+    "world_l_fill": "拼图（管手指的线程）",
+    "world_r_cold_lacking": "开门时还没有画面的房间：{{rooms}} 个，不是画不出来就是太慢",
+    "world_r_cold_blank": "之后有 {{blank}} 毫秒看到的是没画好的房间",
+    "world_l_cast": "画图（后台）",
+    "world_opened": "打开页面：{{ms}} 毫秒后两个房间一起亮起来",
     "world_r_prepare_work": "一边用一边在后台准备另一个房间：图全部画完、能展示的有 {{times}} 遍，其中划动时画完 {{moving}} 遍；没画完就作废 {{dropped}} 张；算好以后一般再过 {{filling}} ms 图才画完。真的在准备的时间：按 {{press}}%、点 {{echo}}%、划 {{swipe}}%（要到 80%，而且划动时至少画完一遍，才算数）。划的时候画了 {{fills}} 小条",
     "world_depth": "远近视差（划动时窗外、墙、家具错开）",
     "world_depth_none": "没有",
@@ -692,8 +696,8 @@
     "world_left": "测试中途离开了 App 或屏幕熄灭了，这一次不算。请再测一遍，测完之前别锁屏。",
     "world_r_prepare_stop": "最长那次停顿（{{longest}} ms）时，App 正在做：{{work}}",
     "world_r_prepare_stop_unknown": "最长那次停顿（{{longest}} ms）时，App 自己没在算东西，可能是显卡在忙",
-    "world_r_cold": "重新打开，一看到房间就划：每秒 {{fps}} 帧，屏幕当时允许 {{rate}} 帧；漏掉 {{missed}} 帧，画慢了 {{late}} 帧，最长停顿 {{longest}} ms",
-    "world_r_cold_ready": "这时第二个房间在第一个出现后 {{second}} ms 能看；划到它却还没有画面的时间一共 {{blank}} ms"
+    "world_r_cold": "重新打开，一能划就马上划：每秒 {{fps}} 帧，屏幕允许 {{rate}}；漏了 {{missed}} 帧，{{late}} 帧画晚了，最长停顿 {{longest}} 毫秒",
+    "world_r_cold_ready": "从打开页面到两个房间一起亮起来：{{wait}} 毫秒"
   },
   "demo": {
     "label": "演示",

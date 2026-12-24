@@ -1,7 +1,7 @@
 import type { SharedValue } from 'react-native-reanimated';
 import type { Control } from '../place';
-import { SINK_MS, aside, come, down, drag, goTo, letGo, moving, noAnswers, pressShown, up, whereSheIs, type Stage, type Tap } from '../stage';
-import { figure, poseOf } from '../figure';
+import { LIT, LIGHT_S, SHUT_MOST_MS, SINK_MS, aside, come, down, drag, giveUp, goTo, leave, letGo, moving, noAnswers, pressShown, up, whereSheIs, type Stage, type Tap } from '../stage';
+import { HOP_S, figure, poseOf } from '../figure';
 import { spring } from '../springs';
 
 jest.mock('react-native-reanimated', () => ({ useSharedValue: jest.fn() }));
@@ -16,18 +16,19 @@ const control = (id: string, x: number, more: Partial<Control> = {}): Control =>
 
 let now = 0, frames: (() => void)[] = [];
 function stage(rtl = false) {
-  const taps: Tap[] = [], settled: number[] = [], knocks: number[] = [];
+  const taps: Tap[] = [], settled: number[] = [], knocks: number[] = [], lit: number[] = [];
   const s = {
     at: value(0), head: value(0), tail: value(0), press: value(null), carried: value(null), insets: value([0, 0, 0]), bits: value([]), now: value(0),
     her: value(poseOf(figure(0))), spots: value([{ x: 300, y: 200 }, { x: 150, y: 400 }, null]), goal: value(0),
     controls: value([[control('drink', 10), control('fish', 60, { struck: true, ours: false })], [control('water', 10)], []]),
     scrolls: [value(0), value(0), value(0)], knock: value({ native: null, play: () => knocks.push(now) }),
     feel: value({ response: 0.42, reduced: false, depth: 0 }),
-    own: value({ her: figure(0), cam: spring(0, 0.42), head: spring(0, 0.3), tail: spring(0, 0.5, 0.12), held: false, running: false, last: 0, finger: null, release: 0, settled: 0, asked: null, answers: null, shownPress: 0, sunkPress: 0, there: [] }),
-    size: value({ w: W, B, count: 3, rtl }),
-    told: { tap: (t: Tap) => taps.push(t), settled: (i: number) => settled.push(i) },
+    own: value({ her: figure(0), cam: spring(0, 0.42), head: spring(0, 0.3), tail: spring(0, 0.5, 0.12), held: false, running: false, last: 0, finger: null, release: 0, settled: 0, asked: null, answers: null, shownPress: 0, sunkPress: 0, there: [], bar: spring(1, 0.5, 0.1), shut: null, litAt: 0, lacking: 0, without: [], gone: false }),
+    light: value(LIT), bar: value(1), wave: value({ place: 0, x: 0, y: 0 }),
+    size: value({ w: W, h: 800, B, count: 3, rtl }),
+    told: { tap: (t: Tap) => taps.push(t), settled: (i: number) => settled.push(i), lit: (ms: number) => lit.push(ms) },
   } as unknown as Stage;
-  return { s, taps, settled, knocks };
+  return { s, taps, settled, knocks, lit };
 }
 /** Frames of a 60 Hz screen until `ms` have passed. */
 function pass(ms: number) {
@@ -161,67 +162,234 @@ function follow(s: Stage, ms: number) {
   return seen;
 }
 
-it('brings her along in a single leap, without a jerk, to her spot in the new place', () => {
+const steady = (way: ReturnType<typeof follow>, most: number) => {
+  for (let i = 1; i < way.length; i++) expect(Math.hypot(way[i].x - way[i - 1].x, way[i].y - way[i - 1].y)).toBeLessThan(most);
+};
+
+it('walks from her spot in one place to her spot in the next, in light steps and in full view', () => {
   const { s } = stage();
   expect(whereSheIs(s)).toMatchObject({ x: 300, y: 200, z: 0, o: 1 });
   goTo(s, 1);
-  const way = follow(s, 1500);
+  const way = follow(s, 1800);
   expect(way.at(-1)).toMatchObject({ y: 400, z: 0, squash: 0, tilt: 0 });
   expect(way.at(-1)!.x).toBeCloseTo(150, 0);
-  // Up once and down once.
-  const ups = way.slice(1).filter((p, i) => p.z > 0 && way[i].z === 0).length;
-  expect(ups).toBe(1);
-  expect(Math.max(...way.map((p) => p.z))).toBeGreaterThan(30);
-  // Never two frames with very different speeds, but where she takes off and lands.
-  const speed = way.slice(1).map((p, i) => Math.hypot(p.x - way[i].x, p.y - p.z - way[i].y + way[i].z));
-  const jerks = speed.slice(1).filter((v, i) => Math.abs(v - speed[i]) > 3).length;
-  expect(jerks).toBeLessThanOrEqual(2);
-  // She does not leave the screen on her way.
+  steady(way, 20);
+  // She never leaves the screen, so she is not gone for a single frame.
   expect(Math.min(...way.map((p) => p.x))).toBeGreaterThan(60);
   expect(Math.max(...way.map((p) => p.x))).toBeLessThan(330);
+  expect(way.every((p) => p.o === 1)).toBe(true);
+  // Low, and each step long enough to be seen as one.
+  expect(Math.max(...way.map((p) => p.z))).toBeGreaterThan(3);
+  expect(Math.max(...way.map((p) => p.z))).toBeLessThan(10);
+  const down = way.flatMap((p, i) => (i && i < way.length - 1 && p.z <= way[i - 1].z && p.z < way[i + 1].z ? [i] : []));
+  for (let i = 1; i < down.length; i++) expect(down[i] - down[i - 1]).toBeGreaterThan(8);
 });
 
-it('lets her ride with her place under the finger, and come back with it without a leap', () => {
-  const { s } = stage();
+it.each([false, true])('goes as far as the finger does, stops with it, and comes back with it (right to left: %s)', (rtl) => {
+  const { s } = stage(rtl), toward = rtl ? 1 : -1;
   down(s, 1, 200, 600);
   drag(s, 200);
-  drag(s, 80);
-  follow(s, 16);
-  expect(whereSheIs(s)).toMatchObject({ x: 300 - 120, y: 200, z: 0, tilt: 0 });
-  drag(s, 170);
-  up(s, 170, 600, true);
-  expect(Math.max(...follow(s, 1200).map((p) => p.z))).toBe(0);
+  const pulled: ReturnType<typeof follow> = [];
+  for (let i = 1; i <= 24; i++) { drag(s, 200 + toward * i * 8); pulled.push(...follow(s, 8).slice(1)); }
+  pulled.push(...follow(s, 1200).slice(1));
+  steady(pulled, 20);
+  // Halfway in both: beside the door post, at a height between, with both feet on the ground.
+  const half = pulled.at(-1)!, part = 192 / W;
+  expect(half.x).toBeCloseTo(300 + (150 - 300) * part, 0);
+  expect(half.y).toBeGreaterThan(280);
+  expect(half.y).toBeLessThan(320);
+  expect(half.z).toBeLessThan(0.1);
+  for (let i = 23; i >= 0; i--) { drag(s, 200 + toward * i * 8); follow(s, 8); }
+  up(s, 200, 600, true);
+  steady(follow(s, 1500), 20);
+  expect(whereSheIs(s)).toMatchObject({ y: 200, z: 0 });
   expect(whereSheIs(s).x).toBeCloseTo(300, 0);
 });
 
-it('goes on from where she is, and as fast, when the goal changes in the air', () => {
+/** Swipes from place to place in `ms`, on a screen of 120, and says where she was. */
+function swipe(s: Stage, from: number, to: number, ms: number) {
+  const frames = Math.round(ms / (1000 / 120)), way = (from - to) * 316, start = 195 - way / 2, seen: ReturnType<typeof follow> = [];
+  down(s, 1, start, 600);
+  drag(s, start);
+  for (let i = 1; i <= frames; i++) { drag(s, start + (way * i) / frames); seen.push(...follow(s, 0.1).slice(1)); }
+  up(s, start + way, 600, false);
+  return seen;
+}
+const HER = 21 * B;
+
+it.each([500, 250, 167, 117, 60])('stays in view however fast the finger goes, there and back (%i ms)', (ms) => {
+  const { s } = stage();
+  for (const [from, to] of [[0, 1], [1, 0], [0, 1], [1, 0]]) {
+    const way = [...swipe(s, from, to, ms), ...follow(s, 1500).slice(1)];
+    // All of her, not a part.
+    expect(Math.min(...way.map((p) => p.x))).toBeGreaterThanOrEqual(-0.5);
+    expect(Math.max(...way.map((p) => p.x))).toBeLessThanOrEqual(W - HER + 0.5);
+    expect(s.goal.get()).toBe(to);
+    expect(whereSheIs(s).x).toBeCloseTo(to ? 150 : 300, 0);
+  }
+});
+
+it.each([120, 60, 30])('never shows what is beyond the row, however hard it is flung at its end (%i ms)', (ms) => {
+  const { s } = stage(), seen: number[] = [];
+  swipe(s, 0, 1, 300);
+  pass(1500);
+  swipe(s, 1, 0, ms);
+  for (let i = 0; i < 200; i++) { follow(s, 8); seen.push(s.at.get()); }
+  expect(Math.min(...seen)).toBeGreaterThan(-1e-3);
+  expect(s.at.get()).toBe(0);
+});
+
+it('hurries without trembling, and leans over before she turns', () => {
+  const { s } = stage();
+  const way = [...swipe(s, 0, 1, 117), ...swipe(s, 1, 0, 117), ...follow(s, 1500).slice(1)];
+  // Feet on the ground at most every 130 ms, in height and lean no jump between two frames.
+  const landed = way.flatMap((p, i) => (i && i < way.length - 1 && p.z < way[i - 1].z && p.z <= way[i + 1].z ? [i] : []));
+  for (let i = 1; i < landed.length; i++) expect(landed[i] - landed[i - 1]).toBeGreaterThanOrEqual(15);
+  for (let i = 1; i < way.length; i++) {
+    expect(Math.abs(way[i].z - way[i - 1].z)).toBeLessThan(2.5);
+    expect(Math.abs(way[i].tilt - way[i - 1].tilt)).toBeLessThan(2.5);
+  }
+  expect([Math.min(...way.map((p) => p.tilt)) < -2, Math.max(...way.map((p) => p.tilt)) > 2]).toEqual([true, true]);
+});
+
+it('turns round where she is when the goal changes on the way', () => {
   const { s } = stage();
   goTo(s, 1);
-  const before = follow(s, 110);
+  const before = follow(s, 150);
   goTo(s, 0);
-  const after = follow(s, 1500), last = before.at(-1)!;
-  expect(after[0].x).toBeCloseTo(last.x, 5);
-  expect([after[0].y, after[0].z]).toEqual([expect.closeTo(last.y, 5), last.z]);
-  const was = last.x - before.at(-2)!.x, is = after[1].x - after[0].x;
-  expect(Math.abs(is - was)).toBeLessThan(6);
+  const after = follow(s, 1800);
+  expect(after[0]).toEqual(before.at(-1));
+  steady([...before, ...after.slice(1)], 20);
   expect(after.at(-1)).toMatchObject({ y: 200, z: 0 });
   expect(after.at(-1)!.x).toBeCloseTo(300, 0);
 });
 
-it('stays in her place when the user goes to Chat, and follows as soon as a new place has a spot for her', () => {
+it('stays in the last place that has a spot for her, and walks on once the next has one', () => {
   const { s } = stage();
+  s.spots.set([{ x: 300, y: 200 }, null, null]);
   goTo(s, 2);
   pass(2500);
   // She is where she was: two screens away.
-  expect(whereSheIs(s)).toMatchObject({ x: 300 - 2 * W, z: 0 });
-  s.spots.set([{ x: 300, y: 200 }, null, null]);
+  expect(whereSheIs(s)).toMatchObject({ x: 300 - 2 * W, y: 200, z: 0 });
   goTo(s, 1);
   pass(2500);
-  expect(s.own.get().her.place).toBe(0);
-  s.spots.set([{ x: 300, y: 200 }, { x: 150, y: 400 }, null]);
-  come(s);
-  pass(2500);
-  expect(whereSheIs(s)).toMatchObject({ y: 400, z: 0, o: 1 });
+  expect(whereSheIs(s)).toMatchObject({ x: 300 - W, z: 0 });
+  come(s, [{ x: 300, y: 200 }, { x: 150, y: 400 }, null]);
+  const way = follow(s, 2500);
+  steady(way, 30);
+  expect(way.at(-1)).toMatchObject({ y: 400, z: 0, o: 1 });
+});
+
+it('walks to a spot that was moved, and does not jump there', () => {
+  const { s } = stage();
+  come(s, [{ x: 100, y: 260 }, { x: 150, y: 400 }, null]);
+  const way = follow(s, 2000);
+  expect(way[0].x).toBeCloseTo(300);
+  steady(way, 20);
+  expect(way.at(-1)).toMatchObject({ x: 100, y: 260 });
+});
+
+describe('while her home is covered', () => {
+  const shut = (known = false, reduced = false) => {
+    const all = stage(), own = all.s.own.get();
+    own.shut = { from: 0, rooms: 2, ready: 0, known };
+    own.bar = spring(0, 0.5, 0.1);
+    all.s.light.set(-1);
+    all.s.bar.set(0);
+    if (reduced) all.s.feel.set({ response: 0.42, reduced, depth: 0 });
+    come(all.s, all.s.spots.get());
+    return all;
+  };
+
+  it('hops on the spot and answers no finger until every place is there; then it lights up', () => {
+    const { s, lit } = shut(), own = s.own.get();
+    const waiting = follow(s, 1500);
+    expect(Math.max(...waiting.map((p) => p.z))).toBeGreaterThan(10);
+    expect(new Set(waiting.map((p) => p.x)).size).toBe(1);
+    down(s, 1, 200, 600);
+    drag(s, 100);
+    goTo(s, 1);
+    expect([own.finger, s.goal.get(), s.bar.get(), s.light.get()]).toEqual([null, 0, 0, -1]);
+    own.there = [now, 0];
+    pass(300);
+    expect(s.light.get()).toBe(-1);
+    own.there = [now, now];
+    pass(150);
+    expect(s.light.get()).toBeGreaterThanOrEqual(0);
+    expect(lit).toHaveLength(1);
+    // From here on it answers. She finishes her hop and stands.
+    goTo(s, 1);
+    expect(s.goal.get()).toBe(1);
+    pass(1000 * Math.max(LIGHT_S, HOP_S) + 2500);
+    expect([s.light.get(), s.bar.get(), whereSheIs(s).z]).toEqual([LIT, 1, 0]);
+    expect(frames).toHaveLength(0);
+  });
+
+  it('lets the camera be moved while it lights up, but presses only what is already to be seen', () => {
+    const { s, taps } = shut(), own = s.own.get(), press = (x: number, y: number) => { down(s, 1, x, y); up(s, x, y, false); };
+    own.there = [now, now];
+    while (s.light.get() < 0) pass(5);
+    // She stands at the right; this one is far to the left of her.
+    press(X, Y);
+    expect([taps, s.press.get()]).toEqual([[], null]);
+    s.controls.set([[control('near', 100, { y: 75 }), control('drink', 10)], [], []]);
+    pass(290);
+    press(105 * B, 80 * B);
+    expect(taps.map((t) => t.id)).toEqual(['near']);
+    press(X, Y);
+    expect(taps).toHaveLength(1);
+    pass(500);
+    press(X, Y);
+    expect(taps).toHaveLength(2);
+    const again = shut();
+    again.s.own.get().there = [now, now];
+    while (again.s.light.get() < 0) pass(5);
+    down(again.s, 1, 200, 600);
+    drag(again.s, 200);
+    drag(again.s, 100);
+    expect(again.s.own.get().cam.x).toBeGreaterThan(0.2);
+  });
+
+  it('does not take a place that failed for one that is there', () => {
+    const { s, lit } = shut(), own = s.own.get();
+    own.there = [now, 0];
+    own.answers = noAnswers();
+    giveUp(s, 1);
+    pass(200);
+    expect([lit.length, own.lacking]).toEqual([1, 1]);
+    goTo(s, 1);
+    pass(1500);
+    expect(own.answers.blank).toBeGreaterThan(500);
+  });
+
+  it('is uncovered at once when all of it was shown before, or when nothing may glide', () => {
+    for (const { s } of [shut(true), shut(false, true)]) {
+      s.own.get().there = [now, now];
+      expect(Math.max(...follow(s, 70).map((p) => p.z))).toBe(0);
+      pass(80);
+      expect([s.light.get(), s.bar.get()]).toEqual([LIT, 1]);
+    }
+  });
+
+  it('waits neither for a place that cannot be shown nor for ever, and stops when the page is left', () => {
+    const one = shut();
+    one.s.own.get().there = [now, 0];
+    giveUp(one.s, 1);
+    pass(200);
+    expect(one.lit).toHaveLength(1);
+    const two = shut();
+    pass(SHUT_MOST_MS - 200);
+    expect(two.lit).toEqual([]);
+    pass(400);
+    expect(two.lit).toHaveLength(1);
+    frames = [];
+    const { s } = shut();
+    pass(100);
+    expect(frames).toHaveLength(1);
+    leave(s);
+    pass(50);
+    expect(frames).toHaveLength(0);
+  });
 });
 
 it('cuts instead of gliding with reduced motion, and still follows the finger', () => {
@@ -237,7 +405,7 @@ it('cuts instead of gliding with reduced motion, and still follows the finger', 
 it('finds a thing where it is drawn when the page stands in the middle of a wide screen', () => {
   for (const rtl of [false, true]) {
     const { s, taps, knocks } = stage(rtl);
-    s.size.set({ w: 800, B, count: 3, rtl });
+    s.size.set({ w: 800, h: 800, B, count: 3, rtl });
     s.insets.set([160, 160, 0]);
     // A right-to-left page is laid out from the left like any other; only the row of places is turned.
     const x = 160 + 70 * B;

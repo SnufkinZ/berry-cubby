@@ -61,7 +61,7 @@ export function reportLines(t: T, r: EngineReport): string[] {
     line(passed.products, 'products', { products: r.products }),
     line(passed.move, 'move', answer(r.move)),
     line(passed.landed, r.landed ? 'landed' : 'lost'),
-    ...(r.cold ? [line(passed.cold, 'cold', flow(r.cold.flow)), line(passed.coldReady, 'cold_ready', { second: r.cold.second === null ? '?' : round(r.cold.second), blank: round(r.cold.blank) })] : []),
+    ...(r.cold ? [line(passed.cold, 'cold', flow(r.cold.flow)), line(passed.coldReady, 'cold_ready', { wait: round(r.cold.wait) }), ...(r.cold.lacking ? [line(false, 'cold_lacking', { rooms: r.cold.lacking })] : []), line(passed.coldBlank, 'cold_blank', { blank: round(r.cold.blank) })] : []),
     line(passed.knocks, 'knocks', { wanted: k.wanted, direct: k.direct, later: k.later, silent: k.silent, ms: round(k.ms.p95) }),
     ...(k.running === false ? [line(false, 'mute')] : []),
     line(passed.prepareWork, 'prepare_work', {
@@ -103,6 +103,7 @@ export function WorldPanel({ home, stage, counting, settings, onSettings, again,
       picture: t(saving ? 'shell.world_picture_flat' : 'shell.world_picture_lit'), blur: t(settings.blur ? 'shell.world_on' : 'shell.world_off'),
       depth: t(`shell.world_depth_${DEPTHS.find(([, d]) => d === settings.depth)?.[0] ?? 'none'}`), drop: t(settings.raised ? 'shell.world_drop_raised' : 'shell.world_drop_flat') }),
     ...home.readiness.map((r) => t(`shell.world_ready_${r.how}`, { place: t(`shell.world_place_${r.place === 'world-today' ? 'today' : 'her'}`), ms: Math.round(r.ms), turn: round(r.longestTurn), why: r.why ?? '' })),
+    ...(home.opened === null ? [] : [t('shell.world_opened', { ms: Math.round(home.opened) })]),
     t('shell.world_misses', { count: home.misses }),
     t('shell.world_memory', { size: round(home.places.reduce((sum, p) => sum + p.imageBytes(), 0) / 2 ** 20) }),
   ];
@@ -137,7 +138,7 @@ export function WorldPanel({ home, stage, counting, settings, onSettings, again,
     if (result) onAgain(result);
   };
   const go = useRef(async (before: EngineReport) => {
-    setReport(await test(async () => ({ ...before, cold: (await checkCold(stage, stopped)) ?? undefined })));
+    setReport(await test(async () => ({ ...before, cold: (await checkCold(stage, home, stopped)) ?? undefined })));
   });
   useEffect(() => {
     if (again) void go.current(again);

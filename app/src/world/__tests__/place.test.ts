@@ -3,7 +3,7 @@
  * for real, with and without light, step by step and from scratch, pressed and at rest.
  */
 import type { RenderNode } from '../../protocol';
-import { arts, around, engine, lit, looksReady, madeOf, make, page, pixels, startEngine } from './fixture';
+import { arts, around, engine, lit, looksReady, madeOf, make, measurer, page, pixels, startEngine } from './fixture';
 
 jest.mock('@shopify/react-native-skia', () => jest.requireActual('./skia').realSkia());
 jest.mock('react-native-reanimated', () => ({ useDerivedValue: jest.fn(), useSharedValue: jest.fn(), useAnimatedReaction: jest.fn() }));
@@ -143,4 +143,21 @@ it('makes everything once more without a moment of nothing', async () => {
   await again;
   expect(place.looks.size).toBe(wanted);
   expect(pixels(place).equals(old)).toBe(true);
+});
+
+it('lays itself out again when the size of the text changed while nobody looked, and only then', async () => {
+  const place = make(false);
+  await place.show(page(few), { ...around, saving: true });
+  const { shown } = place, context = (await measurer()).context();
+  await place.refresh();
+  expect(place.shown).toBe(shown);
+  const { fontScale } = context;
+  Object.assign(context, { fontScale: 1.3 });
+  try {
+    await place.refresh();
+    for (let i = 0; i < 1000 && place.shown === shown; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(place.shown).not.toBe(shown);
+  } finally {
+    Object.assign(context, { fontScale });
+  }
 });

@@ -689,7 +689,11 @@
     "world_l_words": "text and controls",
     "world_l_pressed": "pressed look",
     "world_l_read": "comparing pictures",
-    "world_l_fill": "filling images (the finger's thread)",
+    "world_l_fill": "putting images together (the finger's thread)",
+    "world_r_cold_lacking": "Rooms without a picture when it opened: {{rooms}}. They failed or took too long",
+    "world_r_cold_blank": "After that a room was in front without a picture for {{blank}} ms",
+    "world_l_cast": "drawing images (in the background)",
+    "world_opened": "Opened: both rooms lit up after {{ms}} ms",
     "world_r_prepare_work": "Using one room while another is prepared: {{times}} times all its images were filled and it could be shown, {{moving}} of them during the swiping; {{dropped}} given up unfinished; the images took another {{filling}} ms after they were worked out. Really preparing for {{press}}% of the presses, {{echo}}% of the taps and {{swipe}}% of the swiping (80% is needed, and one finished during each swipe). {{fills}} strips filled during the swiping",
     "world_depth": "Depth (the view, the wall and the furniture part while you swipe)",
     "world_depth_none": "None",
@@ -703,8 +707,8 @@
     "world_left": "The app was left or the screen went dark during the test, so this one does not count. Please run it again without locking the phone.",
     "world_r_prepare_stop": "During the longest stop ({{longest}} ms) the app was busy with: {{work}}",
     "world_r_prepare_stop_unknown": "During the longest stop ({{longest}} ms) the app computed nothing itself; perhaps the graphics chip was busy",
-    "world_r_cold": "Opened anew and swiped as soon as a room was seen: {{fps}} frames a second where the screen allowed {{rate}}; {{missed}} missed, {{late}} drawn too late, longest stop {{longest}} ms",
-    "world_r_cold_ready": "The second room could be seen {{second}} ms after the first; it was in front without a picture for {{blank}} ms"
+    "world_r_cold": "Opened anew and swiped as soon as that was possible: {{fps}} frames a second where the screen allowed {{rate}}; {{missed}} missed, {{late}} drawn too late, longest stop {{longest}} ms",
+    "world_r_cold_ready": "From opening the page to both rooms lighting up: {{wait}} ms"
   },
   "demo": {
     "label": "Demo",

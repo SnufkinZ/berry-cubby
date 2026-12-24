@@ -1,77 +1,70 @@
 /**
- * Filling the images of the places (docs/ui/design_world_engine.md §5.2), on the thread that draws
- * them, which is also the one that has the finger. So an image is filled in strips, one a frame,
- * and what nobody waits for stands back while something moves. Worklets.
+ * Putting the images of the places together (docs/ui/design_world_engine.md §5.2), on the thread
+ * that shows them, which is also the one that has the finger. They come drawn, as strips of pixels
+ * (cast.ts), so this only copies: a little in each frame, and what nobody waits for stands back
+ * while something moves. Worklets.
  */
-import type { SkImage, SkPicture } from '@shopify/react-native-skia';
-import { ClipOp, Skia } from '@shopify/react-native-skia';
+import { FilterMode, MipmapMode, type SkImage } from '@shopify/react-native-skia';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import type { Cast } from './cast';
 import { offscreen, STRIPS, type Offscreen } from './offscreen';
-import type { Rect } from './painter';
 import { noteFills, type Fill } from './products';
 import { moving, type Stage } from './stage';
 
-/** Blocks a strip has when nobody waits for it, at most and at least; at most while something moves; and when the user waits. */
-const STRIP = 1600, STRIP_LEAST = 390, STRIP_MOVING = 800, STRIP_SOON = 6000;
-/** So long the work stands back for a finger or the camera; then it goes on in smaller strips. */
+/** So much of a frame it takes, in ms: at rest, while something moves, and when the user looks at a bare wall. */
+const REST_MS = 3, MOVING_MS = 1.5, BARE_MS = 5;
+/** So long the work stands back for a finger or the camera. */
 export const STAND_BACK_MS = 1000;
+/** After a frame that came late it lets so many go by. */
+const LATE = 1.6, PAUSE = 3;
 
 /** So many strips are told of at once. */
 const TOLD_AT = 12;
 
-/** `now`: a place without a picture is in front. `soon`: the user waits for a change. `later`: nobody waits. Only at rest is anything done in one go. */
+/** `now`: a place without a picture is in view. `soon`: the user waits for a change. `later`: nobody waits. */
 export type Haste = 'now' | 'soon' | 'later';
 
 export interface Job {
   haste: () => Haste;
-  /** Larger strips than others get, for one that was begun over and over: 1 is as usual. */
-  press: () => number;
-  /** One strip of at most so many blocks. False when there is nothing left to do, or nothing yet. */
-  step: (blocks: number) => boolean;
+  /** One strip. False when there is nothing left to do, or nothing yet. */
+  step: () => boolean;
   done: () => boolean;
 }
 /** The UI thread's own: changed in place, never set. */
-export interface Pours { jobs: (Job | null)[]; running: boolean; blocks: number; usual: number; last: number; stood: number; worked: boolean; fills: Fill[] }
-export const noPours = (): Pours => ({ jobs: [], running: false, blocks: STRIP, usual: 0, last: 0, stood: 0, worked: false, fills: [] });
+export interface Pours { jobs: (Job | null)[]; running: boolean; usual: number; last: number; stood: number; worked: boolean; pause: number; fills: Fill[] }
+export const noPours = (): Pours => ({ jobs: [], running: false, usual: 0, last: 0, stood: 0, worked: false, pause: 0, fills: [] });
 
-/** An image that is filled strip by strip. */
-export interface Filling { done: boolean; image: SkImage | null; next: (blocks: number) => void; drop: () => void }
+/** An image that is put together strip by strip. */
+export interface Filling { done: boolean; image: SkImage | null; next: () => void; drop: () => void }
 
-export function filling(picture: SkPicture, area: Rect, B: number, px: number): Filling {
+export function filling(cast: Cast): Filling {
   'worklet';
-  let target: Offscreen | null = null, row = 0;
+  const { at, px, strips } = cast;
+  let target: Offscreen | null = null, i = 0;
   const f: Filling = { done: false, image: null, next: () => undefined, drop: () => { target?.done(); target = null; } };
-  f.next = (blocks) => {
-    target ??= offscreen(area.w * px, area.h * px);
+  f.next = () => {
+    target ??= offscreen(at.w * px, at.h * px);
     if (!target) {
       f.done = true;
       return;
     }
-    const rows = STRIPS ? Math.min(area.h - row, Math.max(2, Math.floor(blocks / area.w))) : area.h;
     const canvas = target.surface.getCanvas();
-    canvas.save();
-    canvas.clipRect(Skia.XYWHRect(0, row * px, area.w * px, rows * px), ClipOp.Intersect, false);
-    canvas.scale(px / B, px / B);
-    canvas.translate(-area.x * B, -area.y * B);
-    canvas.drawPicture(picture);
-    canvas.restore();
+    do {
+      const { y, image } = strips[i++];
+      canvas.drawImageOptions(image, 0, y * px, FilterMode.Nearest, MipmapMode.None);
+    } while (!STRIPS && i < strips.length);
     target.surface.flush();
-    row += rows;
-    if (row < area.h) return;
+    if (i < strips.length) return;
     f.image = target.image();
     target.done();
     target = null;
     f.done = true;
+    // On the graphics side now; the pixels are not needed twice.
+    for (const { image } of strips) image.dispose();
   };
   return f;
-}
-
-/** The size of the next strip, from how the last one was borne: a frame that came late halves it. */
-export function nextStrip(blocks: number, gap: number, usual: number): number {
-  'worklet';
-  return gap > 1.6 * usual ? Math.max(STRIP_LEAST, blocks / 2) : Math.min(STRIP, blocks * 1.15);
 }
 
 function pour(s: Stage, pours: SharedValue<Pours>, at: number) {
@@ -79,7 +72,8 @@ function pour(s: Stage, pours: SharedValue<Pours>, at: number) {
   const p = pours.get(), gap = at - p.last;
   p.last = at;
   if (gap > 0) p.usual = p.usual ? Math.min(p.usual * 1.01, gap) : gap;
-  if (p.worked) p.blocks = nextStrip(p.blocks, gap, p.usual);
+  if (p.worked && gap > LATE * p.usual) p.pause = PAUSE;
+  else if (p.pause) p.pause--;
   p.worked = false;
   p.jobs = p.jobs.map((job) => (job?.done() ? null : job));
   const goal = s.goal.get(), order = [goal, ...p.jobs.map((_, i) => i).filter((i) => i !== goal)].filter((i) => p.jobs[i]);
@@ -92,14 +86,22 @@ function pour(s: Stage, pours: SharedValue<Pours>, at: number) {
   const busy = moving(s) || !!s.own.get().finger;
   if (!busy) p.stood = 0;
   else if (!p.stood) p.stood = at;
-  for (const i of order) {
-    const job = p.jobs[i]!, haste = job.haste(), from = performance.now();
-    if (haste === 'later' && busy && at - p.stood < STAND_BACK_MS) continue;
+  // What the user looks at a bare wall for goes before everything, in whatever place it is.
+  const bare = order.filter((i) => p.jobs[i]!.haste() === 'now');
+  const start = performance.now();
+  for (const i of bare.length ? bare : order) {
+    const job = p.jobs[i]!, haste = job.haste();
+    if (haste === 'later' && (p.pause || (busy && at - p.stood < STAND_BACK_MS))) continue;
+    const most = haste === 'now' ? BARE_MS : busy ? MOVING_MS : REST_MS;
     let worked = false;
-    if (haste === 'now' && !busy) while (!job.done() && job.haste() === 'now' && job.step(Infinity)) worked = true;
-    else worked = job.step(haste !== 'later' ? STRIP_SOON : (busy ? Math.min(STRIP_MOVING, p.blocks) : p.blocks) * job.press());
+    while (!job.done()) {
+      const from = performance.now();
+      if (worked && from - start >= most) break;
+      if (!job.step()) break;
+      worked = true;
+      p.fills.push({ from, to: performance.now(), moved: busy });
+    }
     if (!worked) continue;
-    p.fills.push({ from, to: performance.now(), moved: busy });
     // While it is tested, at once: the test asks what went on.
     if (p.fills.length >= TOLD_AT || s.own.get().answers) {
       scheduleOnRN(noteFills, p.fills);
@@ -122,5 +124,6 @@ export function putJob(s: Stage, pours: SharedValue<Pours>, place: number, job: 
   p.last = 0;
   p.usual = 0;
   p.worked = false;
+  p.pause = 0;
   requestAnimationFrame((at) => pour(s, pours, at));
 }

@@ -14,7 +14,6 @@ import { scheduleOnUI } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt } from '../blocks/grid';
-import { CALM_CABIN } from '../blocks/packs/calmCabin';
 import { Text } from '../design/components';
 import { space } from '../design/tokens';
 import { useDirection, useT } from '../i18n';
@@ -24,37 +23,44 @@ import { useDebugMode } from '../shell/debugMode';
 import { useShell } from '../shell/ShellProvider';
 import { ChatStandIn } from './ChatStandIn';
 import type { EngineReport } from './check';
+import { Cover } from './Cover';
+import { doorColour, doorSpot, loadDoors, rememberDoor } from './door';
 import { BAR_HEIGHT, DockView, type BarItem } from './DockView';
 import { HerView } from './HerView';
-import { Home } from './home';
+import { forgetHome, homeOf } from './home';
 import { makeKnock } from './knock';
-import { PlaceView } from './PlaceView';
+import { PlaceView, onScreen, screenOf } from './PlaceView';
 import { noPours, type Pours } from './pour';
 import { usePowerSaving } from './power';
 import { worldClock } from './sky';
 import { Sparks } from './Sparks';
-import { SLOP_PT, come, down, drag, goTo, letGo, up, useStage, type Tap } from './stage';
+import { LIGHT_S, SLOP_PT, come, down, drag, giveUp, goTo, leave, letGo, up, useStage, type Tap } from './stage';
 import { WorldPanel, type PanelSettings } from './WorldPanel';
 
 const ROOMS = ['world-today', 'world-her'] as const;
-/** The bare wall of a place, for the moments before its picture is there. */
-const WALLS = { 'world-today': CALM_CABIN.materials.planks.colours.birch.base, 'world-her': CALM_CABIN.materials.planks.colours.cherry.base };
 /** Chat stands in the row so that the camera has a place to pass, but is not built yet. */
 const COUNT = ROOMS.length + 1;
 const BAR_SIDE = 20;
 const BAR_BOTTOM = 14;
+/** The light has the phone to itself this long; then the rest is made. */
+const REST_AFTER_MS = 1000 * LIGHT_S + 100;
 
 export default function WorldPage() {
   const saving = usePowerSaving();
   const [settings, setSettings] = useState<PanelSettings>({ picture: 'system', blur: true, response: 0.42, depth: 0.08, raised: true });
   const [again, setAgain] = useState<{ times: number; report: EngineReport | null }>({ times: 0, report: null });
+  const [known, setKnown] = useState(false);
+  useEffect(() => void loadDoors().then(() => setKnown(true)), []);
   const debug = useDebugMode();
   const t = useT();
   const safe = useSafeAreaInsets();
   if (!debug) return <View style={{ paddingTop: safe.top, padding: space.l }}><Text>{t('shell.memory_locked')}</Text></View>;
   // The first picture is already the right one (§5.7). For the end of the test everything is opened anew.
-  return saving === undefined ? <View style={{ flex: 1, backgroundColor: WALLS['world-today'] }} />
-    : <World key={again.times} saving={saving} settings={settings} onSettings={setSettings} again={again.report} onAgain={(report) => setAgain({ times: again.times + 1, report })} />;
+  return saving === undefined || !known ? <View style={{ flex: 1, backgroundColor: doorColour(ROOMS[0], !!saving, worldClock.read()) }} />
+    : <World key={again.times} saving={saving} settings={settings} onSettings={setSettings} again={again.report} onAgain={(report) => {
+      forgetHome();
+      setAgain({ times: again.times + 1, report });
+    }} />;
 }
 
 function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
@@ -78,27 +84,43 @@ function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
     depth: settings.depth > 0 && !reduced,
   }), [height, B, safe.top, safe.bottom, settings.depth, reduced]);
   const [problems, setProblems] = useState<string[]>([]);
-  const [home] = useState(() => new Home(ROOMS, { ...around, saving }, (room, p) => setProblems((old) => [...old, `${room} ${p.code}: ${p.detail}`].slice(-5))));
+  const [home] = useState(() => homeOf(ROOMS, { ...around, saving }));
+  // What was shown once needs no light to come on: it is covered only until the page has drawn it.
+  const [known] = useState(() => home.places.every((p) => screenOf(p).there));
+  const [covered, setCovered] = useState(true);
   const [told] = useState(() => ({
     tap: ({ place, id, x, y }: Tap) => home.tap(place, id, { x, y }),
     settled: (place: number) => void home.visit(place),
+    lit: (ms: number) => {
+      if (known) return setCovered(false);
+      home.uncovered(ms);
+      setTimeout(() => {
+        setCovered(false);
+        home.goOn();
+      }, REST_AFTER_MS);
+    },
   }));
-  const stage = useStage(COUNT, told);
+  const stage = useStage(COUNT, told, ROOMS.length, known);
   const pours = useSharedValue<Pours>(noPours());
 
   useEffect(() => {
+    const end = home.look((room, p) => setProblems((old) => [...old, `${room} ${p.code}: ${p.detail}`].slice(-5)), (i) => scheduleOnUI(giveUp, stage, i));
+    if (known) home.goOn();
     void home.start(0);
-    return () => home.close();
-  }, [home]);
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) first.current = false;
-    else home.surround({ ...around, saving });
-  }, [home, around, saving]);
+    return () => {
+      end();
+      scheduleOnUI(leave, stage);
+      scheduleOnUI(() => {
+        'worklet';
+        pours.get().jobs = [];
+      });
+    };
+  }, [home, stage, known, pours]);
+  useEffect(() => home.surround({ ...around, saving }), [home, around, saving]);
   useLayoutEffect(() => {
-    stage.size.set({ w: width, B, count: COUNT, rtl });
+    stage.size.set({ w: width, h: height, B, count: COUNT, rtl });
     stage.feel.set({ response: settings.response, reduced, depth: reduced ? 0 : settings.depth });
-  }, [stage, width, B, rtl, settings.response, settings.depth, reduced]);
+  }, [stage, width, height, B, rtl, settings.response, settings.depth, reduced]);
   useEffect(() => {
     let mine: Awaited<ReturnType<typeof makeKnock>> = null, gone = false;
     void makeKnock().then((knock) => {
@@ -113,17 +135,28 @@ function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
     };
   }, [stage]);
 
+  // The wall of a place that is not drawn yet, as it was the last time.
+  const wallOf = (i: number) => doorColour(ROOMS[i], saving, hour);
+  /** The cover is one colour from the first moment to the last. */
+  const [cover] = useState(() => home.places[0].wall ?? wallOf(0));
+
   // What a finger can reach and where she stands, whenever a place shows something new.
   const spread = useCallback(() => {
-    stage.controls.set(home.places.map((p) => p.shown?.controls ?? []));
-    const insets = home.places.map((p) => (p.shown ? (width - p.shown.w * B) / 2 : 0));
-    stage.insets.set(insets);
-    stage.spots.set([...home.places.map((p, i) => {
-      const her = p.shown?.her;
-      return her ? { x: insets[i] + her.x * B, y: her.y * B } : null;
-    }), null]);
-    scheduleOnUI(come, stage);
-  }, [stage, home, width, B]);
+    const seen = home.places.map(onScreen);
+    stage.controls.set(seen.map((on) => on?.controls ?? []));
+    stage.insets.set(seen.map((on) => (on ? (width - on.w * B) / 2 : 0)));
+    const spots = home.places.map((p, i) => {
+      const on = seen[i];
+      if (on) return on.her && { x: (width - on.w * B) / 2 + on.her.x * B, y: on.her.y * B };
+      return p.her ? { x: (width - p.her.of) / 2 + p.her.x, y: p.her.y } : p.shown ? null : doorSpot(p.id, saving, width);
+    });
+    home.places.forEach((p, i) => {
+      // What is on show may still be the picture of before power saving was switched.
+      const flat = !p.drawn?.scene;
+      if (p.wall && p.shown) rememberDoor(p.id, flat, { wall: p.wall, hour: flat ? null : p.lit, her: spots[i] && { ...spots[i], width } });
+    });
+    scheduleOnUI(come, stage, [...spots, null]);
+  }, [stage, home, width, B, saving]);
   useEffect(() => {
     spread();
     const stops = home.places.map((p) => p.subscribe(spread));
@@ -176,6 +209,7 @@ function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
     { icon: 'sun', label: t('shell.today') }, { icon: 'heart', label: t('shell.her_room', { name: herName }) }, { icon: 'chat', label: t('shell.chat') },
   ], [t, herName]);
   const activate = (place: number) => (id: string) => {
+    if (stage.light.get() < 0) return;
     // A screen reader's or keyboard's way: it brings the place in front with it.
     scheduleOnUI(goTo, stage, place);
     home.tap(place, id, { x: 0, y: 0 });
@@ -184,12 +218,13 @@ function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="dark" />
       <GestureDetector gesture={gesture}>
-        <View testID="world" collapsable={false} style={{ flex: 1, overflow: 'hidden', backgroundColor: WALLS['world-today'] }}>
+        <View testID="world" collapsable={false} style={{ flex: 1, overflow: 'hidden', backgroundColor: wallOf(0) }}>
           <BlurTargetView ref={behind} onLayout={() => setReady(true)} style={StyleSheet.absoluteFill}>
             {home.places.map((place, i) => (
-              <PlaceView key={place.id} place={place} index={i} stage={stage} pours={pours} wall={WALLS[ROOMS[i]]} width={width} height={height} onActivate={activate(i)} />
+              <PlaceView key={place.id} place={place} index={i} stage={stage} pours={pours} wall={wallOf(i)} width={width} height={height} onActivate={activate(i)} onShown={spread} />
             ))}
             <ChatStandIn stage={stage} index={ROOMS.length} width={width} height={height} top={safe.top} />
+            {covered ? <Cover stage={stage} place={0} colour={cover} B={B} width={width} height={height} /> : null}
             <HerView stage={stage} B={B} hour={hour} saving={saving} />
             <Sparks stage={stage} B={B} />
           </BlurTargetView>

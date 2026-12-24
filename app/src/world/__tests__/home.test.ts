@@ -32,7 +32,8 @@ async function setUp(act: (home: HomeClass, problems: string[]) => Promise<void>
   const engine = createEngine(wasm.core, packages, undefined, new DataStore(() => db.connection), source);
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- it draws, so it comes after Skia
   const { Home } = require('../home') as typeof import('../home');
-  const home = new Home(['world-today', 'world-her'], around, (room, p) => problems.push(`${room} ${p.code}`), engine);
+  const home = new Home(['world-today', 'world-her'], around, engine);
+  home.look((room, p) => problems.push(`${room} ${p.code}`), () => undefined);
   try {
     await act(home, problems);
   } finally {
@@ -63,6 +64,10 @@ it('goes on when the first cannot be drawn, and says so', () => setUp(async (hom
   mockMeasure.now = async () => { if (!calls++) throw new Error('no measure host'); return measurer(); };
   await home.start(0);
   expect(problems).toEqual(['world-today draw_failed']);
+  // Whoever waits for all of them hears of it, also when they come later.
+  const without: number[] = [];
+  home.look(() => undefined, (i) => without.push(i));
+  expect(without).toEqual([0]);
   expect(home.places[1].shown).toBeTruthy();
 }));
 
@@ -89,4 +94,25 @@ it('answers a tap, and prepares a place all over again, for the test of the engi
   home.places[1].filledUp(home.places[1].version);
   expect(await again).toBeGreaterThan(300);
   stop();
+}));
+
+it('gives every place its picture before it makes anything else for one', () => setUp(async (home) => {
+  const stops = home.places.map((p) => p.watch());
+  const looks = () => home.places.map((p) => p.looks.size);
+  const seen: string[] = [];
+  home.places.forEach((p, i) => p.subscribe(() => {
+    if (p.shown) seen.push(`${i}: ${p.looks.size ? 'look' : 'picture'}`);
+    p.filledUp(p.version);
+  }));
+  await home.start(0);
+  expect(home.places.every((p) => p.shown)).toBe(true);
+  await new Promise((r) => setTimeout(r, 200));
+  expect(looks()).toEqual([0, 0]);
+  // But a finger is answered already: every button has its shade.
+  for (const { shown } of home.places) expect([...shown!.shades.keys()]).toEqual(shown!.controls.filter((c) => c.ours).map((c) => c.id));
+  // Where she stands is known before there is a picture to stand in.
+  expect(seen.slice(0, 2)).toEqual(['0: picture', '1: picture']);
+  home.goOn();
+  await until(() => looks().every((n) => n > 0));
+  stops.forEach((stop) => stop());
 }));

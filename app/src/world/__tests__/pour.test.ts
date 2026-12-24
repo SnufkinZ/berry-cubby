@@ -1,9 +1,9 @@
 /** Who is served first when images are filled (docs/ui/design_world_engine.md §5.2). */
 import type { SharedValue } from 'react-native-reanimated';
-import { STAND_BACK_MS, nextStrip, noPours, putJob, type Haste, type Job } from '../pour';
+import { STAND_BACK_MS, noPours, putJob, type Haste, type Job } from '../pour';
 import type { Stage } from '../stage';
 
-jest.mock('@shopify/react-native-skia', () => ({ Skia: { Surface: {} }, ClipOp: {} }));
+jest.mock('@shopify/react-native-skia', () => ({ Skia: { Surface: {} }, FilterMode: {}, MipmapMode: {} }));
 jest.mock('react-native-reanimated', () => ({ useSharedValue: jest.fn() }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
@@ -20,53 +20,55 @@ const frame = (ms = 8) => { now += ms; const due = frames; frames = []; due.forE
 function setUp() {
   const s = { goal: value(0), own: value({ cam: { x: 0, v: 0, to: 0 }, held: false, finger: null }) } as unknown as Stage;
   const pours = value(noPours()), log: string[] = [];
-  const job = (name: string, steps: number, haste: () => Haste): Job => {
+  /** Each strip takes `ms` of the frame. */
+  const job = (name: string, steps: number, haste: () => Haste, ms = 4): Job => {
     let left = steps;
-    const j = { haste, press: () => 1, done: () => left === 0, step: (blocks: number) => { log.push(`${name} ${blocks}`); left--; return true; } };
-    return j;
+    return { haste, done: () => left === 0, step: () => { log.push(name); left--; now += ms; return true; } };
   };
   const touch = (on: boolean) => { s.own.get().finger = on ? { id: 1 } as never : null; };
   return { s, pours, log, job, touch };
 }
 
-it('fills one strip a frame, the place in front first, and rests when it is done', () => {
+it('takes a little of each frame, the place in front first, and rests when it is done', () => {
   const { s, pours, log, job } = setUp();
   putJob(s, pours, 1, job('other', 2, () => 'later'));
   putJob(s, pours, 0, job('front', 2, () => 'soon'));
   for (let i = 1; i <= 4; i++) { frame(); expect(log).toHaveLength(i); }
-  expect(log.map((l) => l.split(' ')[0])).toEqual(['front', 'front', 'other', 'other']);
+  expect(log).toEqual(['front', 'front', 'other', 'other']);
   frame();
   frame();
   expect(frames).toHaveLength(0);
   expect(pours.get().running).toBe(false);
+  // Quick ones go together, as many as fit.
+  putJob(s, pours, 0, job('quick', 5, () => 'soon', 1));
+  frame();
+  expect(log.slice(4)).toHaveLength(3);
 });
 
-it('fills a place nobody can see anything of yet in one go, but only while nothing moves', () => {
+it('puts a place in view that has no picture before everything, wherever the camera is going', () => {
   const { s, pours, log, job, touch } = setUp();
-  putJob(s, pours, 0, job('empty', 3, () => 'now'));
-  frame();
-  expect(log).toEqual(Array(3).fill('empty Infinity'));
-  // On the way into it, with the finger still down: large strips, at once, but one a frame.
   touch(true);
-  putJob(s, pours, 0, job('entered', 3, () => 'now'));
+  putJob(s, pours, 0, job('front', 5, () => 'soon'));
+  putJob(s, pours, 1, job('bare', 3, () => 'now', 2));
   frame();
   frame();
-  expect(log.slice(3)).toEqual(Array(2).fill('entered 6000'));
+  frame();
+  expect(log.slice(0, 4)).toEqual(['bare', 'bare', 'bare', 'front']);
 });
 
 it('stands back for a finger, but not for ever, and never when the user waits for it', () => {
   const { s, pours, log, job, touch } = setUp();
-  putJob(s, pours, 1, job('later', 1000, () => 'later'));
+  putJob(s, pours, 1, job('later', 1000, () => 'later', 1));
   frame();
-  expect(log).toHaveLength(1);
+  expect(log).toHaveLength(3);
   touch(true);
-  for (let t = 0; t < STAND_BACK_MS - 8; t += 8) frame();
-  expect(log).toHaveLength(1);
-  for (let i = 0; i < 10; i++) frame();
-  // Smaller strips than at rest.
-  const small = Number(log.at(-1)!.split(' ')[1]);
-  expect(log.length).toBeGreaterThan(5);
-  expect(small).toBeLessThanOrEqual(800);
+  for (let t = 0; t < STAND_BACK_MS - 16; t += 8) frame();
+  expect(log).toHaveLength(3);
+  for (let i = 0; i < 4; i++) frame();
+  const slow = log.length;
+  frame();
+  // Less of a frame than at rest.
+  expect(log.length - slow).toBe(2);
   touch(false);
   frame();
   touch(true);
@@ -75,14 +77,19 @@ it('stands back for a finger, but not for ever, and never when the user waits fo
   expect(log).toHaveLength(count);
   putJob(s, pours, 0, job('tap', 1, () => 'soon'));
   frame();
-  expect(log.at(-1)).toMatch(/^tap/);
+  expect(log.at(-1)).toBe('tap');
 });
 
-it('takes less at a time after a late frame, and more again bit by bit', () => {
-  expect(nextStrip(1600, 25, 8.3)).toBe(800);
-  expect(nextStrip(400, 25, 8.3)).toBe(390);
-  expect(nextStrip(800, 8.4, 8.3)).toBeCloseTo(920);
-  expect(nextStrip(1600, 8.4, 8.3)).toBe(1600);
+it('lets some frames go by after one that came late', () => {
+  const { s, pours, log, job } = setUp();
+  putJob(s, pours, 1, job('later', 100, () => 'later', 0.5));
+  for (let i = 0; i < 4; i++) frame();
+  const before = log.length;
+  frame(40);
+  for (let i = 0; i < 2; i++) frame();
+  expect(log).toHaveLength(before);
+  for (let i = 0; i < 3; i++) frame();
+  expect(log.length).toBeGreaterThan(before);
 });
 
 it('goes on with the new work of a place instead of the old', () => {
@@ -93,5 +100,5 @@ it('goes on with the new work of a place instead of the old', () => {
   putJob(s, pours, 1, job('new', 1, () => 'later'));
   frame();
   frame();
-  expect(log.map((l) => l.split(' ')[0])).toEqual(['old', 'new']);
+  expect(log).toEqual(['old', 'new']);
 });

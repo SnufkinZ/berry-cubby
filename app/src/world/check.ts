@@ -35,6 +35,7 @@ const READY_WITHIN_MS = 3000;
 export const DEPTHS_TESTED = [0, 0.08] as const;
 /** The swiping right after the page was opened anew. */
 const COLD_SWIPE_MS = 3_000;
+const COLD_MOST_MS = 10_000;
 /** So much of a test has to pass while a place is really being prepared. */
 const ENOUGH_WORK = 0.8;
 /** The camera at rest, whatever it did before. */
@@ -74,11 +75,11 @@ export interface EngineReport {
   };
   /** What held a thread in one go while a place was prepared. */
   lumps: ReadonlyMap<string, Lump>;
-  /** The page opened anew and swiped as soon as its first place was there. */
+  /** The page opened anew and swiped as soon as it was uncovered. */
   cold?: Cold;
 }
-/** `second`: from the first place shown to the second ready. `blank`: how long a place without a picture was in front. */
-export interface Cold { flow: Flow; second: number | null; blank: number }
+/** `wait`: from opening the page to its places uncovered; `lacking`: how many had no picture even then. `blank`: how long a place without a picture was in front after that. */
+export interface Cold { flow: Flow; wait: number; lacking: number; blank: number }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Keeps this thread from doing anything else. */
@@ -117,7 +118,8 @@ export function verdicts(r: EngineReport) {
     preparePress: under(p.work.press, sure(quick(p.press))),
     prepareEcho: under(p.work.echo, p.echoes === ECHOES && p.echoAlone.count === ECHOES && p.echo.p95 - p.echoAlone.median <= MOST_WAIT_MS),
     cold: r.cold ? flows(r.cold.flow) : null,
-    coldReady: r.cold ? r.cold.second !== null && r.cold.second <= READY_WITHIN_MS : null,
+    coldReady: r.cold ? r.cold.wait <= READY_WITHIN_MS && !r.cold.lacking : null,
+    coldBlank: r.cold ? r.cold.blank === 0 && !r.cold.lacking : null,
   };
 }
 
@@ -365,36 +367,36 @@ async function run(s: Stage, home: Home, setDepth: (depth: number) => void, stop
   };
 }
 
-/** Waits for the first place to be shown, and swipes from that very frame on. */
+/** Waits for the places to be uncovered, and swipes from that very frame on. */
 function swingWhenThere(s: Stage, ms: number, until: number) {
   'worklet';
-  if (s.own.get().there[0]) startSwing(s, ms);
+  if (!s.own.get().shut) startSwing(s, ms);
   else if (performance.now() < until) requestAnimationFrame(() => swingWhenThere(s, ms, until));
 }
 
-/** The page has just been opened: swipes away as soon as there is anything to see. */
-export async function checkCold(s: Stage, stopped: () => boolean): Promise<Cold | null> {
+/** The page has just been opened: swipes away as soon as it can be swiped. */
+export async function checkCold(s: Stage, home: Home, stopped: () => boolean): Promise<Cold | null> {
   const recorded = (await frameTimes?.start().catch(() => false)) ?? false;
   try {
     await take(s);
     await runOnUIAsync(() => {
       'worklet';
-      swingWhenThere(s, COLD_SWIPE_MS, performance.now() + 10_000);
+      swingWhenThere(s, COLD_SWIPE_MS, performance.now() + COLD_MOST_MS);
     });
     const seen = () => runOnUIAsync(() => {
       'worklet';
       const own = s.own.get();
-      return { there: [...own.there], blank: own.answers?.blank ?? 0 };
+      return { from: own.litAt, lacking: own.lacking, blank: own.answers?.blank ?? 0 };
     });
     let now = await seen();
-    for (let i = 0; i < 100 && !now.there[0] && !stopped(); i++) { await wait(100); now = await seen(); }
-    if (!now.there[0] || stopped()) return null;
+    for (let i = 0; i < COLD_MOST_MS / 100 && !now.from && !stopped(); i++) { await wait(100); now = await seen(); }
+    if (!now.from || stopped()) return null;
     await wait(COLD_SWIPE_MS + 300);
     now = await seen();
     const { ticks } = await take(s);
-    const frames = recorded ? framesOf(await frameTimes!.stop()) : framesFromTicks(ticks), from = now.there[0];
+    const frames = recorded ? framesOf(await frameTimes!.stop()) : framesFromTicks(ticks), { from } = now;
     if (stopped()) return null;
-    return { flow: flowOf(frames, from + 50, from + COLD_SWIPE_MS), second: now.there[1] ? now.there[1] - from : null, blank: now.blank };
+    return { flow: flowOf(frames, from + 50, from + COLD_SWIPE_MS), wait: home.opened ?? Infinity, lacking: now.lacking, blank: now.blank };
   } finally {
     void frameTimes?.stop().catch(() => undefined);
     scheduleOnUI(() => {

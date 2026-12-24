@@ -1,6 +1,7 @@
 /** Her one figure for the whole home (docs/ui/design_world_engine.md §5.6), in front of the places and in their light. */
 import { Canvas, FilterMode, Image, MipmapMode } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { bareLight, tinted } from '../blocks/centreLight';
@@ -43,16 +44,16 @@ export function HerView({ stage, B, hour, saving }: { stage: Stage; B: number; h
   const { her, at, spots, size, scrolls } = stage;
   const standing = useAnimatedStyle(() => {
     const { x, y, o } = whereSheIs({ her, at, spots, size, scrolls });
-    return { opacity: o, transform: [{ translateX: size.get().rtl ? -x : x }, { translateY: y }] };
+    return { opacity: o, transform: [{ translateX: x }, { translateY: y }] };
   });
-  const leaping = useAnimatedStyle(() => {
-    const { z, squash, tilt } = her.get();
+  const stepping = useAnimatedStyle(() => {
+    const { z, squash, tilt } = whereSheIs({ her, at, spots, size, scrolls });
     return { transform: [{ translateY: -z }, { rotate: `${tilt}deg` }, { scaleX: 1 + 0.7 * squash }, { scaleY: 1 - squash }] };
   });
   // The shadow stays on the ground, smaller and fainter the higher she is.
   const below = useAnimatedStyle(() => {
     const { z, squash } = her.get();
-    return { opacity: Math.max(0.25, 1 - z / 110), transform: [{ scaleX: Math.max(0.5, 1 - z / 170) * (1 + 0.5 * squash) }] };
+    return { opacity: 1 - z / 40, transform: [{ scaleX: (1 - z / 60) * (1 + 0.5 * squash) }] };
   });
   const cells = (w: number, h: number, of: typeof image) => (
     <Canvas android={{ surfaceType: 'TextureView' }} style={{ width: w, height: h }}>
@@ -60,9 +61,13 @@ export function HerView({ stage, B, hour, saving }: { stage: Stage; B: number; h
     </Canvas>
   );
   return (
-    <Animated.View testID="world-her" pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height }, standing]}>
-      <Animated.View style={[{ position: 'absolute', left: 0, top: height - low / 2, width, height: low }, below]}>{cells(width, low, under)}</Animated.View>
-      <Animated.View style={[{ width, height, transformOrigin: 'bottom' }, leaping]}>{cells(width, height, image)}</Animated.View>
-    </Animated.View>
+    // As large as the screen: on Android the glass's container cuts everything off that its own children draw outside their bounds,
+    // and a hop does. The children of an ordinary view may. Left is left here in every language, as in `whereSheIs`.
+    <View collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, { direction: 'ltr' }]}>
+      <Animated.View testID="world-her" style={[{ position: 'absolute', left: 0, top: 0, width, height }, standing]}>
+        <Animated.View style={[{ position: 'absolute', left: 0, top: height - low / 2, width, height: low }, below]}>{cells(width, low, under)}</Animated.View>
+        <Animated.View style={[{ width, height, transformOrigin: 'bottom' }, stepping]}>{cells(width, height, image)}</Animated.View>
+      </Animated.View>
+    </View>
   );
 }
