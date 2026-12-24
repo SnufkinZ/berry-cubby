@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.11
+
+- §4.3: a trial expansion says which types of records it read (`reads`). A preparation is stopped only by changes its room may read. `idle` and `concerns` tell when open rooms are through with a change and whether one concerns them.
+
 ## 0.1.10
 
 - §4.3: `prepare`, a trial expansion that runs turn by turn and can be stopped. §5.1: it uses a lower lane of the queue.

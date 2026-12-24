@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.10
+> **Version:** 0.1.11
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -216,6 +216,7 @@ interface TrialExpansion {
   expand(r: { pkg: RoomPackage; instance: Omit<PageInstance, 'instance'>;
               sky?: SkyReading; acts?: (RoomEvent | InputMessage)[] }): Promise<
     | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string
+        reads: ReadonlySet<TypeId>          // the types of the records its queries read at the end
         after: { root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode> }[] }
     | { ok: false; reason: Failure | 'data_unavailable'; detail: string }>
 }
@@ -252,14 +253,18 @@ trial expansion of a page nobody has asked for yet, without `acts`:
 interface Preparation {
   prepare(r: { pkg: RoomPackage; instance: Omit<PageInstance, 'instance'>;
                sky?: SkyReading; stopped?: () => boolean; turn?: (ms: number) => void }): Promise<TrialResult>
+  idle(): Promise<void>                                        // the open rooms have done all they were asked before
+  concerns(room: string, types: ReadonlySet<TypeId>): boolean  // whether an open room shows records of these types
 }
 ```
 
 - Each of its turns is a job of its own in the lower lane, so a turn of an open
   room goes before the next one. A turn may take 50 ms, loading included.
 - It ends before its next turn, with the reason `stopped`, when `stopped()` is
-  true or the room's state or a record has changed since it began. A result that
-  a change has overtaken is `stopped` too.
+  true, or when the room's state or a record of a type its manifest names has
+  changed since it began. A result that a change has overtaken is `stopped` too.
+- A result names the types of the records it was read from (`reads`), as every trial
+  expansion does, so that whoever keeps it knows which later changes concern it.
 - `turn` is told how long each turn took.
 
 ### 4.4 What a room's script sees

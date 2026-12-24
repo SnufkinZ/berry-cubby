@@ -362,6 +362,12 @@ class Connection implements LogicConnection {
     this.queryTurns = 0;
     this.limitReported = false;
   }
+  /** Whether a change to records of these types can change what the room shows. Unknown while it opens. */
+  concerns(types: ReadonlySet<TypeName>): boolean {
+    if (this.state === 'closed' || this.state === 'suspended') return false;
+    return !this.subscriptions || this.state !== 'active' || [...this.subscriptions.types()].some(t => types.has(t));
+  }
+  get room() { return this.pkg?.id; }
   private refresh = (types: Set<TypeName>) => {
     if (!this.subscriptions?.invalidate(types)) return;
     this.resetQueryTurns();
@@ -556,7 +562,8 @@ class Connection implements LogicConnection {
 
 /** A page instance expanded from a candidate package (engine §4.3, trial expansion). */
 export type TrialResult =
-  | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string; after: TrialPage[]; navigate: NavigateRequest[] }
+  | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string; after: TrialPage[]; navigate: NavigateRequest[];
+    /** The ids of the types the page was read from. */ reads: ReadonlySet<TypeName> }
   | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit' | 'stopped'; detail: string };
 export interface TrialPage { root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode> }
 export type TrialInstance = Omit<PageInstance, 'instance'>;
@@ -573,9 +580,13 @@ export interface Preparation {
   /**
    * A trial expansion for a page nobody has asked for yet (world engine §5.1). It runs turn by turn
    * behind every other job, so a room on screen waits for one short turn at most. `stopped` ends it
-   * before its next turn, and so does a change to the room's state or to any record.
+   * before its next turn, and so does a change to the room's state or to a record it may read.
    */
   prepare(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; stopped?: () => boolean; turn?: (ms: number) => void }): Promise<TrialResult>;
+  /** Resolves once the live rooms have done everything they were asked before. */
+  idle?(): Promise<void>;
+  /** Whether what an open room shows is read from records of these types. */
+  concerns?(room: string, types: ReadonlySet<TypeName>): boolean;
 }
 
 async function settleScript(core: EngineCore, script: string): Promise<Awaited<ReturnType<TrialExpansion['settle']>>> {
@@ -669,7 +680,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
       }
       after.push(page(shown));
     }
-    return { ok: true, ...before, revision, after, navigate };
+    return { ok: true, ...before, revision, after, navigate, reads: subscriptions?.types() ?? new Set() };
   } catch (e) {
     return fail(e);
   } finally {
@@ -724,12 +735,23 @@ export function createEngine(core: EngineCore, bundled: Record<string, RoomPacka
       try { await store?.prepare?.(); } catch (e) {
         return { ok: false, reason: 'data_unavailable', detail: e instanceof Error ? e.message : 'Could not open storage' };
       }
-      const before = store?.revisionKey(pkg.id);
-      // Between two turns the user may have changed what it was read from.
-      const outdated = () => stopped() || store?.revisionKey(pkg.id) !== before;
-      const result = await expandTrial(turnByTurn(core, queue.later, outdated, turn), store, pkg, instance, sky, [], PREPARE_TURN_MS);
-      return result.ok && outdated() ? { ok: false, reason: 'stopped', detail: 'The state changed meanwhile' } : result;
+      const before = store?.stateRevision(pkg.id);
+      // Between two turns the user may have changed what it was read from. What the room may not read does not matter.
+      let written = false;
+      const heard = (types: Set<TypeName>) => {
+        written ||= [...store!.typeIds(pkg, [...(pkg.data?.read ?? []), ...(pkg.data?.write ?? [])])].some(t => types.has(t));
+      };
+      const outdated = () => stopped() || written || store?.stateRevision(pkg.id) !== before;
+      store?.listeners.add(heard);
+      try {
+        const result = await expandTrial(turnByTurn(core, queue.later, outdated, turn), store, pkg, instance, sky, [], PREPARE_TURN_MS);
+        return result.ok && outdated() ? { ok: false, reason: 'stopped', detail: 'The state changed meanwhile' } : result;
+      } finally {
+        store?.listeners.delete(heard);
+      }
     },
+    idle: () => new Promise(resolve => queue.later(async () => resolve())),
+    concerns: (room, types) => [...open].some(c => c.room === room && c.concerns(types)),
     settle(script) {
       return new Promise(resolve => schedule(async () => resolve(await settleScript(core, script))));
     },

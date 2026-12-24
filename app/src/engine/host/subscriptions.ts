@@ -29,11 +29,16 @@ export class Subscriptions {
     }
     this.entries = next;
   }
+  /** The ids of the types that are read now. */
+  types(): Set<TypeName> {
+    return this.store.typeIds(this.pkg, [...this.entries.values()].map(e => e.query.type));
+  }
   /** `types`: the ids of the types that changed. */
   invalidate(types: Set<TypeName>) {
     let matched = false;
+    const view = this.store.view(this.pkg);
     for (const entry of this.entries.values()) {
-      if (types.has(this.store.view(this.pkg)[entry.query.type]?.id ?? entry.query.type)) {
+      if (types.has(view[entry.query.type]?.id ?? entry.query.type)) {
         entry.dirty = 'write';
         matched = true;
       }
