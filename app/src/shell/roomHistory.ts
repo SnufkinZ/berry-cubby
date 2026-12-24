@@ -13,7 +13,11 @@ const blockModes = new Map<string, boolean>();
 
 /** The catalog follows the user's stored copy, with the bundled blueprint as its first-install default. */
 export function roomUsesBlocks(id: string) {
-  return blockModes.get(id) ?? ROOM_PACKAGES[id as keyof typeof ROOM_PACKAGES]?.blocks === true;
+  const known = blockModes.get(id);
+  if (known !== undefined) return known;
+  if (Object.hasOwn(ROOM_PACKAGES, id)) return ROOM_PACKAGES[id as keyof typeof ROOM_PACKAGES].blocks === true;
+  // A room of hers nobody has opened yet.
+  try { return roomHistory.existingHead(id)?.document.blocks === true; } catch { return false; }
 }
 
 /** Whether the script is hers: it differs from the one the room began with. */
