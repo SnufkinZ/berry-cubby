@@ -1,7 +1,7 @@
 import type { ShaderScene, ShaderTile } from '../../../blocks/shaderBuffers';
 import { windowSkyAt } from '../../../blocks/windowLightSky';
 import { WARM_CABIN_SHADER as pack } from '../../../blocks/packs/warmCabinShader';
-import { makeWindowFields, type WindowField } from '../windowField';
+import { blur, makeWindowFields, type WindowField } from '../windowField';
 
 const width = 40;
 const height = 38;
@@ -103,4 +103,19 @@ test('window light reaches distant surfaces in the morning and afternoon, until 
   }
   expect(strongest(field(12, false), 55)).toBeLessThan(strongest(field(9, false), 55) / 4);
   expect(strongest(field(19.5, false), 25)).toBe(0);
+});
+
+test('a blur that leaves out where there is nothing is the same blur, byte for byte', () => {
+  const plain = (data: Float32Array, w: number, h: number, sigma: number, cutoff: number) => {
+    const radius = Math.ceil(cutoff * sigma), kernel = Array.from({ length: radius + 1 }, (_, i) => Math.exp(-0.5 * (i / sigma) ** 2));
+    const sum = 2 * kernel.reduce((a, b) => a + b, 0) - kernel[0], pass = (from: Float32Array, step: number, at: (i: number) => number, n: number) =>
+      from.map((v, i) => { let s = v * kernel[0]; for (let k = 1; k <= radius; k++) s += kernel[k] * ((at(i) >= k ? from[i - k * step] : 0) + (at(i) + k < n ? from[i + k * step] : 0)); return s / sum; });
+    return pass(pass(data, 1, (i) => i % w, w), w, (i) => Math.floor(i / w), h);
+  };
+  const w = 37, h = 41;
+  for (const [x0, x1, y0, y1] of [[0, w, 0, h], [10, 14, 20, 23], [0, 3, 38, 41], [36, 37, 0, 1], [0, 0, 0, 0]]) {
+    const data = new Float32Array(w * h);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[y * w + x] = ((x * 7 + y * 13) % 11) / 10;
+    for (const [sigma, cutoff] of [[0.54, 2], [5, 2], [3, 3.25]]) expect(blur(data, w, h, sigma, cutoff)).toEqual(plain(data, w, h, sigma, cutoff));
+  }
 });

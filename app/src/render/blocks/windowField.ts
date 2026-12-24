@@ -69,13 +69,22 @@ export function blur(data: Float32Array, w: number, h: number, sigma: number, cu
   const sum = 2 * kernel.reduce((a, b) => a + b, 0) - kernel[0];
   const mid = new Float32Array(data.length);
   const out = new Float32Array(data.length);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  // Farther than the kernel from anything there is nothing, and most of a page is that far from its window's light.
+  let left = w, right = -1, top = h, bottom = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[y * w + x] !== 0) {
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    bottom = y;
+  }
+  const x0 = Math.max(0, left - radius), x1 = Math.min(w, right + radius + 1), y0 = Math.max(0, top - radius), y1 = Math.min(h, bottom + radius + 1);
+  for (let y = top; y <= bottom; y++) for (let x = x0; x < x1; x++) {
     const i = y * w + x;
     let v = data[i] * kernel[0];
     for (let k = 1; k <= radius; k++) v += kernel[k] * ((x >= k ? data[i - k] : 0) + (x + k < w ? data[i + k] : 0));
     mid[i] = v / sum;
   }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const i = y * w + x;
     let v = mid[i] * kernel[0];
     for (let k = 1; k <= radius; k++) v += kernel[k] * ((y >= k ? mid[i - k * w] : 0) + (y + k < h ? mid[i + k * w] : 0));
