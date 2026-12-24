@@ -1,5 +1,5 @@
 import { landing, dropUnder, rubber } from '../camera';
-import { covered, dropAt, neck } from '../drop';
+import { covered, dropAt, neck, rise } from '../drop';
 import { spring, step } from '../springs';
 
 const settle = (s: ReturnType<typeof spring>, frames = 400) => {
@@ -69,4 +69,15 @@ it('joins two near drops with water, and lets go of far ones', () => {
   expect(neck(dropAt(100, 140), 32)).toMatch(/^M.*Z$/);
   expect(covered(dropAt(100, 100), 100)).toBe(1);
   expect(covered(dropAt(100, 100), 200)).toBe(0);
+});
+
+it('lets the drop dive to travel and come up where it arrives', () => {
+  expect(rise(dropAt(100, 100))).toBe(1);
+  let last = 1;
+  for (let x = 100; x <= 200; x += 5) {
+    const now = rise(dropAt(x, 100));
+    expect(now).toBeLessThanOrEqual(last);
+    last = now;
+  }
+  expect(last).toBe(0);
 });

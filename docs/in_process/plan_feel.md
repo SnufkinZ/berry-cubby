@@ -487,3 +487,11 @@ this proposal.
 **Change:** The author approved the design and the look of the browser sample; the prototype is built (world engine §7.6). Two reviews found that its test could pass without proof: a steady 30 frames, a look never drawn, a strike without a sound, an answer that took 88 ms, switches and preparing that never took place. All were right and are fixed, with tests. So are preparing that stopped halfway, touches that missed on wide screens, and a relighting of every place each minute.
 **Result:** Checked on the desktop and in a browser. Nothing has run on a phone, and the module that reads the frame record has not been compiled here. Filling the images took up to 24 ms on the UI thread in the browser.
 **Next:** The author builds it and runs the test with power saving on and off, listens to the fish, and films a press in slow motion. No more engine work until then.
+
+---
+### First phone results of the engine, and the next round
+**Date:** 2026-12-24
+**Author:** Claude
+**Change:** The prototype ran on the author's phone (numbers in world engine §7.6). Swiping, pressing and switching pass, and feel right to the author; swiping while a room is prepared does not. The power-saving run was cut short by the screen going dark. A recording showed text one frame apart from its button once in ten quick presses, a sentence cut off after its first line, and her figure trembling on her way. All are fixed, the sentence for every page and for her own check of a room. Images are now filled in strips. At the author's wish near and far part while the camera moves, and the bar's drop stands out. A review found that strips could be begun over and over and never finished, which would also have made the test look better than it was; that is fixed and counted.
+**Result:** In the browser, swiping while a room is prepared now misses no frame, with or without the layers. Nothing of this round has run on a phone.
+**Next:** The author runs the test with power saving on and off, chooses how far near and far part and how the drop stands, and says how her leap looks. No new visual features until then.

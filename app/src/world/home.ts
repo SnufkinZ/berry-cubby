@@ -114,6 +114,8 @@ export class Home {
     }
     const shown = await k.place.show({ ...withoutInstance(result.root, result.nodes), art: (h) => arts.get(h) }, this.around)
       .catch((e: unknown) => this.failed(id, e));
+    // Ready is what can be shown: with its images filled.
+    if (shown) await k.place.untilFilled();
     if (shown && !stopped()) this.readiness.push({ place: id, ms: performance.now() - this.started, longestTurn, how: 'prepared' });
   }
   private expand(id: string, stopped: () => boolean, turn?: (ms: number) => void) {
@@ -124,13 +126,15 @@ export class Home {
       ...(pageUsesSky(tree) && { sky: { hour, daylight: skyAt(CALM_CABIN_SHADER, hour).daylight } }),
     });
   }
-  /** For the engine's test: prepares a place all over again, its script and its pictures. True when it was. */
-  async rehearse(i: number, stopped: () => boolean): Promise<boolean> {
+  /** For the engine's test: prepares a place all over again, until its last image is filled. The time that took after the pictures were worked out, or null. */
+  async rehearse(i: number, stopped: () => boolean): Promise<number | null> {
     const { place } = this.kept[i];
     const { ok } = await this.expand(place.id, stopped);
-    if (!ok || stopped()) return false;
+    if (!ok || stopped()) return null;
     await place.again();
-    return true;
+    const start = performance.now();
+    await place.untilFilled();
+    return performance.now() - start;
   }
   /** For the engine's test: how long a tap takes to change its page's tree; null when it does not. */
   echo(i: number, id: string, longest = 3000): Promise<number | null> {

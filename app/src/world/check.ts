@@ -9,10 +9,10 @@
 import { runOnUIAsync, scheduleOnUI } from 'react-native-worklets';
 
 import { spread, type Spread } from '../render/speed';
-import { covered, flowOf, flows, framesFromTicks, framesOf, shownAfter, type Flow, type Frame, type Span } from './frames';
+import { covered, during, flowOf, flows, framesFromTicks, framesOf, shownAfter, type Flow, type Frame, type Span } from './frames';
 import { frameTimes } from './frameTimes';
 import type { Home } from './home';
-import { forgetLumps, lumpsSeen, productsRun, type Lump } from './products';
+import { fillsWhileMoving, forgetLumps, forgetTallies, keepDiary, lumpsSeen, picturesDropped, productsRun, takeDiary, type Lump } from './products';
 import { down, drag, goTo, letGo, noAnswers, up, type Answer, type Answers, type Stage } from './stage';
 
 const SWIPE_MS = 10_000;
@@ -30,6 +30,11 @@ export const BLOCK_MS = 500;
 /** What §7.3 asks for. */
 const MOST_FRAMES = 2;
 const MOST_WAIT_MS = 50;
+const READY_WITHIN_MS = 3000;
+/** The two the test compares, whatever is chosen: near and far in one piece, and parted. */
+export const DEPTHS_TESTED = [0, 0.08] as const;
+/** The swiping right after the page was opened anew. */
+const COLD_SWIPE_MS = 3_000;
 /** So much of a test has to pass while a place is really being prepared. */
 const ENOUGH_WORK = 0.8;
 /** The camera at rest, whatever it did before. */
@@ -42,7 +47,8 @@ export interface EngineReport {
   recorded: boolean;
   /** The highest rate of the screen; 0 when unknown. */
   best: number;
-  swipe: Flow;
+  /** With near and far in one piece, and parted. */
+  swipes: { depth: number; flow: Flow }[];
   press: Answered;
   /** The same with the JS thread busy. */
   busyPress: Answered;
@@ -55,11 +61,24 @@ export interface EngineReport {
   landed: boolean;
   /** Strikes whose sound was handed to the system, by whom, and whether the sound was running meanwhile. */
   knocks: { wanted: number; direct: number; later: number; silent: number; running: boolean | null; ms: Spread };
-  /** While another place is prepared again and again: `times` to the end, and for what part of each test it went on. */
-  preparing: { times: number; work: { swipe: number; press: number; echo: number }; swipe: Flow; press: Answered; echo: Spread; echoAlone: Spread; echoes: number };
+  /** While another place is prepared again and again: how often it got to where it could be shown, and for what part of each test it went on. */
+  preparing: {
+    times: number;
+    /** Pictures given up unfinished for a newer one, and the time from a picture worked out to its last image filled. */
+    dropped: number; filling: Spread;
+    /** Strips of images filled while the camera moved. */
+    fills: number;
+    work: { press: number; echo: number };
+    swipes: { depth: number; flow: Flow; /** Finished while it was swiped. */ times: number; work: number; /** What went on during the longest stop, if it was one to be seen. */ stop: { name: string; ms: number }[] }[];
+    press: Answered; echo: Spread; echoAlone: Spread; echoes: number;
+  };
   /** What held a thread in one go while a place was prepared. */
   lumps: ReadonlyMap<string, Lump>;
+  /** The page opened anew and swiped as soon as its first place was there. */
+  cold?: Cold;
 }
+/** `second`: from the first place shown to the second ready. `blank`: how long a place without a picture was in front. */
+export interface Cold { flow: Flow; second: number | null; blank: number }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Keeps this thread from doing anything else. */
@@ -83,7 +102,7 @@ export function verdicts(r: EngineReport) {
   const working = (part: number) => p.times > 0 && part >= ENOUGH_WORK;
   const under = (part: number, ok: Verdict): Verdict => (ok && !working(part) ? null : ok);
   return {
-    swipe: flows(r.swipe),
+    swipes: r.swipes.map(({ flow }) => flows(flow)),
     press: sure(quick(r.press)),
     busy: sure(quick(r.busyPress)),
     hard: r.hard.sunk === r.hard.wanted,
@@ -92,10 +111,13 @@ export function verdicts(r: EngineReport) {
     landed: r.landed,
     // Handed over is not heard: a sound that did not go out is a failure, one that did still wants an ear.
     knocks: k.direct !== k.wanted || k.running === false ? false : null,
-    prepareWork: working(p.work.swipe) && working(p.work.press) && working(p.work.echo),
-    prepareSwipe: under(p.work.swipe, flows(p.swipe)),
+    // Work that never gets to its end is none, however little it disturbs.
+    prepareWork: working(p.work.press) && working(p.work.echo) && p.swipes.every((s) => working(s.work) && s.times > 0),
+    prepareSwipes: p.swipes.map((s) => (s.times > 0 ? under(s.work, flows(s.flow)) : flows(s.flow) === false ? false : null)),
     preparePress: under(p.work.press, sure(quick(p.press))),
     prepareEcho: under(p.work.echo, p.echoes === ECHOES && p.echoAlone.count === ECHOES && p.echo.p95 - p.echoAlone.median <= MOST_WAIT_MS),
+    cold: r.cold ? flows(r.cold.flow) : null,
+    coldReady: r.cold ? r.cold.second !== null && r.cold.second <= READY_WITHIN_MS : null,
   };
 }
 
@@ -125,6 +147,16 @@ function swing(s: Stage, from: number, until: number, x: number, count: number) 
   requestAnimationFrame(() => swing(s, from, until, x, count));
 }
 
+/** Puts a finger on the world, wherever it is, and swings it. Returns when that began. */
+function startSwing(s: Stage, ms: number): number {
+  'worklet';
+  const own = s.own.get(), from = performance.now(), { w, count } = s.size.get();
+  own.finger = { id: 1, x: w / 2, y: 0, mode: 'camera', from: own.cam.x, place: 0, control: null, trail: [{ x: w / 2, at: from }] };
+  own.held = true;
+  swing(s, from, from + ms, w / 2, count);
+  return from;
+}
+
 /** Hands over what was counted and starts anew. */
 const take = (s: Stage): Promise<Answers> => runOnUIAsync(() => {
   'worklet';
@@ -141,24 +173,27 @@ const soundClock = (s: Stage): Promise<number | null> => runOnUIAsync(() => {
 /** Controls of the places, and the thing that is struck. */
 export const CHECKED = { control: { place: 0, id: 'drink' }, struck: { place: 0, id: 'fish' }, hard: { place: 1, id: 'water' } };
 
-export async function checkEngine(s: Stage, home: Home, stopped: () => boolean): Promise<EngineReport | null> {
+export async function checkEngine(s: Stage, home: Home, setDepth: (depth: number) => void, stopped: () => boolean): Promise<EngineReport | null> {
   const recorded = (await frameTimes?.start().catch(() => false)) ?? false;
   try {
-    const got = await run(s, home, stopped);
+    const got = await run(s, home, setDepth, stopped);
     if (!got) return null;
     const frames = recorded ? framesOf(await frameTimes!.stop()) : framesFromTicks(got.ticks);
     const best = recorded ? await frameTimes!.best().catch(() => 0) : 0;
-    const { swipe, press, busyPress, move, preparing: p, ...rest } = got.seen;
+    const { swipes, press, busyPress, move, preparing: { skew, ...p }, ...rest } = got.seen;
     return {
       ...rest, recorded: recorded && frames.length > 0, best,
-      swipe: flowOf(frames, ...swipe),
+      swipes: swipes.map(({ depth, span }) => ({ depth, flow: flowOf(frames, ...span) })),
       press: answered(press, 'picture', frames, PRESSES),
       busyPress: answered(busyPress, 'picture', frames, PRESSES),
       move: answered(move, 'view', frames, SWITCHES),
-      preparing: { ...p, swipe: flowOf(frames, ...p.swipe), press: answered(p.press, 'picture', frames, PRESSES) },
+      preparing: { ...p, swipes: p.swipes.map(({ span, diary, ...more }) => {
+        const flow = flowOf(frames, ...span);
+        return { ...more, flow, stop: flow.long ? during(flow.stop, diary, skew) : [] };
+      }), press: answered(p.press, 'picture', frames, PRESSES) },
     };
   } finally {
-    if (recorded) void frameTimes!.stop().catch(() => undefined);
+    void frameTimes?.stop().catch(() => undefined);
     scheduleOnUI(() => {
       'worklet';
       const own = s.own.get();
@@ -170,8 +205,8 @@ export async function checkEngine(s: Stage, home: Home, stopped: () => boolean):
   }
 }
 
-async function run(s: Stage, home: Home, stopped: () => boolean) {
-  const { count, w } = s.size.get();
+async function run(s: Stage, home: Home, setDepth: (depth: number) => void, stopped: () => boolean) {
+  const { count } = s.size.get();
   const ticks: number[] = [];
   const taken = async () => {
     const got = await take(s);
@@ -195,10 +230,7 @@ async function run(s: Stage, home: Home, stopped: () => boolean) {
   const swipe = async (ms: number): Promise<[number, number]> => {
     const span = await runOnUIAsync((): [number, number] => {
       'worklet';
-      const own = s.own.get(), from = performance.now();
-      own.finger = { id: 1, x: w / 2, y: 0, mode: 'camera', from: 0, place: 0, control: null, trail: [{ x: w / 2, at: from }] };
-      own.held = true;
-      swing(s, from, from + ms, w / 2, count);
+      const from = startSwing(s, ms);
       return [from, from + ms];
     });
     await wait(ms + 300);
@@ -216,6 +248,7 @@ async function run(s: Stage, home: Home, stopped: () => boolean) {
     return waits;
   };
 
+  forgetTallies();
   await settle(0);
   // What is prepared in the background is not the presses' doing: it is over by now.
   const before = productsRun();
@@ -245,51 +278,131 @@ async function run(s: Stage, home: Home, stopped: () => boolean) {
   const { sunk } = await presses(CHECKED.hard, HARD_PRESSES, HARD_EVERY_MS);
   if (stopped()) return null;
 
-  await settle(0);
-  const swiped = await swipe(SWIPE_MS);
-  if (stopped()) return null;
+  /** Near and far parted so much, with everything that needs filled. */
+  const depthOf = async (depth: number) => {
+    setDepth(depth);
+    await wait(150);
+    await Promise.all(home.places.map((p) => p.untilFilled()));
+    await settle(0);
+  };
+  const swipes: { depth: number; span: Span }[] = [];
+  for (const depth of DEPTHS_TESTED) {
+    await depthOf(depth);
+    swipes.push({ depth, span: await swipe(SWIPE_MS) });
+    if (stopped()) return null;
+  }
 
-  // The other place is made anew, over and over, while the first is used.
   await settle(0);
   const echoAlone = await echoes();
   forgetLumps();
-  let over = false, times = 0;
-  const worked: Span[] = [];
-  const preparing = (async () => {
-    while (!over && !stopped()) {
-      const from = performance.now(), whole = await home.rehearse(1, () => over || stopped());
-      if (whole) times++;
-      // One that was cut short by the end of the test was work until then; one that failed was none.
-      if (whole || over) worked.push([from, performance.now()]);
-      await wait(20);
+  // Two clocks may start at different times: read one between two readings of the other.
+  const asked = performance.now(), there = await runOnUIAsync(() => {
+    'worklet';
+    return performance.now();
+  });
+  const skew = there - (asked + performance.now()) / 2, dropped = picturesDropped();
+  /** When the other place was being made, over and over, and when it got to where it could be shown. */
+  const worked: Span[] = [], done: number[] = [], filled: number[] = [];
+  /** Does something while the other place is made anew. */
+  const loaded = async <T,>(what: () => Promise<T>): Promise<T> => {
+    let over = false;
+    const preparing = (async () => {
+      while (!over && !stopped()) {
+        const from = performance.now(), ms = await home.rehearse(1, () => over || stopped());
+        if (ms !== null) {
+          done.push(performance.now());
+          filled.push(ms);
+        }
+        // One that was cut short by the end of the test was work until then; one that failed was none.
+        if (ms !== null || over) worked.push([from, performance.now()]);
+        await wait(20);
+      }
+    })();
+    try {
+      return await what();
+    } finally {
+      over = true;
+      await preparing.catch(() => undefined);
     }
-  })();
-  let busy;
-  try {
-    const from = performance.now();
-    const { press: pressed } = await presses(CHECKED.control, PRESSES, 120);
-    const afterPress = performance.now(), echo = await echoes();
-    const afterEcho = performance.now(), swiped = await swipe(BUSY_SWIPE_MS);
-    busy = { press: pressed, echo, swipe: swiped, spans: { press: [from, afterPress], echo: [afterPress, afterEcho], swipe: [afterEcho, performance.now()] } satisfies Record<string, Span> };
-  } finally {
-    over = true;
-    await preparing.catch(() => undefined);
-  }
+  };
+  const underLoad = await loaded(async () => {
+    const from = performance.now(), { press: pressed } = await presses(CHECKED.control, PRESSES, 120);
+    const between = performance.now(), echo = await echoes();
+    return { press: pressed, echo, spans: { press: [from, between], echo: [between, performance.now()] } satisfies Record<string, Span> };
+  });
   if (stopped()) return null;
+  const loadedSwipes: { depth: number; span: Span; diary: ReturnType<typeof takeDiary>; on: Span }[] = [];
+  // The one that is there already comes first.
+  for (const depth of [...DEPTHS_TESTED].reverse()) {
+    await depthOf(depth);
+    loadedSwipes.unshift(await loaded(async () => {
+      keepDiary();
+      const from = performance.now(), span = await swipe(BUSY_SWIPE_MS);
+      return { depth, span, diary: takeDiary(), on: [from, performance.now()] as Span };
+    }));
+    if (stopped()) return null;
+  }
 
-  const work = { press: covered(busy.spans.press, worked), echo: covered(busy.spans.echo, worked), swipe: covered(busy.spans.swipe, worked) };
+  const fills = fillsWhileMoving();
+  const work = { press: covered(underLoad.spans.press, worked), echo: covered(underLoad.spans.echo, worked) };
   const how = (kind: string) => knocks.filter((k) => k.how === kind).length;
   return {
     ticks,
     seen: {
-      swipe: swiped, press, busyPress, products, move, landed,
+      swipes, press, busyPress, products, move, landed,
       hard: { sunk, wanted: HARD_PRESSES },
       knocks: {
         wanted: STRIKES, direct: how('direct'), later: how('later'), silent: STRIKES - how('direct') - how('later'),
         running: clock === null || later === null ? null : later - clock > 0.5 * passed, ms: spread(knocks.map((k) => k.ms)),
       },
-      preparing: { times, work, swipe: busy.swipe, press: busy.press, echo: spread(busy.echo), echoAlone: spread(echoAlone), echoes: busy.echo.length },
+      preparing: {
+        times: done.length, dropped: picturesDropped() - dropped, filling: spread(filled), fills, skew, work,
+        swipes: loadedSwipes.map(({ on, ...more }) => ({ ...more, times: done.filter((at) => at >= on[0] && at <= on[1]).length, work: covered(on, worked) })),
+        press: underLoad.press, echo: spread(underLoad.echo), echoAlone: spread(echoAlone), echoes: underLoad.echo.length,
+      },
       lumps: lumpsSeen(),
     },
   };
+}
+
+/** Waits for the first place to be shown, and swipes from that very frame on. */
+function swingWhenThere(s: Stage, ms: number, until: number) {
+  'worklet';
+  if (s.own.get().there[0]) startSwing(s, ms);
+  else if (performance.now() < until) requestAnimationFrame(() => swingWhenThere(s, ms, until));
+}
+
+/** The page has just been opened: swipes away as soon as there is anything to see. */
+export async function checkCold(s: Stage, stopped: () => boolean): Promise<Cold | null> {
+  const recorded = (await frameTimes?.start().catch(() => false)) ?? false;
+  try {
+    await take(s);
+    await runOnUIAsync(() => {
+      'worklet';
+      swingWhenThere(s, COLD_SWIPE_MS, performance.now() + 10_000);
+    });
+    const seen = () => runOnUIAsync(() => {
+      'worklet';
+      const own = s.own.get();
+      return { there: [...own.there], blank: own.answers?.blank ?? 0 };
+    });
+    let now = await seen();
+    for (let i = 0; i < 100 && !now.there[0] && !stopped(); i++) { await wait(100); now = await seen(); }
+    if (!now.there[0] || stopped()) return null;
+    await wait(COLD_SWIPE_MS + 300);
+    now = await seen();
+    const { ticks } = await take(s);
+    const frames = recorded ? framesOf(await frameTimes!.stop()) : framesFromTicks(ticks), from = now.there[0];
+    if (stopped()) return null;
+    return { flow: flowOf(frames, from + 50, from + COLD_SWIPE_MS), second: now.there[1] ? now.there[1] - from : null, blank: now.blank };
+  } finally {
+    void frameTimes?.stop().catch(() => undefined);
+    scheduleOnUI(() => {
+      'worklet';
+      const own = s.own.get();
+      if (own.finger) up(s, own.finger.x, own.finger.y, true);
+      own.answers = null;
+      goTo(s, 0);
+    });
+  }
 }

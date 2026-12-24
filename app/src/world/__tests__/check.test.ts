@@ -1,7 +1,7 @@
 /** What the engine's test makes of what it saw (docs/ui/design_world_engine.md §7.1, §7.3). */
 import en from '../../i18n/locales/en.json';
 import { answered, verdicts, type EngineReport } from '../check';
-import { covered, flowOf, flows, framesFromTicks, framesOf, shownAfter, type Frame } from '../frames';
+import { covered, during, flowOf, flows, framesFromTicks, framesOf, shownAfter, type Frame } from '../frames';
 import { stepped } from '../sky';
 
 jest.mock('react-native-reanimated', () => ({ useSharedValue: jest.fn() }));
@@ -30,7 +30,9 @@ it('sees frames that began in time but were ready too late, a stop, and a pictur
   expect(flowOf(steady(1000 / 120, 120, 12), 0, 10_000)).toMatchObject({ missed: 0, late: 1200 });
   expect(flows(flowOf(steady(1000 / 120, 120, 12), 0, 10_000))).toBe(false);
   const stopped = steady(1000 / 120, 120).filter((f) => f.begun < 5000 || f.begun > 5050);
-  expect(flowOf(stopped, 0, 10_000)).toMatchObject({ long: 1 });
+  const held = flowOf(stopped, 0, 10_000);
+  expect(held).toMatchObject({ long: 1 });
+  expect([held.stop[0] < 5000, held.stop[1] > 5050]).toEqual([true, true]);
   expect(flows(flowOf(stopped, 0, 10_000))).toBe(false);
   expect(flowOf(steady(1000 / 120, 120, 5, 6000), 0, 10_000).longest).toBeCloseTo(4000, -2);
   expect(flows(flowOf([], 0, 10_000))).not.toBe(true);
@@ -110,14 +112,16 @@ const spreadOf = (v: number) => ({ count: 20, median: v, p95: v, max: v });
 const quick = { frames: spreadOf(1), ms: spreadOf(9), done: 20, wanted: 20 };
 const smooth = flowOf(steady(1000 / 120, 120), 0, 10_000);
 const good: EngineReport = {
-  recorded: true, best: 120, swipe: smooth, press: quick, busyPress: quick, hard: { sunk: 100, wanted: 100 }, products: 0, move: quick, landed: true,
+  recorded: true, best: 120, swipes: [{ depth: 0, flow: smooth }, { depth: 0.08, flow: smooth }], press: quick, busyPress: quick, hard: { sunk: 100, wanted: 100 }, products: 0, move: quick, landed: true,
   knocks: { wanted: 10, direct: 10, later: 0, silent: 0, running: true, ms: spreadOf(1) },
-  preparing: { times: 3, work: { swipe: 1, press: 0.95, echo: 0.9 }, swipe: smooth, press: quick, echo: spreadOf(60), echoAlone: { ...spreadOf(20), count: 8 }, echoes: 8 }, lumps: new Map([['read', { count: 1, longest: 3, over: 0 }]]),
+  preparing: { times: 5, dropped: 0, filling: spreadOf(300), fills: 20, work: { press: 0.95, echo: 0.9 },
+    swipes: [{ depth: 0, flow: smooth, times: 2, work: 1, stop: [] }, { depth: 0.08, flow: smooth, times: 1, work: 0.9, stop: [] }], press: quick, echo: spreadOf(60), echoAlone: { ...spreadOf(20), count: 8 }, echoes: 8 }, lumps: new Map([['read', { count: 1, longest: 3, over: 0 }]]),
+  cold: { flow: smooth, second: 900, blank: 0 },
 };
 
 it('passes only what was seen, and never claims to have heard', () => {
   const { knocks, ...rest } = verdicts(good);
-  expect(Object.values(rest).every((v) => v === true)).toBe(true);
+  expect(Object.values(rest).flat().every((v) => v === true)).toBe(true);
   expect(knocks).toBeNull();
   expect(verdicts({ ...good, press: { ...quick, done: 19 } }).press).toBe(false);
   expect(verdicts({ ...good, press: { ...quick, frames: spreadOf(3) } }).press).toBe(false);
@@ -135,18 +139,21 @@ it('passes nothing that was not there: no switch, no preparing, no press', () =>
   expect(verdicts({ ...good, move: answered([], 'view', frames, 0) }).move).toBe(false);
   expect(verdicts({ ...good, press: answered([], 'picture', frames, 20) })).toMatchObject({ press: false, products: false });
   const under = (more: Partial<EngineReport['preparing']>) => {
-    const { prepareWork, prepareSwipe, preparePress, prepareEcho } = verdicts({ ...good, preparing: { ...good.preparing, ...more } });
-    return [prepareWork, prepareSwipe, preparePress, prepareEcho];
+    const { prepareWork, prepareSwipes, preparePress, prepareEcho } = verdicts({ ...good, preparing: { ...good.preparing, ...more } });
+    return [prepareWork, ...prepareSwipes, preparePress, prepareEcho];
   };
-  expect(under({ times: 0 })).toEqual([false, null, null, null]);
+  const [plain, parted] = good.preparing.swipes;
+  expect(under({ times: 0, swipes: [{ ...plain, times: 0 }, { ...parted, times: 0 }] })).toEqual([false, null, null, null, null]);
+  // Always at work and never done: swiping is smooth because nothing came of it.
+  expect(under({ swipes: [{ ...plain, times: 0 }, parted] })).toEqual([false, null, true, true, true]);
   // Prepared during the first part only: what came after says nothing.
-  expect(under({ work: { press: 1, echo: 0.3, swipe: 0 } })).toEqual([false, null, true, null]);
+  expect(under({ work: { press: 1, echo: 0.3 }, swipes: [{ ...plain, work: 0.1 }, parted] })).toEqual([false, null, true, true, null]);
   // What fails without any load has failed.
-  expect(under({ times: 0, press: { ...quick, frames: spreadOf(4) }, echoes: 7 })).toEqual([false, null, false, false]);
+  expect(under({ times: 0, press: { ...quick, frames: spreadOf(4) }, echoes: 7, swipes: [plain, { ...parted, times: 0, flow: flowOf(steady(1000 / 30, 120), 0, 10_000) }] })).toEqual([false, null, false, false, false]);
 });
 
 it('has a name for every step it times', () => {
-  const names = ['layout', 'scene', 'materials', 'picture', 'words', 'pressed', 'read', 'fill'];
+  const names = ['layout', 'scene', 'materials', 'picture', 'words', 'pressed', 'read', 'split', 'fill'];
   for (const name of names) expect(en.shell).toHaveProperty(`world_l_${name}`);
 });
 
@@ -163,4 +170,11 @@ it('moves the light on in steps', () => {
   expect(told).toHaveBeenCalledTimes(2);
   stop();
   expect(listeners.size).toBe(0);
+});
+
+it('says what went on during a stop, whichever thread did it', () => {
+  // The other clock is 1000 ahead.
+  const work = [{ name: 'picture', from: 100, to: 160, ours: true }, { name: 'fill', from: 1130, to: 1150, ours: false }, { name: 'fill', from: 1190, to: 1230, ours: false }, { name: 'read', from: 300, to: 400, ours: true }];
+  expect(during([1120, 1200], work, 1000)).toEqual([{ name: 'picture', ms: 40 }, { name: 'fill', ms: 30 }]);
+  expect(during([1500, 1600], work, 1000)).toEqual([]);
 });

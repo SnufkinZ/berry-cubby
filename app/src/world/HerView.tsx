@@ -12,45 +12,57 @@ import { makeImage } from '../render/blocks/CanvasTiles';
 import { roomCharacter } from '../render/blocks/character';
 import { whereSheIs, type Stage } from './stage';
 
-/** Blocks under her feet for her shadow. */
-const SHADOW = 2;
+/** Rows of blocks of her shadow, half of them under her. */
+const SHADOW = 4;
+type Cells = Pick<TileData, 'w' | 'h' | 'bytes'>;
 
-function figure(hour: number | null): Pick<TileData, 'w' | 'h' | 'bytes'> {
+function body(hour: number | null): Cells {
   const raster = resolveArt(roomCharacter, CALM_CABIN);
   const light = hour === null ? null : bareLight(skyAt(CALM_CABIN_SHADER, hour), CALM_CABIN_SHADER);
-  const w = raster.w, h = raster.h + SHADOW, bytes = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const cell = y < raster.h ? raster.cells[y * w + x] : null, i = 4 * (y * w + x);
-      if (cell) {
-        const colour = light ? tinted(cell.colour, light, 1, CALM_CABIN_SHADER.grade.shoulder) : cell.colour;
-        bytes.set([1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)), i);
-        bytes[i + 3] = 255;
-      } else if (((x + 0.5 - w / 2) / 7) ** 2 + ((y + 0.5 - raster.h) / 1.8) ** 2 < 1) bytes.set([70, 25, 35, 60], i);
-    }
+  const { w, h } = raster, bytes = new Uint8Array(w * h * 4);
+  raster.cells.forEach((cell, i) => {
+    if (!cell) return;
+    const colour = light ? tinted(cell.colour, light, 1, CALM_CABIN_SHADER.grade.shoulder) : cell.colour;
+    bytes.set([...[1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)), 255], 4 * i);
+  });
   return { w, h, bytes };
+}
+function shadow(w: number): Cells {
+  const bytes = new Uint8Array(w * SHADOW * 4);
+  for (let y = 0; y < SHADOW; y++)
+    for (let x = 0; x < w; x++) if (((x + 0.5 - w / 2) / 7) ** 2 + ((y + 0.5 - SHADOW / 2) / 1.8) ** 2 < 1) bytes.set([70, 25, 35, 60], 4 * (y * w + x));
+  return { w, h: SHADOW, bytes };
 }
 
 export function HerView({ stage, B, hour, saving }: { stage: Stage; B: number; hour: number; saving: boolean }) {
-  const image = useMemo(() => {
-    const data = figure(saving ? null : hour);
-    return { data, skia: makeImage(data) };
+  const { data, image, under } = useMemo(() => {
+    const cells = body(saving ? null : hour);
+    return { data: cells, image: makeImage(cells), under: makeImage(shadow(cells.w)) };
   }, [hour, saving]);
-  const width = image.data.w * B, height = image.data.h * B;
-  const { walk, at, spots, size, scrolls, feel } = stage;
-  const walking = useAnimatedStyle(() => {
-    const { x, y, o, hop } = whereSheIs({ walk, at, spots, size, scrolls, feel });
-    const { rtl } = size.get();
-    return {
-      opacity: o,
-      transform: [{ translateX: rtl ? -x : x }, { translateY: y - hop }, { scaleX: 1 + hop * 0.004 }, { scaleY: 1 - hop * 0.002 }],
-    };
+  const width = data.w * B, height = data.h * B, low = SHADOW * B;
+  const { her, at, spots, size, scrolls } = stage;
+  const standing = useAnimatedStyle(() => {
+    const { x, y, o } = whereSheIs({ her, at, spots, size, scrolls });
+    return { opacity: o, transform: [{ translateX: size.get().rtl ? -x : x }, { translateY: y }] };
   });
+  const leaping = useAnimatedStyle(() => {
+    const { z, squash, tilt } = her.get();
+    return { transform: [{ translateY: -z }, { rotate: `${tilt}deg` }, { scaleX: 1 + 0.7 * squash }, { scaleY: 1 - squash }] };
+  });
+  // The shadow stays on the ground, smaller and fainter the higher she is.
+  const below = useAnimatedStyle(() => {
+    const { z, squash } = her.get();
+    return { opacity: Math.max(0.25, 1 - z / 110), transform: [{ scaleX: Math.max(0.5, 1 - z / 170) * (1 + 0.5 * squash) }] };
+  });
+  const cells = (w: number, h: number, of: typeof image) => (
+    <Canvas android={{ surfaceType: 'TextureView' }} style={{ width: w, height: h }}>
+      <Image image={of} x={0} y={0} width={w} height={h} sampling={{ filter: FilterMode.Nearest, mipmap: MipmapMode.None }} fit="fill" />
+    </Canvas>
+  );
   return (
-    <Animated.View testID="world-her" pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height }, walking]}>
-      <Canvas android={{ surfaceType: 'TextureView' }} style={{ width, height }}>
-        <Image image={image.skia} x={0} y={0} width={width} height={height} sampling={{ filter: FilterMode.Nearest, mipmap: MipmapMode.None }} fit="fill" />
-      </Canvas>
+    <Animated.View testID="world-her" pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height }, standing]}>
+      <Animated.View style={[{ position: 'absolute', left: 0, top: height - low / 2, width, height: low }, below]}>{cells(width, low, under)}</Animated.View>
+      <Animated.View style={[{ width, height, transformOrigin: 'bottom' }, leaping]}>{cells(width, height, image)}</Animated.View>
     </Animated.View>
   );
 }

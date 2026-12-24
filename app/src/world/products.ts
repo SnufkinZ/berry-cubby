@@ -15,6 +15,11 @@ export const tallies = (): ReadonlyMap<string, Tally> => new Map([...total].map(
 /** How many products have run, of any name. */
 export const productsRun = () => [...total.values()].reduce((sum, t) => sum + t.ran, 0);
 
+/** Counts anew: what a test says is about the test. */
+export function forgetTallies() {
+  for (const t of total.values()) t.ran = t.reused = t.ms = 0;
+}
+
 function tallyOf(name: string): Tally {
   let tally = total.get(name);
   if (!tally) total.set(name, (tally = { ran: 0, reused: 0, ms: 0 }));
@@ -30,8 +35,36 @@ export function note(name: string, ran: boolean, ms = 0) {
 }
 
 const lumps = new Map<string, Lump>();
+/** Each piece of work with its time, while the engine is tested. `ours`: on the clock of this thread, not of the UI thread. */
+export interface Worked { name: string; from: number; to: number; ours: boolean }
+let diary: Worked[] | null = null;
+export const keepDiary = () => void (diary = []);
+export function takeDiary(): Worked[] {
+  const kept = diary ?? [];
+  diary = null;
+  return kept;
+}
+let drops = 0;
+/** Pictures of whole places that were begun and given up, because a newer one was wanted. */
+export const picturesDropped = () => drops;
+export const noteDrop = () => void drops++;
+/** One strip of an image, on the UI thread's clock; `moved`: something was moving then. */
+export interface Fill { from: number; to: number; moved: boolean }
+let fillsMoved = 0;
+/** How many strips were filled while something moved, since the lumps were last forgotten. */
+export const fillsWhileMoving = () => fillsMoved;
+export function noteFills(fills: readonly Fill[]) {
+  for (const { from, to, moved } of fills) {
+    noteLump('fill', to - from);
+    if (moved) fillsMoved++;
+    diary?.push({ name: 'fill', from, to, ours: false });
+  }
+}
 export const lumpsSeen = (): ReadonlyMap<string, Lump> => new Map([...lumps].map(([name, l]) => [name, { ...l }]));
-export const forgetLumps = () => lumps.clear();
+export const forgetLumps = () => {
+  lumps.clear();
+  fillsMoved = 0;
+};
 export function noteLump(name: string, ms: number) {
   const l = lumps.get(name) ?? { count: 0, longest: 0, over: 0 };
   lumps.set(name, { count: l.count + 1, longest: Math.max(l.longest, ms), over: l.over + (ms > SLICE_MS ? 1 : 0) });
@@ -42,7 +75,9 @@ export function lump<T>(name: string, run: () => T): T {
   try {
     return run();
   } finally {
-    noteLump(name, performance.now() - start);
+    const end = performance.now();
+    noteLump(name, end - start);
+    diary?.push({ name, from: start, to: end, ours: true });
   }
 }
 

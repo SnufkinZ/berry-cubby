@@ -2,6 +2,15 @@
 
 Source: [design_world_engine.md](../ui/design_world_engine.md)
 
+## 0.4.0
+
+- §4.2: near and far part while the camera moves; at rest they are the still picture again.
+- §4.4: the bar's drop stands out of the bar and dives to travel.
+- §5.2: images are filled in strips, one a frame. What is begun is finished, and a place is ready when its last image is filled.
+- §5.6: she moves with her place and comes along in one leap. She no longer fades on the way to Chat; she stays where she was.
+- §7.1: the test counts only places that got to where they can be shown, compares near and far in one piece and parted, opens the page anew at the end, names what goes on during the longest stop, and does not count when the screen went dark.
+- §7.6: the first results from a phone.
+
 ## 0.3.0
 
 - The prototype is built (§7.6 lists what it leaves out): two places under one camera, kept pictures, pressed looks made ahead, touch on the UI thread.

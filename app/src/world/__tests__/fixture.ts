@@ -62,7 +62,7 @@ export function page(change: (n: Map<string, RenderNode>) => void = () => undefi
   change(nodes);
   return { root: 'main', nodes, art: (hash) => arts.get(hash) };
 }
-export const around: Surroundings = { hour: 17.5, saving: false, rows: 140, chromeTop: 0, chromeBottom: 0 };
+export const around: Surroundings = { hour: 17.5, saving: false, depth: false, rows: 140, chromeTop: 0, chromeBottom: 0 };
 export const make = (ahead = true) => Object.assign(new engine.Place('test', engine.pack.CALM_CABIN, engine.pack.CALM_CABIN_SHADER, measurer, (id) => id === 'fish'), { pressedAhead: ahead });
 export const pixels = (p: PlaceClass) => Buffer.from(engine.readCells(p.shown!.picture, p.shown!.w, p.shown!.h, p.shown!.B)!);
 export const madeOf = (p: PlaceClass) => {

@@ -4,97 +4,132 @@
  * inside one native view that the camera moves. A press only lays the picture
  * made ahead over the still one.
  */
-import { Canvas, FilterMode, MipmapMode, Picture, Skia, createPicture, type SkImage, type SkPicture } from '@shopify/react-native-skia';
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { BlendMode, Canvas, FilterMode, MipmapMode, Picture, Skia, TileMode, createPicture, type SkImage } from '@shopify/react-native-skia';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import { useSegments } from '../render/segments';
 import { makeImage } from '../render/blocks/CanvasTiles';
 import { formatProp } from '../render/blocks/pageText';
-import { offscreen } from './offscreen';
+import { PLAIN, fillPlace, letGoOf, type Apart, type Filled, type Looks, type Still, type Wanted } from './fill';
 import type { Rect } from './painter';
 import type { Place, Shown, Words } from './place';
-import { noteLump } from './products';
-import { pressShown, type Stage } from './stage';
+import type { Pours } from './pour';
+import { aside, pressShown, type Stage } from './stage';
 
-interface Still { image: SkImage | null; picture: SkPicture; w: number; h: number; B: number }
-interface Look { stamp: string; image: SkImage | null; area: Rect; shade: SkImage | null; shadeAt: Rect | null; offset: { x: number; y: number } }
-type Looks = Record<string, Look>;
-interface NewLook { id: string; stamp: string; picture: SkPicture | null; area: Rect; shade: SkImage | null; shadeAt: Rect | null; offset: { x: number; y: number } }
+/** Leaves a hole where it is drawn. */
+const HOLE = Skia.Paint();
+HOLE.setBlendMode(BlendMode.DstOut);
 
-/** Fills an image with a part of a picture, once, on the thread that will draw it. */
-function fill(picture: SkPicture, area: Rect, B: number, px: number): SkImage | null {
-  'worklet';
-  const target = offscreen(area.w * px, area.h * px);
-  if (!target) return null;
-  const canvas = target.surface.getCanvas();
-  canvas.scale(px / B, px / B);
-  canvas.translate(-area.x * B, -area.y * B);
-  canvas.drawPicture(picture);
-  target.surface.flush();
-  const image = target.image();
-  target.done();
-  return image;
-}
+/** The most the layers may ever stand aside, as a part of the way: so much more of a view there has to be. */
+export const MOST_DEPTH = 0.14;
 
-const PLAIN = Skia.Paint();
+const keys = new WeakMap<object, number>();
+let nextKey = 1;
+const keyOf = (o: object) => {
+  let key = keys.get(o);
+  if (key === undefined) keys.set(o, (key = nextKey++));
+  return key;
+};
+const made = new WeakMap<object, SkImage | null>();
+/** An image of cells, a pixel a cell, made once for each `owner`. */
+const cellImage = (owner: object, cells: { w: number; h: number; bytes: Uint8Array }) => {
+  if (!made.has(owner)) made.set(owner, makeImage(cells));
+  return made.get(owner) ?? null;
+};
 
-export function PlaceView({ place, index, stage, wall, width, height, onActivate }: {
-  place: Place; index: number; stage: Stage; wall: string; width: number; height: number;
+export function PlaceView({ place, index, stage, pours, wall, width, height, onActivate }: {
+  place: Place; index: number; stage: Stage; pours: SharedValue<Pours>; wall: string; width: number; height: number;
   onActivate: (id: string) => void;
 }) {
-  const shown = useSyncExternalStore(place.subscribe, () => place.shown, () => place.shown);
+  const target = useSyncExternalStore(place.subscribe, () => place.shown, () => place.shown);
   const version = useSyncExternalStore(place.subscribe, () => place.version, () => place.version);
+  /** The last whose picture is filled. Its text comes with its picture; until then the old ones stay, both. */
+  const [there, setThere] = useState<Shown | null>(null);
+  const shown = target && target.picture === there?.picture ? target : there;
+  const wantedNow = useRef(target);
   const still = useSharedValue<Still | null>(null);
   const looks = useSharedValue<Looks>({});
+  const apart = useSharedValue<Apart | null>(null);
+  const filled = useSharedValue<Filled>({ still: null, looks: {}, apart: null, parts: null, now: null, lost: 0, shown: 0, told: 0 });
+  /** When the canvases of the layers were laid out; 0 while they are not. */
+  const ready = useSharedValue(0);
   /** 1 once the picture and the text can appear together. */
   const whole = useSharedValue(0);
-  const sent = useRef<{ picture: SkPicture | null; looks: Map<string, string> }>({ picture: null, looks: new Map() });
   // Only what a drawing reads: whatever it captures draws it again.
-  const { at, own, size, scrolls, press, carried } = stage;
+  const { at, own, size, scrolls, press, carried, feel } = stage;
   const scroll = scrolls[index];
 
-  // Text is in the native tree by now; the picture follows in the same turn of the UI thread.
+  useEffect(() => place.watch(), [place]);
+  const [finished] = useState(() => (at: number) => place.filledUp(at));
+  const [arrived] = useState(() => (key: number) => {
+    const latest = wantedNow.current;
+    if (latest && keyOf(latest.picture) === key) setThere(latest);
+  });
+  useEffect(() => {
+    wantedNow.current = target;
+    if (!target) return;
+    const { B, px, w, h, picture } = target, { depth } = place;
+    const wanted: Wanted = {
+      version,
+      key: keyOf(picture), whole: target.whole, picture, w, h, B, px,
+      looks: [...place.looks].map(([id, { shade, picture: pressed, stamp, area, offset }]) => ({
+        id, stamp, area, offset, picture: pressed, shadeAt: shade?.at ?? null, shade: shade && cellImage(shade, { w: shade.at.w, h: shade.at.h, bytes: shade.bytes }) })),
+      depth: depth && {
+        stamp: depth.stamp,
+        near: depth.near && { at: depth.near.at, bare: depth.near.bare, mask: cellImage(depth.near.mask, depth.near.mask) },
+        far: depth.far && { at: depth.far.at, view: depth.far.view, views: depth.far.views, mask: cellImage(depth.far.mask, depth.far.mask) },
+      },
+    };
+    scheduleOnUI(fillPlace, stage, pours, index, filled, still, looks, apart, ready, wanted, arrived, finished);
+  }, [target, version, place, stage, pours, index, filled, still, looks, apart, ready, arrived, finished]);
+
+  // The text is in the native tree by now; the picture follows in the same turn of the UI thread.
+  const key = there ? keyOf(there.picture) : 0;
   useLayoutEffect(() => {
-    if (!shown) return;
-    const { B, px, w, h, picture } = shown;
-    const fresh: NewLook[] = [];
-    for (const [id, look] of place.looks) {
-      if (sent.current.looks.get(id) === look.stamp) continue;
-      const shade = look.shade && makeImage({ w: look.shade.at.w, h: look.shade.at.h, bytes: look.shade.bytes });
-      fresh.push({ id, stamp: look.stamp, picture: look.picture, area: look.area, shade, shadeAt: look.shade?.at ?? null, offset: look.offset });
-    }
-    const kept = [...place.looks.keys()];
-    const next = sent.current.picture === picture ? null : picture;
-    sent.current = { picture, looks: new Map([...place.looks].map(([id, look]) => [id, look.stamp])) };
+    if (!key) return;
     scheduleOnUI(() => {
       'worklet';
-      const start = performance.now();
-      const old = looks.get(), now: Looks = {};
-      for (const id of kept) if (old[id]) now[id] = old[id];
-      for (const { picture: pressed, ...look } of fresh) now[look.id] = { ...look, image: pressed && fill(pressed, look.area, B, px) };
-      if (next) still.set({ image: fill(next, { x: 0, y: 0, w, h }, B, px), picture: next, w, h, B });
-      looks.set(now);
+      const f = filled.get();
+      if (f.still?.key !== key) return;
+      const old = still.get();
+      f.shown = key;
+      still.set(f.still);
+      looks.set(f.looks);
+      const layers = apart.get();
+      if (layers !== f.apart) {
+        apart.set(f.apart);
+        letGoOf(layers);
+      }
       whole.set(1);
-      if (next || fresh.length) scheduleOnRN(noteLump, 'fill', performance.now() - start);
+      const { there: since } = own.get();
+      while (since.length <= index) since.push(0);
+      if (!since[index]) since[index] = performance.now();
+      // What was drawn with it holds on to it for as long as it needs.
+      if (old && old !== f.still) old.image?.dispose();
     });
-  }, [shown, version, place, still, looks, whole]);
+  }, [key, index, own, filled, still, looks, apart, whole]);
 
   const picture = useDerivedValue(() => {
-    const s = still.get(), p = press.get(), all = looks.get();
+    const s = still.get(), p = press.get(), all = looks.get(), layers = apart.get();
     const look = p && p.place === index ? all[p.id] : undefined, sunk = !!p?.sunk && !!look?.image;
     const drawn = createPicture((canvas) => {
       if (!s) return;
       const { B } = s;
-      const lay = (image: SkImage, at: Rect) => {
+      const lay = (image: SkImage, on: Rect, paint = PLAIN) => {
         const from = Skia.XYWHRect(0, 0, image.width(), image.height());
-        canvas.drawImageRectOptions(image, from, Skia.XYWHRect(at.x * B, at.y * B, at.w * B, at.h * B), FilterMode.Nearest, MipmapMode.None, PLAIN);
+        canvas.drawImageRectOptions(image, from, Skia.XYWHRect(on.x * B, on.y * B, on.w * B, on.h * B), FilterMode.Nearest, MipmapMode.None, paint);
       };
       if (s.image) lay(s.image, { x: 0, y: 0, w: s.w, h: s.h });
       // Without memory for the image it is drawn directly (§7.2).
       else canvas.drawPicture(s.picture);
+      if (layers?.near) lay(layers.near.bare, layers.near.at);
+      if (layers?.far) {
+        lay(layers.far.holes, layers.far.at, HOLE);
+        lay(layers.far.panes, layers.far.at);
+      }
       if (!look) return;
       if (sunk) lay(look.image!, look.area);
       if (look.shade && look.shadeAt)
@@ -111,19 +146,60 @@ export function PlaceView({ place, index, stage, wall, width, height, onActivate
     return { transform: [{ translateX: (rtl ? -d : d) * w }], opacity: Math.abs(d) < 1 ? 1 : 0 };
   });
   const seen = useAnimatedStyle(() => ({ opacity: whole.get() }));
+  const nearer = useAnimatedStyle(() => ({ transform: [{ translateX: aside({ at, size, feel }, index) }] }));
+  const farther = useAnimatedStyle(() => ({ transform: [{ translateX: -aside({ at, size, feel }, index) }] }));
+  // The canvases of the layers stand where the newest layers are; what is drawn on them knows its own place.
+  const { near, far } = place.layersAt ?? {};
+  const spare = target ? Math.ceil((MOST_DEPTH * width) / target.B) + 2 : 0;
+  const farAt = useMemo(() => far && { ...far, x: far.x - spare, w: far.w + 2 * spare }, [far, spare]);
+  const laid = () => scheduleOnUI(() => {
+    'worklet';
+    ready.set(performance.now());
+  });
   return (
     <Animated.View testID={`place-${place.id}`} style={[{ position: 'absolute', top: 0, left: 0, width, height, backgroundColor: wall, overflow: 'hidden' }, moved]}>
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={1} showsVerticalScrollIndicator={false} overScrollMode="never" style={{ flex: 1 }}>
         {shown ? (
           <Animated.View style={[{ width: shown.w * shown.B, height: shown.h * shown.B, alignSelf: 'center' }, seen]}>
+            {farAt ? <Layer kind="far" at={farAt} B={shown.B} apart={apart} style={farther} onLaid={laid} /> : null}
             <Canvas android={{ surfaceType: 'TextureView' }} pointerEvents="none" style={StyleSheet.absoluteFill}>
               <Picture picture={picture} />
             </Canvas>
+            {near ? <Layer kind="near" at={near} B={shown.B} apart={apart} style={nearer} onLaid={laid} /> : null}
             {shown.words.map((t) => <Line key={t.node} t={t} B={shown.B} index={index} carried={carried} looks={looks} />)}
             <Reachable shown={shown} onActivate={onActivate} />
           </Animated.View>
         ) : null}
       </Animated.ScrollView>
+    </Animated.View>
+  );
+}
+
+/** The things in front of the wall, or the views behind it. It moves as a view, so nothing is drawn while it does. */
+function Layer({ kind, at, B, apart, style, onLaid }: {
+  kind: 'near' | 'far'; at: Rect; B: number; apart: SharedValue<Apart | null>; style: ReturnType<typeof useAnimatedStyle>; onLaid: () => void;
+}) {
+  const picture = useDerivedValue(() => {
+    const layers = apart.get();
+    return createPicture((canvas) => {
+      const on = (r: Rect) => Skia.XYWHRect((r.x - at.x) * B, (r.y - at.y) * B, r.w * B, r.h * B);
+      if (kind === 'near' && layers?.near) {
+        const { things } = layers.near;
+        canvas.drawImageRectOptions(things, Skia.XYWHRect(0, 0, things.width(), things.height()), on(layers.near.at), FilterMode.Nearest, MipmapMode.None, PLAIN);
+      }
+      if (kind === 'far') for (const v of layers?.far?.views ?? []) {
+        // Beyond its edges a view goes on as its own mirror image.
+        const r = on(v.at), scale = r.width / v.image.width(), paint = Skia.Paint();
+        paint.setShader(v.image.makeShaderOptions(TileMode.Mirror, TileMode.Mirror, FilterMode.Nearest, MipmapMode.None, Skia.Matrix().translate(r.x, r.y).scale(scale, scale)));
+        canvas.drawRect(Skia.XYWHRect(0, r.y, at.w * B, r.height), paint);
+      }
+    });
+  }, [kind, at, B]);
+  return (
+    <Animated.View testID={`layer-${kind}`} pointerEvents="none" onLayout={onLaid} style={[{ position: 'absolute', left: at.x * B, top: at.y * B, width: at.w * B, height: at.h * B }, style]}>
+      <Canvas android={{ surfaceType: 'TextureView' }} pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Picture picture={picture} />
+      </Canvas>
     </Animated.View>
   );
 }

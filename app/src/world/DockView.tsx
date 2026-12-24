@@ -12,15 +12,17 @@ import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import { useT } from '../i18n';
-import { covered, dropAt, neck } from './drop';
+import { covered, dropAt, neck, rise } from './drop';
 import { clamp } from './springs';
 import { goTo, SLOP_PT, type Stage } from './stage';
 
 export const BAR_HEIGHT = 64;
 const PAD = 8;
 const TAB = 48;
+/** How far the drop stands out of the bar when it rests. */
+const RAISED = 14;
 /** Room around the bar for the drop's shadow. */
-const MARGIN = 12;
+const MARGIN = 12 + RAISED;
 /** Points a cell of an icon. */
 const CELL = 2;
 /** `#` in the icon's colour, `o` in its light. */
@@ -60,8 +62,8 @@ function shine() {
 
 export interface BarItem { icon: BarIcon; label: string }
 
-export function DockView({ stage, items, width, blur, behind }: {
-  stage: Stage; items: readonly BarItem[]; width: number; blur: boolean;
+export function DockView({ stage, items, width, blur, raised, behind }: {
+  stage: Stage; items: readonly BarItem[]; width: number; blur: boolean; raised: boolean;
   /** What the glass blurs on Android. */
   behind?: ComponentProps<typeof BlurView>['blurTarget'];
 }) {
@@ -81,7 +83,9 @@ export function DockView({ stage, items, width, blur, behind }: {
       const x = PAD + ((width - 2 * PAD) * (i + 0.5)) / count;
       return rtl ? width - x : x;
     };
-    const drop = dropAt(slot(head.get()), slot(tail.get())), y = BAR_HEIGHT / 2;
+    const drop = dropAt(slot(head.get()), slot(tail.get()));
+    // It dives into the bar to travel and comes up again where it arrives.
+    const up = raised ? RAISED * rise(drop) : 0, y = BAR_HEIGHT / 2 - up;
     return createPicture((canvas) => {
       if (!p) return;
       canvas.translate(MARGIN, MARGIN);
@@ -108,7 +112,8 @@ export function DockView({ stage, items, width, blur, behind }: {
       icons.get().forEach(({ ink, light, lit }, i) => {
         const k = covered(drop, slot(i));
         canvas.save();
-        canvas.translate(slot(i), y);
+        // An icon stands in the middle of the drop: raised as far as that is.
+        canvas.translate(slot(i), BAR_HEIGHT / 2 - up * k);
         canvas.scale(1 + 0.1 * k, 1 + 0.1 * k);
         const layer = (inkOf: string, lightOf: string, alpha: number) => {
           if (alpha <= 0) return;
@@ -124,7 +129,7 @@ export function DockView({ stage, items, width, blur, behind }: {
         canvas.restore();
       });
     });
-  });
+  }, [raised, width, count]);
 
   // The bar gives a new goal at any time, also while the world moves.
   const start = useSharedValue<{ id: number; x: number; y: number } | null>(null);

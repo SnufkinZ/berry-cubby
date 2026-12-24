@@ -1,7 +1,7 @@
 /**
  * The part of the world engine that lives on the UI thread
  * (docs/ui/design_world_engine.md §4.4, §4.5, §5.4, §5.6): the camera, what is
- * under the finger and how it answers, the water drop of the bar and her walk
+ * under the finger and how it answers, the water drop of the bar and her leap
  * from place to place. Nothing here waits for the JS thread; it is told
  * afterwards what was tapped and where the camera came to rest.
  */
@@ -12,38 +12,43 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { dropUnder, landing, rubber } from './camera';
 import { strike, type Knock, type Struck } from './knock';
 import type { Control } from './place';
-import { clamp, mix, spring, step, type Spring } from './springs';
+import { figure, leap, poseOf, stand, stepFigure, type Figure, type Pose } from './figure';
+import { clamp, spring, step, type Spring } from './springs';
 
 /** Held this long, or lifted as a tap, a control sinks; a swipe across it only dims it. */
 export const SINK_MS = 40;
 /** A tap shorter than this still shows its sunk look this long. */
 const SUNK_MS = 70;
 const STRUCK_MS = 90;
+/**
+ * A sunk look lasts at least this long, whatever ends it. One of a single frame is hardly seen, and
+ * when a picture changes in two frames running Android may show the second at once, without its text.
+ */
+const SUNK_LEAST_MS = 50;
 /** Travel, in points, that makes a touch a drag. */
 export const SLOP_PT = 8;
 /** Faster than this, in places per second, the world counts as moving: a touch catches it. */
 const MOVING = 0.05;
 
-export interface Press { place: number; id: string; sunk: boolean; at: number }
+export interface Press { place: number; id: string; sunk: boolean; at: number; /** When it sank. */ since?: number }
 export interface Tap { place: number; id: string; x: number; y: number }
 export interface Bit { x: number; y: number; vx: number; vy: number; until: number; from: number; hue: number }
 interface Finger { id: number; x: number; y: number; mode: 'none' | 'camera'; from: number; place: number; control: string | null; trail: { x: number; at: number }[] }
-/** Her way: set off with the camera at `at`, standing at `x`, `y` on the screen, for the place `to`. */
-export interface Walk { at: number; to: number; x: number; y: number; o: number }
 
 /** `at` is when it was asked for, `drawn` when the drawing of its answer was ready to go to the display; both on the display's clock. */
 export interface Answer { at: number; drawn: number }
 /** What the automatic test reads. An answer is only noted when there was something to see or to hear. */
-export interface Answers { press: Answer[]; sunk: number; move: Answer[]; ticks: number[]; knocks: { ms: number; how: Struck }[] }
+export interface Answers { press: Answer[]; sunk: number; move: Answer[]; ticks: number[]; knocks: { ms: number; how: Struck }[]; /** How long a place without a picture was in front, in ms. */ blank: number }
 export const noAnswers = (): Answers => {
   'worklet';
-  return { press: [], sunk: 0, move: [], ticks: [], knocks: [] };
+  return { press: [], sunk: 0, move: [], ticks: [], knocks: [], blank: 0 };
 };
 
 /** Blocks in the air at once. */
 export const MOST_BITS = 21;
 
-export interface Feel { response: number; reduced: boolean }
+/** `depth`: how much farther than the wall the near things move, and how much less the far ones, as a part of the way. */
+export interface Feel { response: number; reduced: boolean; depth: number }
 
 /** Everything drawn or decided on the UI thread. JS writes only what the comments say. */
 export interface Stage {
@@ -61,7 +66,8 @@ export interface Stage {
   bits: SharedValue<Bit[]>;
   /** The time of the frame, while blocks fly. */
   now: SharedValue<number>;
-  walk: SharedValue<Walk>;
+  /** Her figure. */
+  her: SharedValue<Pose>;
   /** The place that is in front, or the one the camera is going to. */
   goal: SharedValue<number>;
   /** JS: the controls of each place, in blocks. */
@@ -80,7 +86,7 @@ export interface Stage {
    * The UI thread's own. It is changed in place and never set, so nothing that reads it is
    * drawn again for it. `answers` is there only while the engine is tested.
    */
-  own: SharedValue<{ cam: Spring; head: Spring; tail: Spring; held: boolean; running: boolean; last: number; finger: Finger | null; release: number; settled: number; asked: number | null; answers: Answers | null; shownPress: number; sunkPress: number }>;
+  own: SharedValue<{ her: Figure; cam: Spring; head: Spring; tail: Spring; held: boolean; running: boolean; last: number; finger: Finger | null; release: number; settled: number; asked: number | null; answers: Answers | null; shownPress: number; sunkPress: number; /** When each place was first shown. */ there: number[] }>;
   /** Points. Set once per layout. */
   size: SharedValue<{ w: number; B: number; count: number; rtl: boolean }>;
   told: { tap: (tap: Tap) => void; settled: (place: number) => void };
@@ -97,15 +103,15 @@ export function useStage(count: number, told: Stage['told']): Stage {
     insets: useSharedValue<number[]>([]),
     bits: useSharedValue<Bit[]>([]),
     now: useSharedValue(0),
-    walk: useSharedValue<Walk>({ at: 0, to: 0, x: 0, y: 0, o: 1 }),
+    her: useSharedValue<Pose>(poseOf(figure(0))),
     spots: useSharedValue<({ x: number; y: number } | null)[]>([]),
     goal: useSharedValue(0),
     controls: useSharedValue<Control[][]>([]),
     knock: useSharedValue<Pick<Knock, 'native' | 'play'> | null>(null),
-    feel: useSharedValue<Feel>({ response: 0.42, reduced: false }),
+    feel: useSharedValue<Feel>({ response: 0.42, reduced: false, depth: 0 }),
     own: useSharedValue<ReturnType<Stage['own']['get']>>({
-      cam: spring(0, 0.42), head: spring(0, 0.3), tail: spring(0, 0.5, 0.12),
-      held: false, running: false, last: 0, finger: null, release: 0, settled: 0, asked: null, answers: null, shownPress: 0, sunkPress: 0,
+      her: figure(0), cam: spring(0, 0.42), head: spring(0, 0.3), tail: spring(0, 0.5, 0.12),
+      held: false, running: false, last: 0, finger: null, release: 0, settled: 0, asked: null, answers: null, shownPress: 0, sunkPress: 0, there: [],
     }),
     size: useSharedValue({ w: 1, B: 3, count, rtl: false }),
   };
@@ -169,25 +175,31 @@ export function moving(s: Stage): boolean {
   return held || Math.abs(cam.v) > MOVING || Math.abs(cam.to - cam.x) > 0.02;
 }
 
-/** Her figure on the screen, in points: she goes as the camera goes, hopping, and is not seen where she has no place. */
-export function whereSheIs(s: Pick<Stage, 'walk' | 'at' | 'spots' | 'size' | 'scrolls' | 'feel'>): { x: number; y: number; o: number; hop: number } {
+/** Her figure on the screen, in points: her feet's ground, how far above it she is, and how she holds herself. Not seen where she has no spot. */
+export function whereSheIs(s: Pick<Stage, 'her' | 'at' | 'spots' | 'size' | 'scrolls'>): { x: number; y: number; z: number; squash: number; tilt: number; o: number } {
   'worklet';
-  const walk = s.walk.get(), at = s.at.get(), span = walk.to - walk.at;
-  const spot = s.spots.get()[walk.to] ?? null;
-  const p = Math.abs(span) < 1e-3 ? 1 : clamp((at - walk.at) / span, 0, 1);
-  const { w } = s.size.get();
-  const x = spot ? spot.x : w / 2, y = spot ? spot.y - s.scrolls[walk.to].get() : walk.y;
-  const far = Math.abs(x - walk.x) + 0.67 * w * Math.abs(span);
-  const hop = p > 0 && p < 1 && !s.feel.get().reduced ? Math.abs(Math.sin((p * far * Math.PI) / 42)) * 12 : 0;
-  return { x: mix(walk.x, x, p), y: mix(walk.y, y, p), o: mix(walk.o, spot ? 1 : 0, p), hop };
+  const { place, x, y, z, squash, tilt } = s.her.get(), spot = s.spots.get()[place] ?? null, { w, rtl } = s.size.get();
+  if (!spot) return { x: 0, y: 0, z: 0, squash: 0, tilt: 0, o: 0 };
+  const there = (place - s.at.get()) * w * (rtl ? -1 : 1);
+  return { x: spot.x + there + x * w, y: spot.y - s.scrolls[place].get() + y * w, z, squash, tilt, o: 1 };
 }
 
-/** She sets off for another place, from wherever on the way she is. */
+/** How far the near things of a place stand aside, in points; the far ones as far the other way. */
+export function aside(s: Pick<Stage, 'at' | 'size' | 'feel'>, place: number): number {
+  'worklet';
+  const { w, rtl } = s.size.get();
+  return clamp(place - s.at.get(), -1, 1) * w * s.feel.get().depth * (rtl ? -1 : 1);
+}
+
+/** She sets off for another place, from wherever she is. Where she has no spot she does not follow. */
 function setOff(s: Stage, to: number) {
   'worklet';
-  if (s.walk.get().to === to) return;
-  const { x, y, o } = whereSheIs(s);
-  s.walk.set({ at: s.own.get().cam.x, to, x, y, o });
+  const f = s.own.get().her, spot = s.spots.get()[to];
+  if (f.place === to || !spot) return;
+  const { w, rtl } = s.size.get(), from = whereSheIs(s);
+  if (!from.o || s.feel.get().reduced) stand(f, to);
+  else leap(f, to, spot.x + (to - s.at.get()) * w * (rtl ? -1 : 1) - from.x, spot.y - s.scrolls[to].get() - from.y, w, s.feel.get().response);
+  s.her.set(poseOf(f));
 }
 
 /** One frame. It asks for the next only while something moves. */
@@ -205,9 +217,10 @@ function run(s: Stage) {
   }
   s.at.set(own.cam.x);
 
-  const { count } = s.size.get();
+  const { count } = s.size.get(), front = clamp(Math.round(own.cam.x), 0, count - 1);
+  if (own.answers && front < s.controls.get().length && !own.there[front]) own.answers.blank += 1000 * dt;
   if (own.held) {
-    const [head, tail] = dropUnder(clamp(own.cam.x, 0, count - 1), own.cam.x < s.walk.get().at);
+    const [head, tail] = dropUnder(clamp(own.cam.x, 0, count - 1), own.cam.x < (own.finger?.from ?? own.cam.to));
     own.head.to = head;
     own.tail.to = tail;
     own.head.response = own.tail.response = 0.1;
@@ -218,6 +231,10 @@ function run(s: Stage) {
   }
   busy = step(own.head, dt) || busy;
   busy = step(own.tail, dt) || busy;
+  if (stepFigure(own.her, dt)) {
+    busy = true;
+    s.her.set(poseOf(own.her));
+  } else if (s.her.get().x || s.her.get().y || s.her.get().z || s.her.get().squash) s.her.set(poseOf(own.her));
   s.head.set(own.head.x);
   s.tail.set(own.tail.x);
 
@@ -227,7 +244,7 @@ function run(s: Stage) {
   if (p) {
     // A control that has sunk and is held asks for no more frames.
     busy = busy || !p.sunk || own.release > 0;
-    if (!p.sunk && !own.release && now - p.at >= SINK_MS) s.press.set({ ...p, sunk: true });
+    if (!p.sunk && !own.release && now - p.at >= SINK_MS) s.press.set({ ...p, sunk: true, since: now });
     if (own.release && now >= own.release) {
       own.release = 0;
       s.press.set(null);
@@ -257,13 +274,22 @@ function wake(s: Stage) {
   requestAnimationFrame(() => run(s));
 }
 
+/** She has a spot in the place in front only now: it was not ready when the camera went there. */
+export function come(s: Stage) {
+  'worklet';
+  setOff(s, s.goal.get());
+  wake(s);
+}
+
 /** The press is over without a tap: a scroll, a drag, or the system took the touch. */
 export function letGo(s: Stage) {
   'worklet';
   const p = s.press.get();
   // A struck thing swings back by itself.
   if (!p || s.own.get().release) return;
-  s.press.set(null);
+  const now = performance.now(), until = p.sunk ? (p.since ?? p.at) + SUNK_LEAST_MS : 0;
+  if (until > now) s.own.get().release = until;
+  else s.press.set(null);
   wake(s);
 }
 
@@ -329,8 +355,6 @@ export function drag(s: Stage, x: number) {
   const { w, count, rtl } = s.size.get();
   own.cam.x = rubber(f.from - ((rtl ? -1 : 1) * (x - f.x)) / w, count - 1);
   own.cam.v = 0;
-  const walk = s.walk.get();
-  if (Math.abs(own.cam.x - walk.at) > 0.02) setOff(s, clamp(own.cam.x > walk.at ? Math.ceil(own.cam.x) : Math.floor(own.cam.x), 0, count - 1));
   wake(s);
 }
 
@@ -361,8 +385,8 @@ export function up(s: Stage, x: number, y: number, cancelled: boolean) {
   }
   const now = performance.now();
   if (p && !own.release) {
-    own.release = Math.max(now, p.sunk ? 0 : now + SUNK_MS);
-    if (!p.sunk) s.press.set({ ...p, sunk: true });
+    own.release = p.sunk ? Math.max(now, (p.since ?? p.at) + SUNK_LEAST_MS) : now + SUNK_MS;
+    if (!p.sunk) s.press.set({ ...p, sunk: true, since: now });
   }
   const { B } = s.size.get(), spot = under(s, x);
   const hit = s.controls.get()[f.place]?.find((c) => c.id === f.control);

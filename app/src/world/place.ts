@@ -16,6 +16,7 @@ import { isBlockControl, layoutPage, skinFor, type PageBox, type Size } from '..
 import { sceneFor } from '../render/blocks/pageScene';
 import { labelBlocks, pageLabel, type Label } from '../render/blocks/pageText';
 import type { LabelProbe, Measurer } from '../view/measure';
+import { around as reach, FAR, maskOf, NEAR, split } from './layers';
 import { breathe, changedArea, makePainter, readCells, type Drawn, type Page, type Painter, type Rect } from './painter';
 import { kept, lump, note, sameJson } from './products';
 
@@ -42,8 +43,23 @@ export interface PressedLook {
   shade: { bytes: Uint8Array; at: Rect } | null;
   offset: { x: number; y: number };
 }
+/**
+ * What comes apart while the camera moves: the things in front, and the view behind the window.
+ * Laid over each other at rest they are the still picture again.
+ */
+export interface Depth {
+  stamp: string;
+  /** The place without the things in front, and where that or their shadows make a difference. */
+  near: { bare: SkPicture; at: Rect; mask: Mask } | null;
+  /** The views by themselves, where each lies, and the cells they are seen through. */
+  far: { view: SkPicture; views: Rect[]; at: Rect; mask: Mask } | null;
+}
+/** A pixel a cell. */
+interface Mask { w: number; h: number; bytes: Uint8Array }
 type KeptLook = PressedLook & { stamp: string };
 export interface Shown {
+  /** Everything that goes with the picture was made before it, so all of it is to appear at once. */
+  whole: boolean;
   /** Blocks. */
   w: number;
   h: number;
@@ -68,7 +84,8 @@ export interface Source {
   art: (hash: string) => Art | undefined;
 }
 /** Rows of blocks: the screen's height, and what the shell covers above and below. */
-export interface Surroundings { hour: number; saving: boolean; rows: number; chromeTop: number; chromeBottom: number }
+/** `depth`: near and far things come apart while the camera moves. */
+export interface Surroundings { hour: number; saving: boolean; depth: boolean; rows: number; chromeTop: number; chromeBottom: number }
 
 /** Node ids without the page instance in front, so a prepared page and a live one name the same nodes (§4.1). */
 export function withoutInstance(root: string, nodes: ReadonlyMap<string, RenderNode>): { root: string; nodes: Map<string, RenderNode> } {
@@ -97,6 +114,10 @@ export class Place {
   version = 0;
   /** By control; a control without one only darkens. */
   readonly looks = new Map<string, KeptLook>();
+  /** Made after the looks; none while it is off, or not yet right again. */
+  depth: Depth | null = null;
+  /** Where the layers were last. What they are drawn on stays there while they are made anew: setting that up costs more than a frame. */
+  layersAt: { near: Rect | null; far: Rect | null } | null = null;
   /** Off, no pressed picture is made ahead: each part can be measured without the others (§7.3). */
   pressedAhead = true;
   /** The picture and what it was made from. */
@@ -126,8 +147,34 @@ export class Place {
   imageBytes(): number {
     if (!this.shown) return 0;
     const { w, h, px } = this.shown;
-    const cells = [...this.looks.values()].reduce((sum, look) => sum + (look.picture ? look.area.w * look.area.h : 0), w * h);
+    const size = (r: Rect) => r.w * r.h, { near, far } = this.depth ?? {};
+    const cells = [...this.looks.values()].reduce((sum, look) => sum + (look.picture ? size(look.area) : 0), w * h) +
+      (near ? 2 * size(near.at) : 0) + (far ? size(far.at) + far.views.reduce((sum, v) => sum + size(v), 0) : 0);
     return cells * px * px * 4;
+  }
+
+  /** Somebody shows it: only then are its pictures filled. */
+  private watchers = 0;
+  private filled = 0;
+  private waiting: { version: number; go: () => void }[] = [];
+  watch(): () => void {
+    this.watchers++;
+    return () => {
+      this.watchers--;
+      if (!this.watchers) this.filledUp(Infinity);
+    };
+  }
+  /** Every image of the place as it was at `version` is there, ready to be shown. */
+  filledUp(version: number) {
+    this.filled = version === Infinity ? this.filled : Math.max(this.filled, version);
+    const go = this.waiting.filter((w) => w.version <= version);
+    this.waiting = this.waiting.filter((w) => w.version > version);
+    go.forEach((w) => w.go());
+  }
+  /** Resolves when all images of the place as it is now are filled, or of a later state; at once when nobody shows it. */
+  untilFilled(): Promise<void> {
+    if (!this.watchers || this.filled >= this.version) return Promise.resolve();
+    return new Promise((go) => this.waiting.push({ version: this.version, go }));
   }
 
   subscribe = (l: () => void) => {
@@ -166,15 +213,23 @@ export class Place {
     if (!same) {
       this.lit = null;
       this.begin(false);
-    } else if (this.idle && this.lit !== now.hour) this.begin(true);
+    } else if (old.depth !== now.depth) this.begin(false);
+    else if (this.idle && this.lit !== now.hour) this.begin(true);
   }
   /** Makes everything of the tree on show once more, as if nothing were kept: preparing, for the engine's test. */
   async again(): Promise<void> {
     if (!this.source || !this.around) return;
-    this.painter = this.drawn = this.laid = null;
+    this.painter = this.drawn = this.laid = this.depth = null;
     this.looks.clear();
     await this.start(false);
     await this.behind;
+  }
+
+  private part(depth: Depth | null) {
+    this.depth = depth;
+    if (!depth) return;
+    const at = { near: depth.near?.at ?? null, far: depth.far?.at ?? null };
+    if (!sameJson(at, this.layersAt)) this.layersAt = at;
   }
 
   private start(relight: boolean): Promise<boolean> {
@@ -197,7 +252,7 @@ export class Place {
     const mine = ++this.run;
     const stopped = () => mine !== this.run;
     const { root, nodes, art } = this.source!;
-    const { saving, rows, chromeTop, chromeBottom } = this.around!;
+    const { saving, rows, chromeTop, chromeBottom, depth } = this.around!;
     // A change of hers or the user's is shown in the light that is there; it does not wait for the next.
     const hour = relight ? this.around!.hour : (this.lit ?? this.around!.hour);
     const measurer = await this.measurer();
@@ -243,10 +298,13 @@ export class Place {
         return { ...t, ink, movedBy: controls.filter((c) => c.ours && (c.id === t.node || follows(t.node, c.id, links))).map((c) => c.id) };
       });
       const me = boxes.find((b) => nodes.get(b.id)?.type === 'me');
-      return { w, h, B, px, picture: drawn.picture, words, controls, nodes, boxes, her: me ? { x: me.x, y: me.y, w: me.w, h: me.h } : null, sky };
+      return { whole: relight, w, h, B, px, picture: drawn.picture, words, controls, nodes, boxes, her: me ? { x: me.x, y: me.y, w: me.w, h: me.h } : null, sky };
     });
+    let cells: Uint8Array | null | undefined;
+    const resting = () => (cells ??= lump('read', () => readCells(drawn.picture, w, h, B)));
     const looks = (have: ReadonlyMap<string, unknown>, each: (id: string, look: KeptLook) => void) =>
-      this.pressed(shown, drawn, page, sceneWith, scene.pieces, have, stopped, each);
+      this.pressed(shown, drawn, page, sceneWith, scene.pieces, resting, have, stopped, each);
+    const layers = () => this.apart(shown, drawn, page, resting, stopped);
     const publish = () => {
       this.drawn = drawn;
       this.shown = shown;
@@ -257,10 +315,13 @@ export class Place {
     if (relight) {
       const fresh = new Map<string, KeptLook>();
       if (this.pressedAhead && !(await looks(fresh, (id, look) => fresh.set(id, look)))) return false;
+      const apart = depth ? await layers() : null;
+      if (stopped()) return false;
+      this.part(apart);
       this.looks.clear();
       fresh.forEach((look, id) => this.looks.set(id, look));
       publish();
-      this.behind = this.finish(null, stopped);
+      this.behind = this.finish([], stopped);
       return true;
     }
     // A look whose surroundings are no longer what it was made from is wrong; the control only darkens until the new one is there.
@@ -268,18 +329,31 @@ export class Place {
       const control = shown.controls.find((c) => c.id === id);
       if (!control || look.stamp !== stampOf(drawn, look.area, control)) this.looks.delete(id);
     }
+    if (!depth) this.layersAt = null;
+    if (this.depth && (!depth || this.depth.stamp !== depthStamp(drawn, this.depth))) this.depth = null;
     publish();
-    this.behind = this.finish(() => looks(this.looks, (id, look) => {
-      this.looks.set(id, look);
-      this.tell();
-    }), stopped);
+    this.behind = this.finish([
+      async () => {
+        if (this.pressedAhead) await looks(this.looks, (id, look) => {
+          this.looks.set(id, look);
+          this.tell();
+        });
+      },
+      async () => {
+        if (!depth || this.depth || stopped()) return;
+        const apart = await layers();
+        if (!apart || stopped()) return;
+        this.part(apart);
+        this.tell();
+      },
+    ], stopped);
     return true;
   }
 
-  /** What comes after a picture is on show: its pressed looks, then the light, if that moved on meanwhile. */
-  private async finish(looks: (() => Promise<boolean>) | null, stopped: () => boolean) {
+  /** What comes after a picture is on show: its pressed looks, its layers, then the light, if that moved on meanwhile. */
+  private async finish(rest: (() => Promise<void>)[], stopped: () => boolean) {
     try {
-      if (looks && this.pressedAhead) await looks();
+      for (const make of rest) await make();
     } catch (e) {
       this.fault(e);
     }
@@ -290,9 +364,8 @@ export class Place {
 
   /** The pressed look of each control that has none, one at a time. False when something newer is wanted. */
   private async pressed(shown: Shown, drawn: Drawn, page: Page, sceneWith: (pressed: string) => ReturnType<typeof sceneFor>, pieces: CanvasPiece[],
-    have: ReadonlyMap<string, unknown>, stopped: () => boolean, each: (id: string, look: KeptLook) => void): Promise<boolean> {
+    resting: () => Uint8Array | null, have: ReadonlyMap<string, unknown>, stopped: () => boolean, each: (id: string, look: KeptLook) => void): Promise<boolean> {
     const painter = this.painter!, { B } = shown;
-    let resting: Uint8Array | null | undefined;
     for (const control of shown.controls.filter((c) => (c.ours || c.struck) && !have.has(c.id))) {
       await breathe();
       if (stopped()) return false;
@@ -301,14 +374,14 @@ export class Place {
       const offset = piece?.art.states?.pressed?.offset ?? NO_OFFSET;
       let picture: SkPicture | null = null, area: Rect = { x: control.x, y: control.y, w: control.w, h: control.h };
       if (offset.x || offset.y || piece?.art.states?.pressed?.sheets) {
-        resting ??= lump('read', () => readCells(drawn.picture, page.w, page.h, B));
+        const still = resting();
         await breathe();
         if (stopped()) return false;
         const other = lump('pressed', () => painter.also({ ...page, pieces: withoutHer(scene.pieces) }));
         await breathe();
         if (stopped()) return false;
-        const cells = resting && lump('read', () => readCells(other.picture, page.w, page.h, B));
-        const differs = resting && cells && lump('read', () => changedArea(resting!, cells, page.w, page.h));
+        const cells = still && lump('read', () => readCells(other.picture, page.w, page.h, B));
+        const differs = still && cells && lump('read', () => changedArea(still, cells, page.w, page.h));
         if (differs) {
           picture = other.picture;
           area = differs;
@@ -320,6 +393,38 @@ export class Place {
     }
     return true;
   }
+
+  /** The layers that come apart while the camera moves. Null when there are none, or something newer is wanted. */
+  private async apart(shown: Shown, drawn: Drawn, page: Page, resting: () => Uint8Array | null, stopped: () => boolean): Promise<Depth | null> {
+    const painter = this.painter!, { w, h } = page, { nodes, B } = shown;
+    await breathe();
+    if (stopped()) return null;
+    const led = new Set([...nodes.values()].flatMap((n) => (n.follow === undefined ? [] : [n.id, n.follow])));
+    const s = lump('split', () => split(page.pieces, w, h, (p) => painter.raster(p, page.saving), (id) => !!nodes.get(id)?.children?.length || led.has(id),
+      [...shown.words, ...shown.controls.filter((c) => c.ours || c.struck)]));
+    const without = async (pieces: readonly CanvasPiece[]) => {
+      await breathe();
+      return stopped() ? null : lump('pressed', () => painter.also({ ...page, pieces }));
+    };
+    let near: Depth['near'] = null, far: Depth['far'] = null;
+    if (s.near.size) {
+      const bare = await without(page.pieces.filter((p) => !s.near.has(p.id)));
+      await breathe();
+      if (!bare || stopped()) return null;
+      const still = resting(), cells = lump('read', () => readCells(bare.picture, w, h, B));
+      const at = still && cells && lump('read', () => changedArea(still, cells, w, h));
+      if (at) near = { bare: bare.picture, at, mask: maskOf(s.top, w, at, NEAR) };
+    }
+    const holes = reach(s.top, w, h, FAR);
+    if (holes) {
+      const view = await without([...page.pieces.filter((p) => p.pageBackdrop), ...s.far, ...s.panes]);
+      if (!view) return null;
+      far = { view: view.picture, views: s.views, at: holes, mask: maskOf(s.top, w, holes, FAR) };
+    }
+    painter.keep([this.drawn?.scene, drawn.scene]);
+    const made = { near, far };
+    return near || far ? { ...made, stamp: depthStamp(drawn, made) } : null;
+  }
 }
 
 function sameJsonMap(a: Source['nodes'], b: Source['nodes']) {
@@ -327,6 +432,9 @@ function sameJsonMap(a: Source['nodes'], b: Source['nodes']) {
 }
 const withoutHer = (pieces: CanvasPiece[]) => pieces.filter((p) => p.kind !== 'me');
 const stampOf = (drawn: Drawn, area: Rect, control: Control) => JSON.stringify([control.x, control.y, control.w, control.h, drawn.stamp(area)]);
+
+const depthStamp = (drawn: Drawn, { near, far }: Pick<Depth, 'near' | 'far'>) =>
+  JSON.stringify([near && [near.at, drawn.stamp(near.at)], far && [far.at, drawn.stamp(far.at)]]);
 
 interface Laid { boxes: PageBox[]; labels: Map<string, Label> }
 

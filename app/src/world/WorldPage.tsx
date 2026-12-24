@@ -9,7 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { PixelRatio, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, GestureStateManager, usePanGesture } from 'react-native-gesture-handler';
-import { useFrameCallback, useReducedMotion } from 'react-native-reanimated';
+import { useFrameCallback, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,15 +23,17 @@ import { CHROME_BUTTON } from '../shell/chromeGeometry';
 import { useDebugMode } from '../shell/debugMode';
 import { useShell } from '../shell/ShellProvider';
 import { ChatStandIn } from './ChatStandIn';
+import type { EngineReport } from './check';
 import { BAR_HEIGHT, DockView, type BarItem } from './DockView';
 import { HerView } from './HerView';
 import { Home } from './home';
 import { makeKnock } from './knock';
 import { PlaceView } from './PlaceView';
+import { noPours, type Pours } from './pour';
 import { usePowerSaving } from './power';
 import { worldClock } from './sky';
 import { Sparks } from './Sparks';
-import { SLOP_PT, down, drag, goTo, letGo, up, useStage, type Tap } from './stage';
+import { SLOP_PT, come, down, drag, goTo, letGo, up, useStage, type Tap } from './stage';
 import { WorldPanel, type PanelSettings } from './WorldPanel';
 
 const ROOMS = ['world-today', 'world-her'] as const;
@@ -44,15 +46,20 @@ const BAR_BOTTOM = 14;
 
 export default function WorldPage() {
   const saving = usePowerSaving();
+  const [settings, setSettings] = useState<PanelSettings>({ picture: 'system', blur: true, response: 0.42, depth: 0.08, raised: true });
+  const [again, setAgain] = useState<{ times: number; report: EngineReport | null }>({ times: 0, report: null });
   const debug = useDebugMode();
   const t = useT();
   const safe = useSafeAreaInsets();
   if (!debug) return <View style={{ paddingTop: safe.top, padding: space.l }}><Text>{t('shell.memory_locked')}</Text></View>;
-  // The first picture is already the right one (§5.7).
-  return saving === undefined ? <View style={{ flex: 1, backgroundColor: WALLS['world-today'] }} /> : <World saving={saving} />;
+  // The first picture is already the right one (§5.7). For the end of the test everything is opened anew.
+  return saving === undefined ? <View style={{ flex: 1, backgroundColor: WALLS['world-today'] }} />
+    : <World key={again.times} saving={saving} settings={settings} onSettings={setSettings} again={again.report} onAgain={(report) => setAgain({ times: again.times + 1, report })} />;
 }
 
-function World({ saving: systemSaving }: { saving: boolean }) {
+function World({ saving: systemSaving, settings, onSettings, again, onAgain }: {
+  saving: boolean; settings: PanelSettings; onSettings: (s: PanelSettings) => void; again: EngineReport | null; onAgain: (report: EngineReport) => void;
+}) {
   const t = useT();
   const { herName } = useShell();
   const safe = useSafeAreaInsets();
@@ -61,14 +68,15 @@ function World({ saving: systemSaving }: { saving: boolean }) {
   const reduced = useReducedMotion();
   const B = blockPt(PixelRatio.get());
   const hour = useSyncExternalStore(worldClock.subscribe, worldClock.read, worldClock.read);
-  const [settings, setSettings] = useState<PanelSettings>({ picture: 'system', blur: true, response: 0.42 });
   const saving = settings.picture === 'system' ? systemSaving : settings.picture === 'flat';
 
   const around = useMemo(() => ({
     rows: Math.ceil(height / B),
     chromeTop: Math.ceil((safe.top + CHROME_BUTTON + space.s) / B),
     chromeBottom: Math.ceil((safe.bottom + BAR_BOTTOM + BAR_HEIGHT + space.m) / B),
-  }), [height, B, safe.top, safe.bottom]);
+    // With reduced motion nothing glides past anything.
+    depth: settings.depth > 0 && !reduced,
+  }), [height, B, safe.top, safe.bottom, settings.depth, reduced]);
   const [problems, setProblems] = useState<string[]>([]);
   const [home] = useState(() => new Home(ROOMS, { ...around, saving }, (room, p) => setProblems((old) => [...old, `${room} ${p.code}: ${p.detail}`].slice(-5))));
   const [told] = useState(() => ({
@@ -76,6 +84,7 @@ function World({ saving: systemSaving }: { saving: boolean }) {
     settled: (place: number) => void home.visit(place),
   }));
   const stage = useStage(COUNT, told);
+  const pours = useSharedValue<Pours>(noPours());
 
   useEffect(() => {
     void home.start(0);
@@ -88,8 +97,8 @@ function World({ saving: systemSaving }: { saving: boolean }) {
   }, [home, around, saving]);
   useLayoutEffect(() => {
     stage.size.set({ w: width, B, count: COUNT, rtl });
-    stage.feel.set({ response: settings.response, reduced });
-  }, [stage, width, B, rtl, settings.response, reduced]);
+    stage.feel.set({ response: settings.response, reduced, depth: reduced ? 0 : settings.depth });
+  }, [stage, width, B, rtl, settings.response, settings.depth, reduced]);
   useEffect(() => {
     let mine: Awaited<ReturnType<typeof makeKnock>> = null, gone = false;
     void makeKnock().then((knock) => {
@@ -113,6 +122,7 @@ function World({ saving: systemSaving }: { saving: boolean }) {
       const her = p.shown?.her;
       return her ? { x: insets[i] + her.x * B, y: her.y * B } : null;
     }), null]);
+    scheduleOnUI(come, stage);
   }, [stage, home, width, B]);
   useEffect(() => {
     spread();
@@ -177,7 +187,7 @@ function World({ saving: systemSaving }: { saving: boolean }) {
         <View testID="world" collapsable={false} style={{ flex: 1, overflow: 'hidden', backgroundColor: WALLS['world-today'] }}>
           <BlurTargetView ref={behind} onLayout={() => setReady(true)} style={StyleSheet.absoluteFill}>
             {home.places.map((place, i) => (
-              <PlaceView key={place.id} place={place} index={i} stage={stage} wall={WALLS[ROOMS[i]]} width={width} height={height} onActivate={activate(i)} />
+              <PlaceView key={place.id} place={place} index={i} stage={stage} pours={pours} wall={WALLS[ROOMS[i]]} width={width} height={height} onActivate={activate(i)} />
             ))}
             <ChatStandIn stage={stage} index={ROOMS.length} width={width} height={height} top={safe.top} />
             <HerView stage={stage} B={B} hour={hour} saving={saving} />
@@ -186,10 +196,10 @@ function World({ saving: systemSaving }: { saving: boolean }) {
         </View>
       </GestureDetector>
       <View pointerEvents="box-none" style={{ position: 'absolute', left: BAR_SIDE, bottom: safe.bottom + BAR_BOTTOM }}>
-        <DockView stage={stage} items={items} width={Math.round(width - 2 * BAR_SIDE)} blur={settings.blur && ready} behind={Platform.OS === 'android' ? behind : undefined} />
+        <DockView stage={stage} items={items} width={Math.round(width - 2 * BAR_SIDE)} blur={settings.blur && ready} raised={settings.raised} behind={Platform.OS === 'android' ? behind : undefined} />
       </View>
       <BackButton />
-      <WorldPanel home={home} stage={stage} counting={counting} settings={settings} onSettings={setSettings} saving={saving} problems={problems} scale={scale} />
+      <WorldPanel home={home} stage={stage} counting={counting} settings={settings} onSettings={onSettings} again={again} onAgain={onAgain} saving={saving} problems={problems} scale={scale} />
     </GestureHandlerRootView>
   );
 }

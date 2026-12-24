@@ -38,3 +38,10 @@ export function covered({ x1, r1, x2, r2 }: Drop, x: number): number {
   'worklet';
   return clamp(Math.max((r1 + 8 - Math.abs(x - x1)) / 22, (r2 + 8 - Math.abs(x - x2)) / 22), 0, 1);
 }
+
+/** How much of its height the drop has when it stands out of the bar: 1 in one piece, 0 with its ends an icon apart. */
+export function rise({ x1, x2 }: Drop): number {
+  'worklet';
+  const k = 1 - clamp(Math.abs(x1 - x2) / 70, 0, 1);
+  return k * k * (3 - 2 * k);
+}

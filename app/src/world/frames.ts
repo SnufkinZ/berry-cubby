@@ -28,6 +28,8 @@ export function framesOf(numbers: readonly number[]): Frame[] {
   return frames;
 }
 
+export type Span = readonly [from: number, to: number];
+
 /** A frame longer than this is a stop, whatever the display's rate (§7.3). */
 export const LONG_FRAME_MS = 34;
 
@@ -43,18 +45,21 @@ export interface Flow {
   /** Gaps over `LONG_FRAME_MS`, and the longest one. */
   long: number;
   longest: number;
+  /** The longest one, from tick to tick. */
+  stop: Span;
 }
 
 /** While something moved the whole time, from `from` to `to`. */
 export function flowOf(all: readonly Frame[], from: number, to: number): Flow {
   const frames = all.filter((f) => f.begun >= from && f.begun <= to);
   const rates = frames.map((f) => f.rate).filter((r) => r > 0);
-  let missed = 0, late = 0, long = 0, longest = 0;
+  let missed = 0, late = 0, long = 0, longest = 0, stop: Span = [from, from];
   // What came before the first and after the last is a gap too: the picture stood still.
   const ends = [...frames.map((f) => f.begun), to];
   let last = from;
   ends.forEach((at, i) => {
     const gap = at - last, frame = frames[Math.min(i, frames.length - 1)];
+    if (gap > longest) stop = [last, at];
     last = at;
     if (frame?.rate) missed += Math.max(0, Math.round((gap * frame.rate) / 1000) - 1 - frame.lost);
     if (gap > LONG_FRAME_MS) long++;
@@ -64,7 +69,7 @@ export function flowOf(all: readonly Frame[], from: number, to: number): Flow {
   return {
     shown: frames.length, fps: to > from ? (frames.length * 1000) / (to - from) : 0,
     rate: rates.length ? { low: Math.min(...rates), high: Math.max(...rates) } : null,
-    missed, late, long, longest,
+    missed, late, long, longest, stop,
   };
 }
 /** §7.3: no stop, and fewer than one in a hundred of the ticks without its frame. Null when the display's rate is unknown. */
@@ -102,9 +107,18 @@ export function shownAfter({ at, drawn }: Answer, by: 'view' | 'picture', frames
 export const framesFromTicks = (ticks: readonly number[]): Frame[] =>
   ticks.map((at, i) => ({ meant: at, begun: at, took: (ticks[i + 1] ?? at + 1000 / USUAL_RATE) - at, allowed: 0, rate: 0, lost: 0 }));
 
-export type Span = readonly [from: number, to: number];
 /** The part of a span during which the work of `spans` went on, from 0 to 1. The spans do not overlap. */
 export function covered([from, to]: Span, spans: readonly Span[]): number {
   if (to <= from) return 0;
   return spans.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0) / (to - from);
+}
+
+/** What went on during a span, by name, the longest first; `skew` takes the times of the other thread to this one's clock. */
+export function during([from, to]: Span, work: readonly { name: string; from: number; to: number; ours: boolean }[], skew: number): { name: string; ms: number }[] {
+  const sums = new Map<string, number>();
+  for (const w of work) {
+    const move = w.ours ? skew : 0, ms = Math.min(to, w.to + move) - Math.max(from, w.from + move);
+    if (ms > 0) sums.set(w.name, (sums.get(w.name) ?? 0) + ms);
+  }
+  return [...sums].map(([name, ms]) => ({ name, ms })).sort((a, b) => b.ms - a.ms);
 }

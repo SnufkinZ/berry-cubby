@@ -5,6 +5,8 @@
  */
 import { Skia, type SkImage, type SkSurface } from '@shopify/react-native-skia';
 
+/** The one surface is used by everyone in turn, so each image is filled in one go. */
+export const STRIPS = false;
 export interface Offscreen { surface: SkSurface; image(): SkImage; done(): void }
 
 let kept: { surface: SkSurface; w: number; h: number } | undefined;

@@ -1,8 +1,8 @@
 # World Engine (Places That Stay, Change Tracking, the Camera and Touch)
 
 > **Scope:** The layer between the shell and the block renderer that keeps her home standing: which places are kept and prepared, what a change is allowed to recompute, the camera that moves between places, and the answer to a finger that waits for nothing else.
-> **Version:** 0.3.0
-> **Status:** Partially built (the prototype of §7.3 is there and has not run on a phone; nothing in the app uses it)
+> **Version:** 0.4.0
+> **Status:** Partially built (the prototype of §7.3 is there and has passed on a phone but for preparing while swiping; nothing in the app uses it)
 > **Prerequisite:** [design_block_world.md](design_block_world.md) §4–§5; [design_navigation.md](design_navigation.md) §4.4, §5.2–§5.6; [design_renderer.md](design_renderer.md) §4–§5; [design_isolated_engine.md](../design_isolated_engine.md) §4, §5; [ADR-0005](../decisions/ADR-0005-skia-block-canvas.md); [plan_feel.md](../in_process/plan_feel.md)
 > **Location:** `docs/ui/design_world_engine.md`
 > **Code:** `app/src/world/**`, `app/modules/frame-times/**`
@@ -143,6 +143,21 @@ interface Visit {
   `TextureView`: a `SurfaceView` lies outside the view tree, and its picture
   jumps ahead while the text slides in.
 - **Pressed pictures** are part of the presentation, made ahead (§4.5).
+- **Near and far part while the camera moves.** The still picture comes apart
+  into three layers: the view behind a window; the wall with all text, controls
+  and what touches them; and the things that stand free in front, with their
+  shadows and their light. On the way the near ones move a little farther than
+  the wall and the far ones a little less, by the same part of the way (none,
+  0.04, 0.08 or 0.14 of the screen; none with reduced motion). At rest the three
+  are the still picture again, to within 3 of 255.
+  - The engine decides what is near from the page itself: a piece that holds
+    nothing, follows nothing, is not pressed and is not covered by, or touching,
+    anything that stays on the wall. Her rooms say nothing about it.
+  - A layer is a view that moves. Nothing is drawn for it on the way.
+  - Under the things in front there is the wall as it is without them. A window
+    is seen through its panes only, and the view goes on beyond its edges as its
+    own mirror image.
+  - Until the layers of a changed place are made, it stays in one piece.
 - A page at rest with no live parts draws nothing.
 
 ### 4.3 Products and what they depend on
@@ -222,7 +237,9 @@ interface Camera {
   spring without overshoot, `motion.gentle` at most, whatever the distance.
 - Any touch while it moves catches it where it is. A new goal starts from the
   current position and speed; movements never queue.
-- The bar's raised circle is a function of `at`.
+- The bar's drop of water is a function of `at` under the finger, and follows it
+  otherwise. It stands out of the bar, dives into it to travel and comes up
+  where it arrives. Whether raised or in the bar is the author's choice (§8).
 - The route, the front place and what she is told change once, when the camera
   settles. Places passed on the way were not visited.
 
@@ -247,9 +264,9 @@ and a touch is looked up where the thing is drawn.
   picture is there, the control only darkens. Disabled controls do nothing.
 - **The label moves one frame after the picture is asked to.** On Android a
   `TextureView` shows a newly drawn picture in the frame after the one it was
-  drawn in, while a moved view shows in the same frame. This follows from the
-  sources of Skia and Android; a phone has yet to confirm that the two now move
-  together.
+  drawn in, while a moved view shows in the same frame. When a picture changes in
+  two frames running it may show the second at once, without its text; so a sunk
+  look lasts at least 50 ms, however quickly it is let go.
 - **Up:** it returns, and the tap goes to JS. A scroll, a drag away or a
   cancelled touch takes the look back and sends nothing.
 - **Sound and haptics** (plan_feel B3, C) hang on these moments: a strike at
@@ -322,6 +339,19 @@ On opening, the live room answers with the real tree a moment later.
 - Results are handed over whole. A result for an older key or revision is
   dropped.
 
+**Filling the images** has to happen on the thread that draws them, which has
+the finger too. So an image is filled in strips, one a frame:
+- The place in front goes first. Work nobody waits for stands back while a finger
+  is down or the camera moves, for a second at most, and then goes on in smaller
+  strips. After a late frame the next strip is half as large.
+- Only a place in front with nothing to show yet is filled in one go, and only
+  while nothing moves.
+- **What is begun is finished.** A pressed picture or a layer that comes in later
+  does not start the picture again. Only an image that is no longer wanted is
+  given up; when that happens over and over, the strips grow, so that a place
+  that keeps changing is still seen.
+- A place is ready when its last image is filled, not when it is worked out.
+
 ### 5.3 Becoming visible
 
 - A place is shown when its still picture and its text are both there. Text
@@ -357,14 +387,19 @@ screens such as settings keep the plain platform transition for good.
 **There is one of her.** Today every room keeps a placement of her body, and in
 her own room `me` stands in the scene (navigation §5.6). Side by side, two
 places in view would show her twice. So she is drawn once, in front of the
-places, and is on her way while the camera moves: from her placement in the
-place left behind to the one in the next, or to where `me` stands, where she
-becomes part of the scene. A place in view that she has not reached shows its
-`me` empty. In Chat her figure is not shown, as today.
+places. A place in view that she is not in shows its `me` empty.
 
-**She comes along** when the camera settles in another place. Passing several
-places she goes straight to the last; when the user turns back halfway, so does
-she. Nothing here asks her model.
+**She stands in a place and moves with it,** like everything else there, also
+under the finger. **She comes along with one leap** once the camera has a new
+goal: up, across and down to her placement there, or to where `me` stands, a
+little behind the camera. She leans into it, gives a little as she lands, and her
+shadow stays on the ground. Passing several places she goes straight to the last.
+A new goal in the air is a new pull from where she is, at the speed she has. One
+leap, and not many small hops: those lasted two or three frames each and looked
+like trembling.
+
+She does not follow to Chat, where she has no place; she stays where she was. To
+a place that was not ready she comes when it is. Nothing here asks her model.
 
 Three things stay apart: **where she is** (one place, for the whole home),
 **where she likes to stand** (a placement per room, as today) and **the pin**,
@@ -427,8 +462,9 @@ that is decided with numbers.
 
 The engine's panel in debug mode counts products run and reused by name, places
 prepared, misses, the memory of the kept pictures, and how long each step of
-preparing held its thread. It also runs a test of about a minute that touches
-the world through the same functions as a finger.
+preparing held its thread. It also runs a test of a minute and a half that
+touches the world through the same functions as a finger. The screen stays on
+meanwhile; if the app is left or the screen goes dark, the test does not count.
 
 **Frames** come from the system's own record of the window's frames (Android
 `FrameMetrics`), read by a module of ours on a thread of its own.
@@ -456,6 +492,16 @@ that this is right.
   video.
 - A test done while a place is prepared counts only if that work really went on
   for at least 80% of it. Otherwise it says nothing.
+- A place counts as prepared when all its images are filled. The panel says how
+  often that happened, how often during the swiping, how many pictures were given
+  up, and how long the filling took. Swiping passes only if at least one place
+  got done meanwhile: work that is always cut short disturbs nobody.
+
+For the longest stop under load the panel names what the app was doing then.
+Swiping is measured with near and far in one piece and parted, so that the cost
+of that is seen. At the end the page is opened anew and swiped from the first
+frame that shows a room; the panel says how long a room without a picture was in
+front.
 
 ### 7.2 Failures
 
@@ -542,12 +588,27 @@ the author can use, and passes §7.3 again.
 | Outdated data (§5.1.1) | A change to a record prepares the other place anew; until that is done its old content can be seen |
 | Reach (§4.3) | Tiles are kept by what reaches them; the light of a page is always made whole |
 | Still picture (§4.2) | The whole page, not a window of it. No live parts |
-| Where the work runs (§5.2) | On the JS thread, with pauses between the steps. On a desktop several steps take longer than 4 ms. Filling the images runs on the UI thread, up to 24 ms there, which could cost a swipe a frame or more |
+| Where the work runs (§5.2) | On the JS thread, with pauses between the steps, of which several take longer than 4 ms: on the author's phone up to 209 ms for materials, 98 ms for a picture. That thread does not have the finger, so they make a room ready later, not a swipe uneven |
 | A finger going down (§5.1) | Does not cancel preparing |
+| The first seconds (§5.1) | Swiped at once after opening, the second room shows its bare wall until it is ready |
 | Memory (§5.8) | Counted for the pictures. Nothing is let go under pressure |
 | Haptics (§4.5) | None. The knock is computed, not recorded; it is there to test the path |
 
-How long the work takes on a phone decides what is split up or moved away first.
+**On the author's phone** (Samsung SM-S9260, release build, 2026-12-23), before
+filling in strips and before the layers:
+
+| | Power saving off | On |
+|---|---|---|
+| Swiping 10 s | 120 of 120 frames, none missed | 60 of 60, until the screen went dark |
+| Press to a change, 95%, worked out | 17 ms; 14 with JS blocked | 29 ms; 25 with JS blocked |
+| Bar tap to movement, 95% | 14 ms | 26 ms |
+| Products run by a press | 0 | 0 |
+| Swiping while a place is prepared | 105 of 120, longest stop 158 ms | 58 of 60, longest 50 ms |
+
+The author finds the knock and the swiping in step with the finger. The last row
+does not pass; filling an image took up to 62 ms in one go, which explains a part
+of the stop.
+
 The prototype's look is a style pack of its own, `CALM_CABIN`, from the browser
 sample; no room of the app uses it.
 
@@ -559,9 +620,8 @@ measurements.
 
 She may also stay behind in a place of her own accord (§5.6).
 
-**For the author to decide:** a parallax of far and near art while the camera
-moves. It may make pixel edges shimmer and pull text off its sign, so the browser
-sample shows none, a slight and a strong one. Until decided there is none.
+**For the author to decide,** in the prototype's panel: how far near and far part
+(§4.2), whether the bar's drop is raised (§4.4), and how quick the camera is.
 
 ## 9. What This Changes Elsewhere
 

@@ -6,6 +6,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.view.FrameMetrics
 import android.view.Window
+import android.view.WindowManager
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -13,7 +14,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * The system's own record of the frames of the app's window, for the engine's
  * test (docs/ui/design_world_engine.md §7.1). Only runs between `start` and
- * `stop`. Times are milliseconds of the clock `performance.now()` uses.
+ * `stop`, and keeps the screen on meanwhile. Times are milliseconds of the clock `performance.now()` uses.
  */
 class FrameTimesModule : Module() {
   private var record: FrameRecord? = null
@@ -26,6 +27,7 @@ class FrameTimesModule : Module() {
       record?.end()
       record = null
       val window = appContext.currentActivity?.window
+      window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         record = FrameRecord(window).also { it.begin() }
       }
@@ -34,6 +36,7 @@ class FrameTimesModule : Module() {
 
     /** Six numbers a frame, one frame after the other. */
     AsyncFunction("stop") {
+      appContext.currentActivity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       val times = record?.end() ?: emptyList<Double>()
       record = null
       times

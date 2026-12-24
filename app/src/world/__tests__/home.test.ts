@@ -23,7 +23,7 @@ const until = async (check: () => boolean) => {
   expect(check()).toBe(true);
 };
 // Power saving throughout: what is tested is the order of things, and the light is slow without a graphics card.
-const around = { saving: true, rows: 140, chromeTop: 0, chromeBottom: 0 };
+const around = { saving: true, depth: false, rows: 140, chromeTop: 0, chromeBottom: 0 };
 const packages = Object.fromEntries(Object.entries(rooms).map(([id, { artObjects: _a, ...pkg }]) => [id, pkg as RoomPackage]));
 
 async function setUp(act: (home: HomeClass, problems: string[]) => Promise<void>) {
@@ -73,8 +73,20 @@ it('answers a tap, and prepares a place all over again, for the test of the engi
   await until(() => home.places[0].shown !== before);
   expect(await home.echo(1, 'water')).toBeNull();
   const her = home.places[1].shown!;
-  expect(await home.rehearse(1, () => false)).toBe(true);
+  expect(await home.rehearse(1, () => false)).not.toBeNull();
   expect(home.places[1].shown).not.toBe(her);
   expect(home.places[1].shown!.words).toEqual(her.words);
-  expect(await home.rehearse(1, () => true)).toBe(false);
+  expect(await home.rehearse(1, () => true)).toBeNull();
+  // Somebody shows it: it is only there once its images are.
+  const stop = home.places[1].watch();
+  let there = false;
+  const again = home.rehearse(1, () => false).then((ms) => { there = true; return ms; });
+  await new Promise((r) => setTimeout(r, 400));
+  expect(there).toBe(false);
+  home.places[1].filledUp(home.places[1].version - 1);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(there).toBe(false);
+  home.places[1].filledUp(home.places[1].version);
+  expect(await again).toBeGreaterThan(300);
+  stop();
 }));
