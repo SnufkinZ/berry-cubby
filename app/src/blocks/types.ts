@@ -135,9 +135,10 @@ export type PatternRule = (
   /**
    * Rows `h` high with a one-block seam at `seam` under each; boards of seeded
    * lengths within `len`, ends staggered; on a `grain.share` of boards one
-   * lighter run whose length is within `grain.len`.
+   * lighter run whose length is within `grain.len`; `tones`: a whole board is one
+   * shade lighter or darker on that share of boards, each.
    */
-  | { kind: 'boards'; h: number; len: [number, number]; seam: number; grain?: { len: [number, number]; share: number } }
+  | { kind: 'boards'; h: number; len: [number, number]; seam: number; grain?: { len: [number, number]; share: number }; tones?: number }
   /** Connected patches whose size is within `size`, each one shade lighter, darker or the base. */
   | { kind: 'facets'; size: [number, number] }
   /** Sparse horizontal runs whose length is within `len`, at `offset`; `density` 0–1 per run slot. */

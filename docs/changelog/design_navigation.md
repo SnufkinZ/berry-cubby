@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.9.3
+
+- §4.1: `/world`, the prototype of the world engine, in debug mode.
+
 ## 0.9.2
 
 - §4.1: `/feel`, the speed test, in debug mode.

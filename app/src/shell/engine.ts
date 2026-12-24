@@ -15,5 +15,9 @@ export const logic: typeof engine = {
     if (!SCRIPTS_ON && isHerScript(r.pkg.id, r.pkg.script)) return { ok: false, reason: 'error', detail: 'Her scripts are off on this device' };
     return engine.expand(r);
   },
+  async prepare(r) {
+    if (!SCRIPTS_ON && isHerScript(r.pkg.id, r.pkg.script)) return { ok: false, reason: 'error', detail: 'Her scripts are off on this device' };
+    return engine.prepare(r);
+  },
   settle: (script) => (SCRIPTS_ON ? engine.settle(script) : Promise.resolve({ ok: false as const, detail: 'Her scripts are off on this device' })),
 };

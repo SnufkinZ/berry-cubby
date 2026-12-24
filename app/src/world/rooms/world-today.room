@@ -1,0 +1,336 @@
+<!-- World engine prototype (design_world_engine §7.3): a dock place with the user's real
+     tasks, a lamp that switches, a wooden fish and a plain button. -->
+<data>{"read":[],"write":["task"]}</data>
+<template blocks>
+  <art name="wall"><sheet legend="a=planks:walnut:2 b=planks:walnut:1 c=planks:birch" stretch="nine 1 3 1 3">
+aabcccbaa
+aabcccbaa
+aabcccbaa
+  </sheet></art>
+  <art name="window"><sheet legend="a=planks:walnut:1 b=planks:walnut:2 c=glass:clear">
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
+abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
+abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbcccccccccccccccccccbbcccccccccccccccccccbba
+abbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabba
+abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  </sheet></art>
+  <art name="sky" steps="0, 0.05, 0.5"><sheet legend="a=paint:inkblue b=paint:butter c=leaves:pine:0">
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaabaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+  </sheet><step at="0.05"><sheet legend="a=cloud:dawn b=cloud:pink c=grass:moss">
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaabbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaabbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+  </sheet></step><step at="0.5"><sheet legend="a=cloud:sky b=cloud:cream c=grass:mint">
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaabbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaabbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+aaaaaaaaaaaccccccccccccccaaacccccccccaaaaa
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+cccccccccccccccccccccccccccccccccccccccccc
+  </sheet></step></art>
+  <art name="shelf"><sheet legend="a=planks:walnut:3 b=planks:walnut:2 c=planks:walnut:1" stretch="nine 1 1 1 1">
+aaaaaaaaa
+bbbbbbbbb
+bbbbbbbbb
+ccccccccc
+  </sheet></art>
+  <art name="plant"><sheet legend="a=leaves:mint b=leaves:jade c=leaves:lime d=leaves:jade:1 e=brick:clay f=brick:clay:1">
+....aaaaa.......
+....aaaaa.......
+.bbbbbbcccccc...
+.bbbbbbcccccc...
+.bbbbbbcccccc...
+.bbddddddddcc...
+...dddddddd.....
+...dddddddd.....
+...dddddddd.....
+...dddddddd.....
+...eeeeeeee.....
+...eeeeeeee.....
+....ffffff......
+....ffffff......
+....ffffff......
+....ffffff......
+....ffffff......
+....ffffff......
+....ffffff......
+  </sheet></art>
+  <art name="lamp" steps="0, 1"><sheet legend="a=plaster:honey:4 b=plaster:honey:3 c=plaster:honey:1 d=paint:cream e=metal:brass f=metal:brass:0">
+...aaaaaaaaaa...
+...aaaaaaaaaa...
+..bbbbbbbbbbbb..
+..bbbbbbbbbbbb..
+.cccccccccccccc.
+.cccccccccccccc.
+..dddddddddddd..
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+.......ee.......
+....ffffffff....
+....ffffffff....
+................
+  </sheet><step at="1"><sheet legend="a=plaster:honey:4 b=plaster:honey:3 c=plaster:honey:1 d=glow:butter e=glow:honey f=metal:brass g=metal:brass:0">
+...aaaaaaaaaa...
+...aaaaaaaaaa...
+..bbbbbbbbbbbb..
+..bbbbbbbbbbbb..
+.cccccccccccccc.
+.cccccccccccccc.
+..dddddddddddd..
+....eeeeeeee....
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+.......ff.......
+....gggggggg....
+....gggggggg....
+................
+  </sheet></step></art>
+  <art name="mug"><sheet legend="a=paint:cream b=tile:marigold:3 c=tile:marigold:2 d=tile:marigold:1">
+aaaaaaaaaaa...
+bbbbbbbbbbb...
+bbbbbbbbbbb...
+bbbbbbbbbbbcc.
+bbbbbbbbbbb.c.
+bbbbbbbbbbb.c.
+bbbbbbbbbbb.c.
+bbbbbbbbbbbcc.
+bbbbbbbbbbb...
+bbbbbbbbbbb...
+ddddddddddd...
+ddddddddddd...
+  </sheet></art>
+  <art name="paper"><sheet legend="a=planks:birch:0 b=paint:cream" stretch="nine 1 1 1 1">
+aaaaaaa
+abbbbba
+abbbbba
+abbbbba
+abbbbba
+abbbbba
+abbbbba
+aaaaaaa
+  </sheet></art>
+  <art name="fish"><sheet legend="a=planks:walnut:2 b=planks:walnut:3 c=planks:walnut:0 d=planks:walnut:1">
+......................................
+......................................
+.......aaaaaaaaaaaaaaaaaaaaaaaa.......
+.......aabbbbbbbbbbbbbbbbbbaaaa.......
+.......aabbbbbbbbbbbbbbbbbbaaaa.......
+....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....
+....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....
+....aaaaaaaaaaaaaaaaaaaaaaacccaaaa....
+....aaaaaaaaaaaaaaaaaaaaaaacccaaaa....
+..aaaaaaaaaaaaaaaaaaaaaaaaacccaaaaaa..
+..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
+..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
+..aaaccccccccccccccccccccccccaaaaaaa..
+..addccccccccccccccccccccccccdddddda..
+..adddddddddddddddddddddddddddddddda..
+..adddddddddddddddddddddddddddddddda..
+...dddddddddddddddddddddddddddddddd...
+....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....
+.......aaddddddddddddddddddddaa.......
+.......aaddddddddddddddddddddaa.......
+......................................
+......................................
+......................................
+......................................
+  </sheet><state name="pressed" offset="0,1" /></art>
+  <art name="cushion"><sheet legend="a=felt:berry:3 b=felt:berry c=felt:berry:1">
+..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+..cccccccccccccccccccccccccccccccccccccccccc..
+  </sheet></art>
+  <page name="main" skin="wall" gap="3">
+    <canvas>
+      <stack art="sky" :art-value="$sky.daylight" depth="far" x="5" y="4" w="42" h="36" y-from="chrome" />
+      <stack art="window" x="3" y="2" w="46" h="40" y-from="chrome" />
+      <stack skin="shelf" anchor="end" x="0" y="44" w="66" h="4" y-from="chrome" />
+      <stack art="plant" anchor="end" x="48" y="25" w="16" h="19" y-from="chrome" />
+      <tap-area id="lamp" art="lamp" :art-value="lit ? 1 : 0" anchor="end" x="24" y="22" w="16" h="22" y-from="chrome" @tap="flip" />
+      <stack art="mug" anchor="end" x="4" y="32" w="14" h="12" y-from="chrome" />
+      <me anchor="end" x="6" y="50" w="21" h="21" y-from="chrome" />
+    </canvas>
+    <stack padding="4" gap="3">
+      <stack skin="paper">
+        <stack padding="3" gap="2">
+          <text-frame size="title" font="short">{{ t('rooms.world.today_title') }}</text-frame>
+          <text-frame colour="cocoa">{{ t('rooms.world.water', { count: cups }) }}</text-frame>
+          <button id="drink" @click="drink">{{ t('rooms.world.drink') }}</button>
+        </stack>
+      </stack>
+      <text-frame size="title" font="short">{{ t('rooms.today.focus_title') }}</text-frame>
+      <list gap="2">
+        <checkbox v-for="task in tasks" :key="task.id" :label="task.title" :checked="task.done" @change="setDone(task.id, $event)" />
+      </list>
+      <canvas>
+        <stack art="cushion" anchor="center" x="0" y="21" w="46" h="6" />
+        <tap-area id="fish" art="fish" anchor="center" x="0" y="0" w="38" h="24" @tap="strike" />
+      </canvas>
+      <text-frame colour="cocoa" align="center">{{ t('rooms.world.strikes', { count: strikes }) }}</text-frame>
+    </stack>
+  </page>
+</template>
+<script setup>
+const cups = useState('cups', 0)
+const lit = useState('lit', false)
+const strikes = useState('strikes', 0)
+const page = useQuery({ type: 'task', orderBy: [['id', 'desc']], limit: 5 })
+const tasks = computed(() => page.value?.items ?? [])
+function flip() { lit.value = !lit.value }
+function drink() { cups.value++ }
+function strike() { strikes.value++ }
+function setDone(id, done) { db.update('task', id, { done }) }
+</script>

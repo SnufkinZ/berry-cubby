@@ -35,6 +35,7 @@ export function DebugSettingsCard() {
           <Button tone="soft" onPress={() => router.push('/memory')}>{t('shell.memory_title', { name: herName })}</Button>
           <Button tone="soft" onPress={() => router.push('/prompts')}>{t('shell.prompts_title', { name: herName })}</Button>
           <Button tone="soft" onPress={() => router.push('/feel')}>{t('shell.feel_title')}</Button>
+          <Button tone="soft" onPress={() => router.push('/world')}>{t('shell.world_title')}</Button>
           {sharedFolder ? <Button tone="soft" onPress={() => router.push('/folder')}>{t('shell.folder_title')}</Button> : null}
           <Button tone="ghost" onPress={() => void turnOffDebug()}>{t('shell.debug_off')}</Button>
         </>

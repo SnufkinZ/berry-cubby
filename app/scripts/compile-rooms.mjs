@@ -17,7 +17,7 @@ const app = resolve(here, '..');
 const { compileRoom, emitModule } = await import('../src/template/compile.ts');
 
 /** Directories holding bundled rooms; each gets a generated/ folder beside its sources. */
-const ROOM_DIRS = ['src/dev/rooms', 'src/rooms'];
+const ROOM_DIRS = ['src/dev/rooms', 'src/rooms', 'src/world/rooms'];
 
 export function generate() {
   const files = new Map();

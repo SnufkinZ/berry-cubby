@@ -14,7 +14,7 @@ app/
 |-- eslint.config.js   # eslint-config-expo (run via `npx expo lint`)
 |-- LICENSE            # MIT license shipped with the Expo template
 |-- assets/            # icons, splash, favicon
-|-- modules/           # local Expo modules for the QuickJS engine, the Android body gesture area, pictures from the Android keyboard and a shared folder on Android
+|-- modules/           # local Expo modules for the QuickJS engine, the Android body gesture area, pictures from the Android keyboard, a shared folder and the frame record on Android
 |-- public/            # browser Worker and compiled WebAssembly
 |-- scripts/           # generate-showcase-tokens.mjs (showcase token block); compile-rooms.mjs (*.room -> generated/*.ts)
 `-- src/
@@ -33,6 +33,7 @@ app/
     |-- agent/         # showcase brain (design_agent): Mind, prompts/ (constitution, personas), runner/ (turn loop, moment), log/ (session log), model/ (adapters, record/replay), foundation/
     |-- time/          # appClock: the app's wall clock, which the demo sets
     |-- profile/       # the demo profile: its marker, database and prefixed storage
+    |-- world/         # world engine prototype: kept places, camera, touch on the UI thread, its test (debug mode only)
     |-- demo/          # the demo: script, recordings, the replay session, its bar
     `-- dev/           # development-only: component gallery, RoomsDemo, rooms/*.room (+ generated/)
 ...

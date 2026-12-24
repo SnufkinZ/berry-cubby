@@ -2,6 +2,10 @@
 
 Source: [design_renderer.md](../ui/design_renderer.md)
 
+## 0.3.12
+
+- §4.6: `compile-rooms.mjs` also compiles `app/src/world/rooms/`.
+
 ## 0.3.11
 
 - §5.1: a block page in the shell waits on the lit colour of its wall. Measured text sizes are remembered between visits.

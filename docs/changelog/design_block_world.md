@@ -2,6 +2,10 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.7.4
+
+- §4.3: `boards` takes `tones`, whole boards a stop lighter or darker. Existing packs draw as before.
+
 ## 0.7.3
 
 - §5.9.1: the shadow march reads every row or column it crosses once. Its widening steps used to skip thin edges, which drew stripes.

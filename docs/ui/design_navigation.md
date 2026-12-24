@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.9.2
+> **Version:** 0.9.3
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -149,6 +149,7 @@ A base entry whose page is gone shows the room's first page.
 | `/memory`, `/prompts` | What she remembers, and her prompts to reword; in debug mode only (design_agent §4.9) | Pushed |
 | `/folder` | A check of the shared-folder module on a phone, in debug mode and on Android only; it goes once she can use a folder ([plan_obsidian.md](../in_process/plan_obsidian.md) §9) | Pushed |
 | `/feel` | The speed test, in debug mode only. Its standard test walks through the dock by itself; she is not told of those visits, and Chat is left out while something there is unread ([plan_feel.md](../in_process/plan_feel.md) §0) | Pushed |
+| `/world` | The prototype of the world engine, in debug mode only. Its rooms are its own; it shows and changes the user's real tasks ([design_world_engine.md](design_world_engine.md) §7.3) | Pushed |
 | `/dev` | Component gallery and sample rooms; the block canvas demo, sample block pages and the shader spike (tabs) | Pushed; development builds only |
 
 The floating dialog is not a route: it overlays whatever is on top and closes

@@ -113,6 +113,10 @@ export function patternOffset(rule: PatternRule | undefined, x: number, y: numbe
         const gx = b.start + 1 + Math.floor(unit(b.k, row, seed + 27) * Math.max(1, b.l - 1 - gl));
         if (ry === gy && x >= gx && x < gx + gl) return 1;
       }
+      if (rule.tones) {
+        const u = unit(b.k, row, seed + 33);
+        return u < rule.tones ? -1 : u > 1 - rule.tones ? 1 : 0;
+      }
       return 0;
     }
     case 'facets':
@@ -154,7 +158,7 @@ export function patternOffsets(rule: PatternRule | undefined): number[] {
     case 'planks':
       return [-1, 0, 1];
     case 'boards':
-      return [...new Set([0, rule.seam, ...(rule.grain ? [1] : [])])].sort();
+      return [...new Set([0, rule.seam, ...(rule.grain ? [1] : []), ...(rule.tones ? [-1, 1] : [])])].sort();
     case 'facets':
       return [-1, 0, 1];
     case 'pockets':

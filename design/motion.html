@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>BerryCubby · 动画样品</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body { background: #EADCC9; color: #4A2F3A; font: 600 15px/1.4 Nunito, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    display: flex; gap: 40px; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; }
+  #phone { position: relative; width: 390px; height: 780px; overflow: hidden; border-radius: 40px; background: #EBC7A8; touch-action: none; cursor: grab;
+    box-shadow: 0 0 0 9px #3B2A34, 0 24px 60px rgba(70,40,30,.35); }
+  #phone.held { cursor: grabbing; }
+  #world, .room, .layer, #fx, #dim { position: absolute; inset: 0; }
+  #world { transform-origin: 50% 40%; will-change: transform; }
+  .room { overflow: hidden; will-change: transform; }
+  canvas { image-rendering: pixelated; display: block; position: absolute; top: 0; left: 0; }
+  #fx { pointer-events: none; z-index: 40; }
+  #dim { background: #2B1A22; opacity: 0; pointer-events: none; z-index: 10; }
+  .ctl { position: absolute; cursor: pointer; }
+  .btn, .card { border: 3px solid #B5653F; background: #E9A06B; color: #4A2436; box-shadow: inset 0 3px 0 #F3BE90, inset 0 -3px 0 #CF8150, 0 6px 0 #B98A6C;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .card { background: #D9A3A0; border-color: #A86A6C; box-shadow: inset 0 3px 0 #E9C0BB, inset 0 -3px 0 #BE8583, 0 6px 0 #B98A6C; }
+  .paper { position: absolute; background: #FBEFD2; border: 3px solid #D9BE92; box-shadow: 0 6px 0 #CBA581; }
+  .task { position: absolute; left: 0; height: 42px; width: 100%; background: #FFF8E6; border: 3px solid #E3CC9F; display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 15px; will-change: transform; }
+  .box { width: 21px; height: 21px; border: 3px solid #8A5A48; background: #FFFDF6; position: relative; flex: none; }
+  .box i { position: absolute; inset: 0; background: #6DBE8A; transform: scale(0); }
+  .task.done span { opacity: .45; text-decoration: line-through; }
+  h2 { font-size: 21px; font-weight: 800; }
+  small { font-weight: 600; opacity: .75; font-size: 13px; }
+  .abs { position: absolute; }
+  #sub { position: absolute; inset: 0; z-index: 20; display: none; will-change: transform, clip-path; }
+  #sub .face { position: absolute; background: #D9A3A0; display: flex; align-items: center; justify-content: center; }
+  #sheet { position: absolute; left: 0; right: 0; top: 0; height: 100%; z-index: 24; will-change: transform; transform: translateY(100%); background: #F6E6C8; border-top: 3px solid #D9BE92; }
+  #sheet .grip { width: 48px; height: 6px; margin: 12px auto 18px; background: #C9A981; }
+  #sheet input { display: block; width: 342px; margin: 0 24px 16px; height: 48px; border: 3px solid #D9BE92; background: #FFFBEF; padding: 0 12px; font: inherit; color: inherit; outline: none; border-radius: 0; user-select: text; -webkit-user-select: text; }
+  #sheet input:focus { border-color: #7A52A3; }
+  #dock { position: absolute; left: 20px; right: 20px; bottom: 22px; height: 64px; border-radius: 32px; z-index: 15; will-change: transform;
+    background: linear-gradient(rgba(255,252,246,.52), rgba(255,248,236,.34)); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(120,70,50,.18), inset 0 0 0 1px rgba(255,255,255,.35), 0 12px 28px rgba(90,50,30,.22), 0 2px 5px rgba(90,50,30,.18); }
+  #drop { position: absolute; inset: 0; width: 350px; height: 64px; overflow: visible; pointer-events: none; }
+  #body { filter: drop-shadow(0 1px 1px rgba(110,60,40,.28)) drop-shadow(0 6px 9px rgba(110,60,40,.24)); }
+  #dock .tab { position: absolute; top: 8px; width: 48px; height: 48px; cursor: pointer; }
+  #dock .tab canvas { will-change: opacity; }
+  #her { position: absolute; left: 0; top: 0; z-index: 12; will-change: transform; pointer-events: none; }
+  .bubble { position: absolute; padding: 10px 14px; border-radius: 16px; font-size: 14px; max-width: 250px; background: #fff; border: 2px solid #F2768C; }
+  .bubble.me { background: #7A52A3; color: #fff; border: 0; right: 18px; }
+  #back { position: absolute; left: 16px; top: 18px; width: 44px; height: 44px; display: grid; place-items: center; font-size: 22px; border-radius: 50%; z-index: 3; background: rgba(255,252,246,.75); }
+  aside { width: 320px; font-size: 14px; }
+  aside h1 { font-size: 20px; margin-bottom: 6px; }
+  aside p { margin-bottom: 14px; font-weight: 500; }
+  aside ul { padding-left: 18px; margin-bottom: 18px; font-weight: 500; }
+  aside li { margin-bottom: 5px; }
+  fieldset { border: 0; margin-bottom: 14px; padding: 0; }
+  legend { margin-bottom: 6px; }
+  fieldset div { display: flex; gap: 6px; flex-wrap: wrap; }
+  aside button, #gear { font: inherit; font-size: 13px; border: 0; border-radius: 16px; padding: 7px 13px; background: #FFF7E8; color: #5F3D84; cursor: pointer; }
+  aside button[aria-pressed=true] { background: #7A52A3; color: #fff; }
+  aside button:focus-visible, #gear:focus-visible { outline: 3px solid #7A52A3; outline-offset: 2px; }
+  #gear { display: none; }
+  @media (max-width: 800px) {
+    body { display: block; overflow: hidden; background: #EBC7A8; }
+    #phone { border-radius: 0; box-shadow: none; transform-origin: 0 0; }
+    #gear { display: block; position: fixed; right: 12px; top: max(12px, env(safe-area-inset-top)); z-index: 60; opacity: .85; }
+    aside { display: none; position: fixed; inset: auto 0 0 0; width: auto; z-index: 59; background: #EADCC9; padding: 18px 18px 28px; border-radius: 20px 20px 0 0; }
+    aside.open { display: block; }
+    aside ul { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="phone">
+  <div id="world"></div>
+  <div id="dim"></div>
+  <canvas id="her"></canvas>
+  <div id="dock"><svg id="drop" viewBox="0 0 350 64" aria-hidden="true">
+    <defs>
+      <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="60"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#FFF9F1"/><stop offset="1" stop-color="#FFE9DC"/></linearGradient>
+    </defs>
+    <g id="body" fill="url(#water)"><circle/><circle/><path/></g>
+    <g id="shine" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"><path/><path/></g>
+  </svg></div>
+  <div id="sub"></div>
+  <div id="sheet"><div class="grip"></div><input id="text" placeholder="比如：买牛奶" maxlength="16"><div class="ctl btn" id="save" style="left:24px;top:104px;width:342px;height:46px">保存</div></div>
+  <canvas id="fx"></canvas>
+</div>
+<button id="gear">设置</button>
+<aside>
+  <h1>动画样品</h1>
+  <p>只看手感和衔接，不代表手机上的速度。</p>
+  <ul>
+    <li>左右划：换房间。划到一半可以停住、划回去</li>
+    <li>连点导航栏：镜头直接改去新的房间</li>
+    <li>点「喝水」：牌子放大成页面。往右划：缩回去</li>
+    <li>点「加一项」：抽屉拉出来，可以拖住。保存后任务跳进清单</li>
+    <li>勾任务、敲木鱼</li>
+  </ul>
+  <fieldset data-key="parallax"><legend>远近视差</legend><div><button value="0">没有</button><button value="0.05">很轻</button><button value="0.14">明显</button></div></fieldset>
+  <fieldset data-key="response"><legend>镜头的感觉</legend><div><button value="0.3">利落</button><button value="0.42">适中</button><button value="0.6">柔和</button></div></fieldset>
+  <fieldset data-key="raise"><legend>导航栏的水滴</legend><div><button value="0">在条里</button><button value="12">凸起来</button></div></fieldset>
+  <fieldset data-key="speed"><legend>播放速度</legend><div><button value="1">正常</button><button value="0.2">慢放，看细节</button></div></fieldset>
+</aside>
+<script>
+'use strict';
+// On a phone the sample fills the screen, whatever its height.
+const W = 390, H = innerWidth <= 800 ? Math.round(Math.min(900, Math.max(700, 390 * innerHeight / innerWidth)) / 3) * 3 : 780, B = 3, BW = W / B, BH = H / B;
+const $ = (s, r = document) => r.querySelector(s);
+const phone = $('#phone'), world = $('#world'), dim = $('#dim'), dock = $('#dock'), sub = $('#sub'), sheet = $('#sheet'), input = $('#text');
+const opt = { parallax: 0, response: 0.42, speed: 1, raise: 0 };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ── blocks ────────────────────────────────────────────────────────────────
+function art(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; c.style.width = w * B + 'px'; c.style.height = h * B + 'px';
+  const g = c.getContext('2d'); draw((x, y, a, b, col) => { g.fillStyle = col; g.fillRect(x, y, a, b); }, g); return c;
+}
+const noise = (x, y) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+function planks(p, w, h, tones, seam) {
+  for (let y = 0, r = 0; y < h; y += 7, r++) for (let x = -Math.floor(noise(r, 3) * 30); x < w;) {
+    const l = 18 + Math.floor(noise(x, r) * 22); p(x, y, l, 7, tones[Math.floor(noise(r, x) * tones.length)]); p(x, y + 6, l, 1, seam); p(x + l - 1, y, 1, 7, seam); x += l;
+  }
+}
+/** Light and shade are painted into the still picture once. */
+function sun(g, x, y, w, len, slant) {
+  g.save(); g.globalCompositeOperation = 'soft-light';
+  for (let i = 0; i < len; i++) { g.fillStyle = `rgba(255,236,170,${0.75 * (1 - i / len)})`; g.fillRect(x + i * slant, y + i, w, 1); }
+  g.restore();
+}
+const shade = (g, x, y, w, h, a = .16) => { g.fillStyle = `rgba(90,45,40,${a})`; g.fillRect(x, y, w, h); };
+const lamp = (p, x, y) => { p(x + 2, y, 10, 2, '#8FD0C0'); p(x + 1, y + 2, 12, 2, '#7CC1B1'); p(x, y + 4, 14, 2, '#6BB0A1'); p(x + 1, y + 6, 12, 1, '#FFF0B8'); p(x + 6, y + 7, 2, 12, '#5C9C90'); p(x + 3, y + 19, 8, 2, '#4F8A80'); };
+const plant = (p, x, y) => { [[4, 0, 5, 3], [1, 2, 6, 4], [7, 2, 6, 4], [3, 5, 8, 5]].forEach(([a, b, c, d], i) => p(x + a, y + b, c, d, ['#6FBF6B', '#58A85B', '#7FCB74', '#4E9A55'][i])); p(x + 3, y + 10, 8, 2, '#C96F4C'); p(x + 4, y + 12, 6, 6, '#B95F40'); };
+const shelf = (p, g, x, y, w) => { shade(g, x, y + 4, w, 3); p(x, y, w, 3, '#A8623F'); p(x, y, w, 1, '#C98056'); p(x, y + 3, w, 1, '#7E4630'); };
+function windowArt(p, x, y, w, h) {
+  p(x - 3, y - 3, w + 6, h + 6, '#8C5237'); for (let i = 0; i < h; i++) p(x, y + i, w, 1, ['#BFE3F5', '#CDEAF3', '#E3F1EA', '#F9EFD2'][Math.floor(i / h * 4)]);
+  p(x + 5, y + 6, 12, 4, '#FFFFFF'); p(x + 9, y + 4, 6, 2, '#FFFFFF'); p(x, y + h - 6, w, 6, '#8FC58B'); p(x + 10, y + h - 9, 14, 3, '#7DB77C');
+  p(x + Math.floor(w / 2) - 1, y, 2, h, '#8C5237'); p(x, y + Math.floor(h / 2) - 1, w, 2, '#8C5237');
+}
+const post = (p) => { p(0, 0, 3, BH, '#9A5B3D'); p(2, 0, 1, BH, '#7E4630'); p(BW - 3, 0, 3, BH, '#B36F4B'); p(BW - 3, 0, 1, BH, '#7E4630'); };
+
+// ── rooms ─────────────────────────────────────────────────────────────────
+const M = 24; // spare wall on both sides, for the parallax
+const TONES = { today: [['#EFCFB2', '#EBC8A9', '#F2D5BA'], '#DDB491'], her: [['#EBC3C0', '#E6BBB8', '#EFCBC7'], '#D5A3A1'], timer: [['#E8D3A6', '#E3CB9A', '#ECD9B1'], '#CFB581'] };
+function room(id, wall, mid, near) {
+  const el = document.createElement('div'); el.className = 'room';
+  const layers = {
+    far: art(BW + 2 * M, BH, (p, g) => { planks(p, BW + 2 * M, BH, ...TONES[id]); wall?.((x, y, a, b, c) => p(x + M, y, a, b, c), g); }),
+    mid: Object.assign(document.createElement('div'), { className: 'layer' }),
+    near: art(BW + 2 * M, BH, (p, g) => near?.((x, y, a, b, c) => p(x + M, y, a, b, c), g)),
+  };
+  layers.far.style.left = layers.near.style.left = -M * B + 'px'; layers.near.style.pointerEvents = 'none';
+  layers.mid.append(art(BW, BH, (p, g) => { mid?.(p, g); post(p); }));
+  el.append(layers.far, layers.mid, layers.near); world.append(el);
+  return { id, el, ...layers };
+}
+const rooms = [
+  room('today', (p, g) => { windowArt(p, 8, 18, 40, 34); sun(g, 34, 56, 40, 90, .55); },
+    (p, g) => { shelf(p, g, 58, 58, 66); plant(p, 64, 40); lamp(p, 82, 37); p(104, 46, 12, 12, '#F6E3A8'); p(104, 44, 12, 2, '#A8623F'); }, (p) => { const x = BW - 22, y = BH - 46; [[8, 0, 8, 10], [0, 8, 10, 8], [14, 7, 11, 8], [4, 15, 9, 9], [12, 14, 9, 10], [7, 22, 10, 6]].forEach(([a, b, w, h], i) => { const c = ['#6FBF6B', '#4E9A55', '#7FCB74', '#58A85B', '#6FBF6B', '#458A4C'][i]; p(x + a, y + b, w, h, c); p(x + a + 1, y + b, w - 2, 1, '#A5DB95'); }); p(x + 2, y + 28, 20, 4, '#D9805A'); p(x + 4, y + 32, 16, 14, '#B95F40'); p(x + 4, y + 32, 3, 14, '#D07650'); }),
+  room('her', (p, g) => { windowArt(p, 78, 20, 38, 34); sun(g, 86, 58, 38, 90, -.5); },
+    (p, g) => { shelf(p, g, 8, 40, 54); ['#7A52A3', '#E5506D', '#6DBE8A', '#F2C14E', '#7DAEE0', '#B8344F'].forEach((c, i) => p(12 + i * 6, 26 + (i % 3), 5, 14 - (i % 3), c)); plant(p, 48, 22);
+      p(20, 150, 90, 14, '#D66B7C'); p(20, 150, 90, 2, '#F2A0AA'); for (let i = 0; i < 90; i += 4) p(20 + i, 164, 2, 3, '#F6D9C8'); lamp(p, 104, 128); shade(g, 20, 167, 90, 3); }, null),
+  room('timer', (p, g) => { sun(g, 20, 0, 50, 110, .4); },
+    (p, g) => { p(46, 22, 38, 38, '#8C5237'); p(49, 25, 32, 32, '#FFF8E6'); p(64, 30, 2, 12, '#4A2436'); p(64, 40, 10, 2, '#E5506D'); [[64, 26], [64, 54], [50, 40], [78, 40]].forEach(([x, y]) => p(x, y, 2, 2, '#8C5237')); shelf(p, g, 16, 176, 98); }, null),
+];
+const chat = document.createElement('div'); chat.className = 'room'; chat.style.background = '#F7F1E6';
+chat.innerHTML = '<h2 class="abs" style="left:20px;top:26px">Chat</h2><div class="bubble" style="left:18px;top:430px">今天想从哪件事开始？</div><div class="bubble me" style="top:494px">先喝水</div><div class="bubble" style="left:18px;top:552px">好，我把杯子放你手边</div>';
+world.append(chat); rooms.push({ id: 'chat', el: chat });
+const N = rooms.length;
+
+const put = (parent, html) => { const t = document.createElement('div'); t.innerHTML = html; const el = t.firstElementChild; parent.append(el); return el; };
+const today = rooms[0].mid, her = rooms[1].mid, timer = rooms[2].mid;
+put(today, '<div class="paper" style="left:18px;top:214px;width:354px;height:138px"><h2 style="margin:10px 14px">日常习惯</h2></div>');
+const CARDS = [['喝水｜每天 2 升', '喝水', ['每天 2 升，约 8 杯', '上午、午餐前后、下午各分两杯', '水放手边，小口慢慢喝']], ['休息｜起身远眺', '起身远眺', ['坐下时设 20 分钟计时', '看约 6 米外的东西 20 秒', '眨眨眼，松松肩膀']]];
+CARDS.forEach((c, i) => { const el = put(today, `<div class="ctl card" style="left:30px;top:${262 + i * 44}px;width:330px;height:36px">${c[0]} ›</div>`); el.card = c; });
+put(today, '<h2 class="abs" style="left:24px;top:368px">现在要做</h2>');
+const list = put(today, '<div class="abs" style="left:18px;top:404px;width:354px;height:0"></div>');
+const add = put(today, '<div class="ctl btn" style="left:18px;top:0;width:354px;height:44px">加一项</div>');
+const water = put(her, '<div class="ctl btn" style="left:24px;top:560px;width:342px;height:48px">给植物浇水</div>');
+const count = put(her, '<div class="abs" style="left:0;width:100%;top:524px;text-align:center">浇过 9 次水</div>');
+['一分钟', '五分钟'].forEach((t, i) => put(timer, `<div class="ctl btn" style="left:${48 + i * 154}px;top:240px;width:140px;height:48px">${t}</div>`));
+const fish = put(timer, '<div class="ctl" id="fish" style="left:141px;top:462px;width:108px;height:66px"></div>');
+fish.append(art(36, 22, (p) => { p(6, 2, 24, 18, '#A5613D'); p(3, 5, 30, 13, '#A5613D'); p(1, 9, 34, 7, '#93532F'); p(8, 3, 18, 3, '#C98056'); p(4, 12, 24, 2, '#4E2A1C'); p(26, 7, 3, 3, '#4E2A1C'); p(8, 19, 20, 2, '#7E4630'); }));
+const strikes = put(timer, '<div class="abs" style="left:0;width:100%;top:552px;text-align:center">木鱼 0</div>');
+
+// ── springs: critically damped, so nothing overshoots unless asked ─────────
+const springs = new Set();
+function spring(x, response = .32, bounce = 0) { const s = { x, v: 0, to: x, response, bounce, held: false }; springs.add(s); return s; }
+function step(s, dt) {
+  if (s.held) return true;
+  const w = 2 * Math.PI / (s.response), c = 2 * w * (1 - s.bounce);
+  for (let i = 0; i < 4; i++) { const h = dt / 4; s.v += (w * w * (s.to - s.x) - c * s.v) * h; s.x += s.v * h; }
+  if (Math.abs(s.to - s.x) < 5e-4 && Math.abs(s.v) < 5e-3) { s.x = s.to; s.v = 0; return false; } return true;
+}
+const cam = spring(0), page = spring(0, .4), drawer = spring(0, .38);
+let settled = 0;
+
+// ── tasks ─────────────────────────────────────────────────────────────────
+const ROW = 48; let tasks = [];
+function addTask(text, from) {
+  const el = put(list, '<div class="task ctl"><div class="box"><i></i></div><span></span></div>'); $('span', el).textContent = text;
+  const t = { el, y: spring(0, .36, .18), fly: spring(from ? 1 : 0, .5), from, tick: spring(0, .22, .45), done: false }; el.task = t;
+  if (from) { t.fly.to = 0; tasks.unshift(t); } else tasks.push(t);
+  if (tasks.length > 4) { const old = tasks.pop(); [old.y, old.fly, old.tick].forEach((s) => springs.delete(s)); old.el.remove(); }
+  tasks.forEach((k, i) => { k.y.to = i * ROW; if (k === t) k.y.x = k.y.to; });
+  addY.to = 404 + tasks.length * ROW + 6;
+}
+const addY = spring(404, .36, .18);
+['给妈妈打电话', '把书还了'].forEach((t) => addTask(t)); addY.x = addY.to;
+
+// ── her: one figure for the whole home ────────────────────────────────────
+const SPOTS = [[318, 142], [186, 390], [44, 462], [200, 700]];
+const figure = art(24, 26, (p) => { p(11, 0, 6, 2, '#58A85B'); p(9, 2, 4, 3, '#6FBF6B'); p(6, 4, 12, 20, '#F2768C'); p(3, 7, 18, 14, '#F2768C'); p(1, 10, 22, 8, '#F2768C'); p(5, 6, 5, 3, '#FFB3BF'); p(7, 12, 2, 3, '#3B2A47'); p(15, 12, 2, 3, '#3B2A47'); p(4, 16, 3, 2, '#FFC5CE'); p(17, 16, 3, 2, '#FFC5CE'); p(10, 17, 4, 1, '#3B2A47'); p(7, 24, 3, 2, '#C9506A'); p(14, 24, 3, 2, '#C9506A'); });
+figure.id = 'her'; $('#her').replaceWith(figure);
+const walk = { at: 0, x: SPOTS[0][0], y: SPOTS[0][1], o: 1, to: 0 };
+let herX = walk.x, herY = walk.y, herO = 1;
+function setOff(to) { if (to === walk.to) return; Object.assign(walk, { at: cam.x, x: herX, y: herY, o: herO, to }); }
+function placeHer() {
+  const span = walk.to - walk.at, p = Math.abs(span) < 1e-3 ? 1 : clamp((cam.x - walk.at) / span, 0, 1);
+  const [x, y] = SPOTS[walk.to], far = Math.abs(x - walk.x) + 260 * Math.abs(span);
+  herX = lerp(walk.x, x, p); herY = lerp(walk.y, y, p); herO = lerp(walk.o, walk.to === 3 ? 0 : 1, p);
+  const hop = p > 0 && p < 1 && !calm ? Math.abs(Math.sin(p * far / 42 * Math.PI)) * 12 : 0;
+  figure.style.transform = `translate(${herX - 36}px,${herY - hop + 40 - drawer.x * 30}px) scale(${1 + hop * .004},${1 - hop * .002})`;
+  figure.style.opacity = herO * (1 - clamp(Math.max(page.x, drawer.x) * 2.5, 0, 1));
+}
+
+// ── dock ──────────────────────────────────────────────────────────────────
+const INNER = 350, slot = (i) => 8 + (INNER - 16) * (i + .5) / N;
+const ICON = [
+  ['......#......', '.#....#....#.', '..#.......#..', '....#####....', '...#oo####...', '...#o#####...', '##.#######.##', '...#######...', '...#######...', '....#####....', '..#.......#..', '.#....#....#.', '......#......'],
+  ['..###...###..', '.#####.#####.', '##oo#########', '##o##########', '#############', '.###########.', '..#########..', '...#######...', '....#####....', '.....###.....', '......#......'],
+  ['....#####....', '..#########..', '.#####o#####.', '.#####o#####.', '######o######', '######o######', '######oooo###', '#############', '#############', '.###########.', '.###########.', '..#########..', '....#####....'],
+  ['..#########..', '.###########.', '#############', '#############', '##oo#oo#oo###', '##oo#oo#oo###', '#############', '.###########.', '..#########..', '..###........', '..##.........']];
+const ACTIVE = ['#E58A2B', '#E5506D', '#7A52A3', '#3F8F6B'];
+/** Two pixels a block, centred by what is drawn and not by its box. */
+function icon(rows, ink, light) {
+  const c = art(rows[0].length, rows.length, (p) => rows.forEach((row, y) => [...row].forEach((k, x) => k !== '.' && p(x, y, 1, 1, k === 'o' ? light : ink))));
+  Object.assign(c.style, { width: rows[0].length * 2 + 'px', height: rows.length * 2 + 'px', left: 24 - rows[0].length + 'px', top: 24 - rows.length + 'px' }); return c;
+}
+const tabs = ICON.map((rows, i) => {
+  const el = put(dock, '<div class="tab"></div>'); el.style.left = slot(i) - 24 + 'px'; el.tab = i;
+  el.rest = icon(rows, '#76503F', '#F7E3CF'); el.lit = icon(rows, ACTIVE[i], '#FFF6E8'); el.append(el.rest, el.lit); return el;
+});
+
+// ── the drop: a head that runs ahead, a tail that lets go last, water between ──
+const R = 26, head = spring(0, .3), tail = spring(0, .5, .12);
+const [headEl, tailEl, neckEl] = $('#body').children, shines = $('#shine').children;
+const ease = (t) => t * t * (3 - 2 * t);
+/** Under the finger the drop is a function of the camera, so it stretches and draws back with it. */
+function dropUnder(x) {
+  const i = Math.floor(x), f = x - i;
+  return [i + ease(clamp(f / .62, 0, 1)), i + ease(clamp((f - .38) / .62, 0, 1))];
+}
+function aimDrop() {
+  if (cam.held) { [head.to, tail.to] = dropUnder(clamp(cam.x, 0, N - 1)); if (cam.x < walk.at) [head.to, tail.to] = [tail.to, head.to]; head.response = tail.response = .1; }
+  else { head.to = tail.to = cam.to; head.response = opt.response * .72; tail.response = opt.response * 1.2; }
+}
+/** The water between two round drops; nothing once they are too far apart. */
+function neck(x1, r1, x2, r2, y) {
+  const d = Math.abs(x2 - x1), gap = d - r1 - r2, reach = 26;
+  if (d <= Math.abs(r1 - r2) + .5 || gap > reach) return '';
+  const v = .56 * (1 - .75 * clamp(gap / reach, 0, 1)), a = x2 > x1 ? 0 : Math.PI, P = Math.PI;
+  const over = d < r1 + r2, u1 = over ? Math.acos((r1 * r1 + d * d - r2 * r2) / (2 * r1 * d)) : 0, u2 = over ? Math.acos((r2 * r2 + d * d - r1 * r1) / (2 * r2 * d)) : 0;
+  const most = Math.acos((r1 - r2) / d), t1 = u1 + (most - u1) * v, t2 = P - u2 - (P - u2 - most) * v;
+  const on = (x, r, t) => [x + r * Math.cos(t), y + r * Math.sin(t)];
+  const p1 = on(x1, r1, a + t1), p2 = on(x1, r1, a - t1), p3 = on(x2, r2, a + t2), p4 = on(x2, r2, a - t2);
+  const k = Math.min(v * 2.4, Math.hypot(p1[0] - p3[0], p1[1] - p3[1]) / (r1 + r2)) * Math.min(1, d * 2 / (r1 + r2));
+  const h = (q, t, r) => [q[0] + r * k * Math.cos(t), q[1] + r * k * Math.sin(t)];
+  const h1 = h(p1, a + t1 - P / 2, r1), h2 = h(p2, a - t1 + P / 2, r1), h3 = h(p3, a + t2 + P / 2, r2), h4 = h(p4, a - t2 - P / 2, r2);
+  return `M${p1}C${h1} ${h3} ${p3}L${p4}C${h4} ${h2} ${p2}Z`;
+}
+function drawDrop() {
+  const x1 = slot(head.x), x2 = slot(tail.x), d = Math.abs(x1 - x2), y = 32 - opt.raise;
+  // The same water in two drops: the farther apart, the smaller, the tail most.
+  const pull = clamp(d / 84, 0, 1), r1 = R * (1 - .17 * pull), r2 = R * (1 - .5 * pull);
+  const set = (el, x, r) => { el.setAttribute('cx', x); el.setAttribute('cy', y); el.setAttribute('r', r); };
+  set(headEl, x1, r1); set(tailEl, x2, r2); neckEl.setAttribute('d', neck(x1, r1, x2, r2, y));
+  [[x1, r1], [x2, r2]].forEach(([x, r], i) => { const q = r - 5; shines[i].setAttribute('d', `M${x - q * .94} ${y - q * .34}A${q} ${q} 0 0 1 ${x - q * .34} ${y - q * .94}`); shines[i].style.opacity = i ? clamp(d / 20, 0, 1) : 1; });
+  tabs.forEach((t, i) => {
+    const c = slot(i), k = clamp(Math.max((r1 + 8 - Math.abs(c - x1)) / 22, (r2 + 8 - Math.abs(c - x2)) / 22), 0, 1);
+    t.lit.style.opacity = k; t.rest.style.opacity = 1 - k;
+    // The icon stands in the middle of the drop: raised as far as the drop is.
+    t.style.transform = `translateY(${-opt.raise * k}px) scale(${1 + .1 * k})`;
+  });
+}
+
+// ── a subpage grows out of what was tapped ────────────────────────────────
+let source = null;
+function openPage(el) {
+  const [face, title, lines] = el.card; source = { el, x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+  sub.replaceChildren(art(BW, BH, (p, g) => { planks(p, BW, BH, ...TONES.today); sun(g, 10, 0, 60, 120, .4); }));
+  put(sub, `<div class="paper" style="left:18px;top:84px;width:354px;height:210px;padding:16px 18px"><h2 style="margin-bottom:10px">${title}</h2>${lines.map((l) => `<p style="margin-bottom:8px">${l}</p>`).join('')}</div>`);
+  put(sub, '<div class="ctl" id="back">←</div>');
+  source.edge = put(sub, '<div class="abs" style="border:4px solid #A86A6C;pointer-events:none"></div>');
+  source.face = put(sub, `<div class="face">${face} ›</div>`);
+  page.to = 1; wake();
+}
+function drawPage() {
+  const p = clamp(page.x, 0, 1), on = p > .001 && source; sub.style.display = on ? 'block' : 'none';
+  if (!source) return; source.el.style.visibility = on ? 'hidden' : '';
+  if (!on) return;
+  const r = { x: lerp(source.x, 0, p), y: lerp(source.y, 0, p), w: lerp(source.w, W, p), h: lerp(source.h, H, p) };
+  const ty = (source.y - 84) * (1 - p) ** 1.4;
+  // It belongs to the first room and leaves with it.
+  sub.style.transform = `translate(${-cam.x * W}px,${ty}px)`;
+  sub.style.clipPath = `inset(${r.y - ty}px ${W - r.x - r.w}px ${H - (r.y - ty) - r.h}px ${r.x}px)`;
+  const box = { left: r.x + 'px', top: r.y - ty + 'px', width: r.w + 'px', height: r.h + 'px' };
+  Object.assign(source.face.style, box, { opacity: clamp(1 - p * 3.2, 0, 1) }); Object.assign(source.edge.style, box, { opacity: clamp((1 - p) * 8, 0, 1) });
+}
+
+// ── effects: whole blocks ─────────────────────────────────────────────────
+const fx = $('#fx'); fx.width = W; fx.height = H; const fg = fx.getContext('2d'); let bits = [];
+function burst(x, y, colours, n = 12) { if (calm) return; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 60 + Math.random() * 120; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: .5 + Math.random() * .25, c: colours[i % colours.length] }); } }
+function drawBits(dt) { fg.clearRect(0, 0, W, H); bits = bits.filter((b) => (b.life -= dt) > 0); for (const b of bits) { b.vy += 420 * dt; b.x += b.vx * dt; b.y += b.vy * dt; fg.fillStyle = b.c; const s = B * (b.life < .15 ? 1 : 2); fg.fillRect(Math.round(b.x), Math.round(b.y), s, s); } return bits.length > 0; }
+
+// ── one frame ─────────────────────────────────────────────────────────────
+let running = false, last = 0;
+function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+function frame(now) {
+  const dt = Math.min(.034, (now - last) / 1000) * opt.speed; last = now;
+  cam.response = opt.response; aimDrop(); let busy = false;
+  for (const s of springs) if (s.held || s.x !== s.to || s.v) busy = step(s, dt) || busy;
+  rooms.forEach((r, i) => {
+    const d = i - cam.x, shown = Math.abs(d) < 1; r.el.style.visibility = shown ? 'visible' : 'hidden'; if (!shown) return;
+    r.el.style.transform = `translateX(${d * W}px)`;
+    if (r.far) { const s = clamp(d, -1, 1) * W * opt.parallax; r.far.style.transform = `translateX(${-clamp(s, -M * B, M * B)}px)`; r.near.style.transform = `translateX(${clamp(s, -M * B, M * B)}px)`; }
+  });
+  drawDrop();
+  if (!cam.held) setOff(cam.to);
+  placeHer(); drawPage();
+  const cover = clamp(Math.max(page.x, drawer.x), 0, 1);
+  dock.style.transform = `translateY(${cover * 110}px)`;
+  world.style.transform = `scale(${1 - .045 * clamp(drawer.x, 0, 1) - .02 * clamp(page.x, 0, 1)})`;
+  dim.style.opacity = .34 * clamp(drawer.x, 0, 1) + .12 * clamp(page.x, 0, 1);
+  sheet.style.transform = `translateY(${H - (H - 300) * drawer.x}px)`;
+  add.style.top = addY.x + 'px';
+  for (const t of tasks) {
+    const f = t.fly.x, arc = Math.sin(clamp(f, 0, 1) * Math.PI) * -70;
+    t.el.style.transform = `translate(${t.from ? t.from.x * f : 0}px,${t.y.x + (t.from ? (t.from.y - t.y.x) * f + arc : 0)}px) scale(${1 + .05 * Math.sin(clamp(f, 0, 1) * Math.PI)})`;
+    t.el.style.zIndex = f > .01 ? 5 : ''; $('i', t.el).style.transform = `scale(${t.tick.x})`;
+    if (t.from && f < .03 && !t.landed) { t.landed = true; burst(60, 404 + t.y.x + 40, ['#E3CC9F', '#CBA581'], 8); }
+  }
+  for (const p of pressed) { p.el.style.transform = p.fish ? `scale(${1 + .1 * p.s.x},${1 - .22 * p.s.x})` : `translateY(${calm ? 0 : p.s.x * B}px)`; p.el.style.transformOrigin = '50% 100%'; }
+  busy = drawBits(dt) || busy;
+  if (!cam.held && cam.x === cam.to) settled = cam.to;
+  if (busy) requestAnimationFrame(frame); else running = false;
+}
+
+// ── the finger ────────────────────────────────────────────────────────────
+const pressed = new Set(), presses = new WeakMap();
+function pressOf(el) { let p = presses.get(el); if (!p) { p = { el, s: spring(0, .16, .35), fish: el === fish }; presses.set(el, p); pressed.add(p); } return p; }
+let g = null;
+const at = (e) => { const r = phone.getBoundingClientRect(), k = W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k, t: performance.now() }; };
+function letGo(el, tap) { if (!el) return; clearTimeout(g?.sink); el.style.filter = ''; if (el.classList.contains('ctl') && !el.task) { const p = pressOf(el); if (tap && p.s.x < .5 && p.to !== 0) p.s.x = Math.max(p.s.x, .9); p.s.to = 0; } }
+phone.addEventListener('pointerdown', (e) => {
+  if (g || e.target === input) return; if (document.activeElement === input) input.blur();
+  // The bar gives a new goal at any time; anywhere else a touch catches the camera.
+  const p = at(e), tab = e.target.closest('.tab'), caught = !tab && Math.abs(cam.v) > .05 && page.x < .01 && drawer.x < .01;
+  const el = caught ? null : tab ?? e.target.closest('.ctl');
+  g = { id: e.pointerId, start: p, trail: [p], el, mode: null, caught };
+  phone.setPointerCapture(e.pointerId); phone.classList.add('held');
+  if (caught) { g.mode = 'cam'; g.from = cam.x; cam.held = true; cam.v = 0; }
+  if (el === fish) strike(p);
+  else if (el?.classList.contains('ctl')) { el.style.filter = 'brightness(.93)'; if (!el.task) g.sink = setTimeout(() => { pressOf(el).s.to = 1; wake(); }, 40); }
+  wake();
+});
+phone.addEventListener('pointermove', (e) => {
+  if (!g || e.pointerId !== g.id) return; const p = at(e); g.trail.push(p); if (g.trail.length > 6) g.trail.shift();
+  const dx = p.x - g.start.x, dy = p.y - g.start.y;
+  if (!g.mode && Math.hypot(dx, dy) > 8) {
+    const side = Math.abs(dx) > Math.abs(dy) * 1.2;
+    g.mode = drawer.x > .02 ? (side ? 'none' : 'drawer') : page.x > .02 ? (side ? 'page' : 'none') : side ? 'cam' : 'none';
+    letGo(g.el, false); g.el = null; g.zero = p;
+    if (g.mode === 'cam') { g.from = cam.x; cam.held = true; } if (g.mode === 'page') { g.from = page.x; page.held = true; } if (g.mode === 'drawer') { g.from = drawer.x; drawer.held = true; }
+  }
+  const z = g.zero ?? g.start;
+  if (g.mode === 'cam') {
+    let x = g.from - (p.x - z.x) / W; if (x < 0) x *= .3; if (x > N - 1) x = N - 1 + (x - N + 1) * .3; cam.x = x;
+    if (Math.abs(x - walk.at) > .02) setOff(clamp(x > walk.at ? Math.ceil(x) : Math.floor(x), 0, N - 1));
+  }
+  if (g.mode === 'page') page.x = clamp(g.from - (p.x - z.x) / W, 0, 1);
+  if (g.mode === 'drawer') { const v = g.from - (p.y - z.y) / (H - 300); drawer.x = v > 1 ? 1 + (v - 1) * .2 : Math.max(0, v); }
+  wake();
+});
+function end(e) {
+  if (!g || e.pointerId !== g.id) return; const { mode, el, trail } = g, a = trail[0], b = at(e), dt = Math.max(.008, (b.t - a.t) / 1000), still = b.t - trail.at(-1).t > 80;
+  const vx = still ? 0 : (b.x - a.x) / dt, vy = still ? 0 : (b.y - a.y) / dt;
+  phone.classList.remove('held');
+  if (mode === 'cam') { cam.held = false; cam.v = -vx / W; cam.to = clamp(Math.round(cam.x - clamp(vx / W * .22, -.55, .55)), 0, N - 1); }
+  if (mode === 'page') { page.held = false; page.v = -vx / W; page.to = page.x - vx / W * .2 > .6 ? 1 : 0; }
+  if (mode === 'drawer') { drawer.held = false; drawer.v = -vy / (H - 300); drawer.to = drawer.x - vy / (H - 300) * .2 > .6 ? 1 : 0; }
+  if (!mode && e.type === 'pointerup') { letGo(el, true); tap(el); } else letGo(el, false);
+  g = null; wake();
+}
+phone.addEventListener('pointerup', end); phone.addEventListener('pointercancel', end);
+function strike(p) { const k = pressOf(fish); k.s.x = 1; k.s.v = 0; k.s.to = 0; strikes.textContent = '木鱼 ' + (+strikes.textContent.split(' ')[1] + 1); burst(195, 455, ['#F2C14E', '#FFF0B8', '#C98056'], 7); }
+let drops = 9;
+function tap(el) {
+  if (!el) { if (drawer.x > .5 && g.start.y < 300) drawer.to = 0; return; }
+  if (el.tab !== undefined) cam.to = el.tab;
+  else if (el.card) openPage(el);
+  else if (el.id === 'back') page.to = 0;
+  else if (el === add) drawer.to = 1;
+  else if (el === water) { count.textContent = `浇过 ${++drops} 次水`; burst(170, 90, ['#7DAEE0', '#BFE3F5'], 10); }
+  else if (el.task) { const t = el.task; t.done = !t.done; t.tick.to = t.done ? 1 : 0; el.classList.toggle('done', t.done); if (t.done) burst(40, 404 + t.y.x + 22, ['#6DBE8A', '#F2C14E', '#F2768C'], 12); }
+  else if (el.id === 'save') save();
+}
+function save() { const text = input.value.trim(); if (!text) return input.focus(); const top = H - (H - 300) * drawer.x + 40; addTask(text, { x: 6, y: top - 404 }); input.value = ''; input.blur(); drawer.to = 0; wake(); }
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) save(); });
+addEventListener('keydown', (e) => { if (e.target === input) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { cam.to = clamp(cam.to + (e.key === 'ArrowRight' ? 1 : -1), 0, N - 1); wake(); } if (e.key === 'Escape') { page.to = drawer.to = 0; wake(); } });
+
+// ── settings ──────────────────────────────────────────────────────────────
+document.querySelectorAll('fieldset').forEach((f) => {
+  const show = () => f.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', +b.value === opt[f.dataset.key]));
+  f.addEventListener('click', (e) => { if (e.target.value) { opt[f.dataset.key] = +e.target.value; show(); wake(); } }); show();
+});
+$('#gear').onclick = () => $('aside').classList.toggle('open');
+function fit() {
+  const small = innerWidth <= 800, k = Math.min(innerWidth / W, innerHeight / H);
+  phone.style.height = H + 'px'; phone.style.zoom = !small && innerHeight < 820 ? innerHeight / 830 : '';
+  phone.style.transform = small ? `translateX(${(innerWidth - W * k) / 2}px) scale(${k})` : '';
+}
+addEventListener('resize', fit); fit(); wake();
+</script>
+</body>
+</html>

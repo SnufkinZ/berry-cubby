@@ -39,6 +39,18 @@ prefer the glass style of Chat's navigation bar, refined and consistent
 across pages. The striped shadows in the timer room are uncomfortable to
 look at and they want to know why they appear.
 
+### After the first phone results (2026-12-22)
+
+- **Power saving is no excuse.** The picture may be plainer; it must not wait or
+  stutter, and text must never appear before the picture.
+- On the way back from a subpage the text of the page beneath jumps.
+- **Pages never visited must not wait either.** Minecraft manages far more in
+  3D. Fixes that only save some repeated work do not go deep enough.
+- **Smooth movement matters as much as speed and sound:** how one page leads
+  into another, and how components do.
+- They like the idea of one home seen through one camera, with rooms side by
+  side.
+
 ### What a component should sound like
 
 The current instruments sound poor to the requester. They want better
@@ -73,6 +85,11 @@ the work. They want her to pick up the conversation where it left off.
 This section is the plan authors' analysis and proposal. Only the preferences
 and examples in Part I come from the requester. Timing targets, implementation
 choices, sounds, settings and delivery order below remain proposals.
+
+> **Changed on 2026-12-22.** [design_world_engine.md](../ui/design_world_engine.md)
+> replaces A1–A3, A5 and B2 for block pages, and steps F1 and F2 of
+> the delivery order: its prototype comes first, then the dock places, then
+> subpages and sheets (A4). The canvas is `TextureView`. B1, B3, C and D stay.
 
 ### 0. Evidence and checks before changing the renderer
 
@@ -454,3 +471,19 @@ this proposal.
 **Change:** A review found that choosing canvas B turned both samples into B, that a late page could end the wait of the next one, and that unfinished waits were lost or shown as 0 ms. All were right and are fixed. Added the standard test, the drawn and empty times, and the counts for one press.
 **Result:** Runs in the browser from start to finish. Nothing has run on a phone.
 **Next:** The author runs the standard test on the phone and chooses the canvas, then F1.
+
+---
+### Phone results, and an engine instead of single fixes
+**Date:** 2026-12-22
+**Author:** Claude
+**Change:** Two standard tests on a Samsung SM-S9260, release build. Power saving off: press 0.2 s, of which 0.15 s prepares unchanged light; a page seen before 0.3 s, 0.9 s when slow; a sheet 1.0 s. With power saving, press 0.32 s and page 0.8 s (1.7 s when slow): every page is first built lit and then again flat, because the state is read too late, and the test did not count the flat path. Only `TextureView` can be blurred, and it had fewer late frames. A recording shows art and text moving apart on the way back, since a `SurfaceView` lies outside the view tree.
+**Result:** Keeping results is not enough: a button that sinks one block changes the inputs of sunlight and halo, though their results stay the same. Wrote the world engine design.
+**Next:** The author reviews it, then the prototype. Still unexplained: about half of a sheet's second.
+
+---
+### The engine's prototype, and a test that can fail
+**Date:** 2026-12-23
+**Author:** Claude
+**Change:** The author approved the design and the look of the browser sample; the prototype is built (world engine §7.6). Two reviews found that its test could pass without proof: a steady 30 frames, a look never drawn, a strike without a sound, an answer that took 88 ms, switches and preparing that never took place. All were right and are fixed, with tests. So are preparing that stopped halfway, touches that missed on wide screens, and a relighting of every place each minute.
+**Result:** Checked on the desktop and in a browser. Nothing has run on a phone, and the module that reads the frame record has not been compiled here. Filling the images took up to 24 ms on the UI thread in the browser.
+**Next:** The author builds it and runs the test with power saving on and off, listens to the fish, and films a press in slow motion. No more engine work until then.

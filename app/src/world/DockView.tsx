@@ -1,0 +1,178 @@
+/**
+ * The bar of the prototype (docs/ui/design_world_engine.md §4.4): glass with a
+ * drop of water that flows from icon to icon, a function of the camera while a
+ * finger moves it. Drop and icons are one drawing, so they never come apart.
+ */
+import { BlurView } from 'expo-blur';
+import { Canvas, PaintStyle, Picture, Skia, StrokeCap, TileMode, createPicture, vec, type SkPath } from '@shopify/react-native-skia';
+import { useEffect, type ComponentProps } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { GestureDetector, useManualGesture } from 'react-native-gesture-handler';
+import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
+
+import { useT } from '../i18n';
+import { covered, dropAt, neck } from './drop';
+import { clamp } from './springs';
+import { goTo, SLOP_PT, type Stage } from './stage';
+
+export const BAR_HEIGHT = 64;
+const PAD = 8;
+const TAB = 48;
+/** Room around the bar for the drop's shadow. */
+const MARGIN = 12;
+/** Points a cell of an icon. */
+const CELL = 2;
+/** `#` in the icon's colour, `o` in its light. */
+const ICONS = {
+  sun: ['......#......', '.#....#....#.', '..#.......#..', '....#####....', '...#oo####...', '...#o#####...', '##.#######.##', '...#######...', '...#######...', '....#####....', '..#.......#..', '.#....#....#.', '......#......'],
+  heart: ['..###...###..', '.#####.#####.', '##oo#########', '##o##########', '#############', '.###########.', '..#########..', '...#######...', '....#####....', '.....###.....', '......#......'],
+  chat: ['..#########..', '.###########.', '#############', '#############', '##oo#oo#oo###', '##oo#oo#oo###', '#############', '.###########.', '..#########..', '..###........', '..##.........'],
+};
+export type BarIcon = keyof typeof ICONS;
+const LIT: Record<BarIcon, string> = { sun: '#E58A2B', heart: '#E5506D', chat: '#3F8F6B' };
+const REST_INK = '#76503F', REST_LIGHT = '#F7E3CF', LIT_LIGHT = '#FFF6E8';
+
+/** An icon's cells of one kind as a path around (0, 0), centred by what is drawn. */
+function cellsOf(icon: BarIcon, kind: '#' | 'o'): SkPath {
+  const rows = ICONS[icon], path = Skia.PathBuilder.Make();
+  rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === kind) path.addRect(Skia.XYWHRect((x - row.length / 2) * CELL, (y - rows.length / 2) * CELL, CELL, CELL));
+  }));
+  return path.build();
+}
+function water() {
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  paint.setShader(Skia.Shader.MakeLinearGradient(vec(0, 4), vec(0, 60), ['#FFFFFF', '#FFF9F1', '#FFE9DC'].map((c) => Skia.Color(c)), [0, 0.55, 1], TileMode.Clamp));
+  paint.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 4, 5, 5, Skia.Color('rgba(110,60,40,0.32)'), null));
+  return paint;
+}
+function shine() {
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  paint.setStyle(PaintStyle.Stroke);
+  paint.setStrokeWidth(2.5);
+  paint.setStrokeCap(StrokeCap.Round);
+  paint.setColor(Skia.Color('#FFFFFF'));
+  return paint;
+}
+
+export interface BarItem { icon: BarIcon; label: string }
+
+export function DockView({ stage, items, width, blur, behind }: {
+  stage: Stage; items: readonly BarItem[]; width: number; blur: boolean;
+  /** What the glass blurs on Android. */
+  behind?: ComponentProps<typeof BlurView>['blurTarget'];
+}) {
+  const t = useT();
+  const count = items.length;
+  const { head, tail, size, own } = stage;
+  const icons = useSharedValue<{ ink: SkPath; light: SkPath; lit: string }[]>([]);
+  const paints = useSharedValue<{ water: ReturnType<typeof water>; shine: ReturnType<typeof shine> } | null>(null);
+  useEffect(() => {
+    icons.set(items.map(({ icon }) => ({ ink: cellsOf(icon, '#'), light: cellsOf(icon, 'o'), lit: LIT[icon] })));
+    paints.set({ water: water(), shine: shine() });
+  }, [items, icons, paints]);
+
+  const picture = useDerivedValue(() => {
+    const { rtl } = size.get(), p = paints.get();
+    const slot = (i: number) => {
+      const x = PAD + ((width - 2 * PAD) * (i + 0.5)) / count;
+      return rtl ? width - x : x;
+    };
+    const drop = dropAt(slot(head.get()), slot(tail.get())), y = BAR_HEIGHT / 2;
+    return createPicture((canvas) => {
+      if (!p) return;
+      canvas.translate(MARGIN, MARGIN);
+      const body = Skia.PathBuilder.Make();
+      body.addCircle(drop.x1, y, drop.r1);
+      body.addCircle(drop.x2, y, drop.r2);
+      const between = Skia.Path.MakeFromSVGString(neck(drop, y) || 'M0 0');
+      // One layer, so the shadow falls from the whole drop and not from its parts onto each other.
+      canvas.saveLayer(p.water);
+      const plain = p.water.copy();
+      plain.setImageFilter(null);
+      canvas.drawPath(body.build(), plain);
+      if (between) canvas.drawPath(between, plain);
+      canvas.restore();
+      const gleam = (x: number, r: number, alpha: number) => {
+        const q = r - 5, arc = Skia.Path.MakeFromSVGString(`M${x - q * 0.94} ${y - q * 0.34}A${q} ${q} 0 0 1 ${x - q * 0.34} ${y - q * 0.94}`);
+        const paint = p.shine.copy();
+        paint.setAlphaf(alpha);
+        if (arc) canvas.drawPath(arc, paint);
+      };
+      gleam(drop.x1, drop.r1, 1);
+      const apart = clamp(Math.abs(drop.x1 - drop.x2) / 20, 0, 1);
+      if (apart > 0) gleam(drop.x2, drop.r2, apart);
+      icons.get().forEach(({ ink, light, lit }, i) => {
+        const k = covered(drop, slot(i));
+        canvas.save();
+        canvas.translate(slot(i), y);
+        canvas.scale(1 + 0.1 * k, 1 + 0.1 * k);
+        const layer = (inkOf: string, lightOf: string, alpha: number) => {
+          if (alpha <= 0) return;
+          for (const [path, colour] of [[ink, inkOf], [light, lightOf]] as const) {
+            const paint = Skia.Paint();
+            paint.setColor(Skia.Color(colour));
+            paint.setAlphaf(alpha);
+            canvas.drawPath(path, paint);
+          }
+        };
+        layer(REST_INK, REST_LIGHT, 1 - k);
+        layer(lit, LIT_LIGHT, k);
+        canvas.restore();
+      });
+    });
+  });
+
+  // The bar gives a new goal at any time, also while the world moves.
+  const start = useSharedValue<{ id: number; x: number; y: number } | null>(null);
+  const gesture = useManualGesture({
+    onTouchesDown: (e) => {
+      'worklet';
+      const touch = e.changedTouches[0];
+      if (!start.get() && touch) start.set({ id: touch.id, x: touch.x, y: touch.y });
+    },
+    onTouchesUp: (e) => {
+      'worklet';
+      const from = start.get(), touch = e.changedTouches.find((c) => c.id === from?.id);
+      if (!from || !touch) return;
+      start.set(null);
+      // A finger that slid off its icon meant something else.
+      if (Math.abs(touch.x - from.x) > TAB / 2 || Math.abs(touch.y - from.y) > TAB / 2 + SLOP_PT) return;
+      const x = size.get().rtl ? width - from.x : from.x;
+      if (!own.get().finger) goTo(stage, clamp(Math.floor(((x - PAD) / (width - 2 * PAD)) * count), 0, count - 1));
+    },
+    onFinalize: () => {
+      'worklet';
+      start.set(null);
+    },
+  });
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View testID="world-dock" role="tablist" aria-label={t('shell.dock')} style={{ width, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, boxShadow: '0px 12px 28px rgba(90,50,30,0.22), 0px 2px 5px rgba(90,50,30,0.18)' }}>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.glass, { backgroundColor: blur ? 'rgba(255,250,241,0.42)' : 'rgba(255,248,238,0.9)' }]}>
+          {blur ? <BlurView intensity={36} tint="light" style={StyleSheet.absoluteFill}
+            {...(Platform.OS === 'android' && { blurTarget: behind, blurMethod: 'dimezisBlurViewSdk31Plus' as const })} /> : null}
+          <View style={[StyleSheet.absoluteFill, styles.rim]} />
+        </View>
+        <Canvas android={{ surfaceType: 'TextureView' }} pointerEvents="none" style={styles.drop}>
+          <Picture picture={picture} />
+        </Canvas>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', paddingHorizontal: PAD }]}>
+          {items.map(({ label }, i) => (
+            <Pressable key={label} role="tab" aria-label={label} style={{ flex: 1 }} onPress={() => scheduleOnUI(goTo, stage, i)} />
+          ))}
+        </View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  drop: { position: 'absolute', top: -MARGIN, bottom: -MARGIN, left: -MARGIN, right: -MARGIN },
+  glass: { borderRadius: BAR_HEIGHT / 2, overflow: 'hidden' },
+  rim: { borderRadius: BAR_HEIGHT / 2, boxShadow: 'inset 0px 1px 0px rgba(255,255,255,0.95), inset 0px -1px 0px rgba(120,70,50,0.18), inset 0px 0px 0px 1px rgba(255,255,255,0.35)' },
+});

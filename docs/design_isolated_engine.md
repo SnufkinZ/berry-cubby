@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.9
+> **Version:** 0.1.10
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -245,6 +245,23 @@ or any stored record changes. It is read before the `load` turn. Two
 expansions with the same package, instance and revision return the same
 nodes.
 
+**Preparation** (for the [world engine](ui/design_world_engine.md) §5.1) is a
+trial expansion of a page nobody has asked for yet, without `acts`:
+
+```ts
+interface Preparation {
+  prepare(r: { pkg: RoomPackage; instance: Omit<PageInstance, 'instance'>;
+               sky?: SkyReading; stopped?: () => boolean; turn?: (ms: number) => void }): Promise<TrialResult>
+}
+```
+
+- Each of its turns is a job of its own in the lower lane, so a turn of an open
+  room goes before the next one. A turn may take 50 ms, loading included.
+- It ends before its next turn, with the reason `stopped`, when `stopped()` is
+  true or the room's state or a record has changed since it began. A result that
+  a change has overtaken is `stopped` too.
+- `turn` is told how long each turn took.
+
 ### 4.4 What a room's script sees
 
 The script runs as `setup(api, props)` and sees exactly:
@@ -289,7 +306,8 @@ Reported through the existing `problem` message and `RoomView`'s `onProblem`:
 - Android and iOS run one engine thread per app process; the web runs one
   module Worker. Her code never runs on the app's JavaScript thread.
 - Turns from all rooms enter one queue in arrival order and run one at a
-  time, each to completion or to its budget. Turns of one room keep the order
+  time, each to completion or to its budget. A second, lower lane holds the
+  turns of preparations (§4.3); one of them starts only when nothing else waits. Turns of one room keep the order
   in which their messages were sent (renderer §4.3).
 - A queued turn waits for earlier turns to finish or be interrupted. The
   deadline is checked cooperatively. Time to the next interrupt check and

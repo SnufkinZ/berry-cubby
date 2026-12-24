@@ -557,7 +557,7 @@ class Connection implements LogicConnection {
 /** A page instance expanded from a candidate package (engine §4.3, trial expansion). */
 export type TrialResult =
   | { ok: true; root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode>; revision: string; after: TrialPage[]; navigate: NavigateRequest[] }
-  | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit'; detail: string };
+  | { ok: false; reason: Failure | 'data_unavailable' | 'data_limit' | 'stopped'; detail: string };
 export interface TrialPage { root: NodeId; nodes: ReadonlyMap<NodeId, RenderNode> }
 export type TrialInstance = Omit<PageInstance, 'instance'>;
 /** One thing the user could do; its node is an id of the expansion. */
@@ -566,6 +566,16 @@ export interface TrialExpansion {
   expand(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; acts?: readonly TrialAct[] }): Promise<TrialResult>;
   /** Loads a script with no pages in a scratch runtime and gives its state; nothing is kept (data layer §4.1.1, convert). */
   settle(script: string): Promise<{ ok: true; state: Record<string, unknown> } | { ok: false; detail: string }>;
+}
+/** The longest turn of a preparation, loading included: what a tap may have to wait for (world engine §5.1). */
+export const PREPARE_TURN_MS = 50;
+export interface Preparation {
+  /**
+   * A trial expansion for a page nobody has asked for yet (world engine §5.1). It runs turn by turn
+   * behind every other job, so a room on screen waits for one short turn at most. `stopped` ends it
+   * before its next turn, and so does a change to the room's state or to any record.
+   */
+  prepare(r: { pkg: RoomPackage; instance: TrialInstance; sky?: SkyReading; stopped?: () => boolean; turn?: (ms: number) => void }): Promise<TrialResult>;
 }
 
 async function settleScript(core: EngineCore, script: string): Promise<Awaited<ReturnType<TrialExpansion['settle']>>> {
@@ -585,8 +595,8 @@ async function settleScript(core: EngineCore, script: string): Promise<Awaited<R
 
 /** Runs a scratch runtime: load from the committed checkpoint, open one page, settle its queries, do the acts, discard. */
 async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: RoomPackage,
-  instance: TrialInstance, sky?: SkyReading, acts: readonly TrialAct[] = []): Promise<TrialResult> {
-  const fail = (e: unknown): TrialResult => e instanceof Fault ? { ok: false, reason: e.reason as Failure, detail: e.message }
+  instance: TrialInstance, sky?: SkyReading, acts: readonly TrialAct[] = [], loadMs: number = limits.loadMs): Promise<TrialResult> {
+  const fail = (e: unknown): TrialResult => e instanceof Fault ? { ok: false, reason: e.reason as Failure | 'stopped', detail: e.message }
     : e instanceof DataError ? { ok: false, reason: e.code === 'data_limit' || e.code === 'data_unavailable' ? e.code : 'error', detail: e.message }
     : { ok: false, reason: 'error', detail: e instanceof Error ? e.message : 'Trial expansion failed' };
   let id: number | undefined;
@@ -609,7 +619,7 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
     };
     const now = () => appClock.iso();
     id = await core.create(limits);
-    await run({ kind: 'load', guest, pkg, props: {}, checkpoint, now: now(), seed: checkpoint?.random ?? 0, budgetMs: limits.loadMs });
+    await run({ kind: 'load', guest, pkg, props: {}, checkpoint, now: now(), seed: checkpoint?.random ?? 0, budgetMs: loadMs });
     const opened = await run({ kind: 'message', msg: { type: 'pages', open: [{ instance: TRIAL_INSTANCE, ...instance }] },
       reconstructing: true, ...(sky && { sky }), data: subscriptions?.read(), now: now(), budgetMs: limits.messageMs });
     const first = opened.out[0];
@@ -668,16 +678,57 @@ async function expandTrial(core: EngineCore, store: DataStore | undefined, pkg: 
 }
 const TRIAL_INSTANCE = 'trial';
 
+type Lane = (() => Promise<unknown>)[];
+/** One job at a time. A job of the lower lane starts only when nothing else waits. */
+function makeQueue() {
+  const first: Lane = [], later: Lane = [];
+  let running = false;
+  async function drain() {
+    for (let job = first.shift() ?? later.shift(); job; job = first.shift() ?? later.shift()) {
+      try { await job(); } catch { /* A job reports its own failure. */ }
+    }
+    running = false;
+  }
+  const add = (lane: Lane) => (job: () => Promise<unknown>) => {
+    lane.push(job);
+    if (running) return;
+    running = true;
+    void Promise.resolve().then(drain);
+  };
+  return { now: add(first), later: add(later) };
+}
+
+/** The same core, every call of it a job of its own in the lower lane. */
+function turnByTurn(core: EngineCore, later: Schedule, stopped: () => boolean, turn?: (ms: number) => void): EngineCore {
+  const job = <T,>(run: () => Promise<T>) => new Promise<T>((resolve, reject) => later(async () => {
+    if (stopped()) { reject(new Fault('stopped', 'Nobody waits for this any more')); return; }
+    const start = performance.now();
+    try { resolve(await run()); } catch (e) { reject(e); }
+    turn?.(performance.now() - start);
+  }));
+  return { create: (l) => job(() => core.create(l)), run: (id, t) => job(() => core.run(id, t)), destroy: (id) => core.destroy(id) };
+}
+
 export function createEngine(core: EngineCore, bundled: Record<string, RoomPackage>,
   external?: { enabled(): boolean; resolve(id: string): RoomPackage | undefined }, store?: DataStore, source?: RoomPackageSource,
-  clock: SkyClock = skyClock, music?: MusicFeed): LogicLayer & TrialExpansion {
+  clock: SkyClock = skyClock, music?: MusicFeed): LogicLayer & TrialExpansion & Preparation {
   const open = new Set<Connection>();
-  let tail = Promise.resolve();
-  const schedule: Schedule = job => { tail = tail.then(job, job); };
+  const queue = makeQueue();
+  const schedule: Schedule = queue.now;
   let unsubscribe: (() => void) | undefined;
   return {
     expand({ pkg, instance, sky, acts }) {
       return new Promise<TrialResult>(resolve => schedule(async () => resolve(await expandTrial(core, store, pkg, instance, sky, acts))));
+    },
+    async prepare({ pkg, instance, sky, stopped = () => false, turn }) {
+      try { await store?.prepare?.(); } catch (e) {
+        return { ok: false, reason: 'data_unavailable', detail: e instanceof Error ? e.message : 'Could not open storage' };
+      }
+      const before = store?.revisionKey(pkg.id);
+      // Between two turns the user may have changed what it was read from.
+      const outdated = () => stopped() || store?.revisionKey(pkg.id) !== before;
+      const result = await expandTrial(turnByTurn(core, queue.later, outdated, turn), store, pkg, instance, sky, [], PREPARE_TURN_MS);
+      return result.ok && outdated() ? { ok: false, reason: 'stopped', detail: 'The state changed meanwhile' } : result;
     },
     settle(script) {
       return new Promise(resolve => schedule(async () => resolve(await settleScript(core, script))));

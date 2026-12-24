@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.10
+
+- §4.3: `prepare`, a trial expansion that runs turn by turn and can be stopped. §5.1: it uses a lower lane of the queue.
+
 ## 0.1.9
 
 - §3: what expansion adds to a node, such as a block piece's `light`, reaches the renderer from the guest bundle, which is rebuilt when evaluation or expansion changes.

@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the navigation bar variants.
-> **Version:** 0.7.3
+> **Version:** 0.7.4
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -375,6 +375,8 @@ type ReflectTable = { mix: number; fade: number; ripple: { fps: number } }
   - `boards`: rows `h` high, each board a seeded length within `len`
     (min, max), ends staggered, a one-block seam under each row, and on
     some boards one grain run (`grain`: length range, share of boards).
+    With `tones`, that share of whole boards is one stop darker and as many
+    one stop lighter.
   - `facets`: connected patches whose size falls within `size` (min, max),
     each one stop lighter, darker or the base, for stone.
   - `pockets`: sparse short runs whose length falls within `len`, at

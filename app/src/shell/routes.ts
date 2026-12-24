@@ -19,6 +19,7 @@ export const ROUTE = {
   prompts: 'prompts',
   folder: 'folder',
   feel: 'feel',
+  world: 'world',
   diary: 'diary',
   dev: 'dev',
 } as const;
@@ -68,6 +69,7 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
     case ROUTE.prompts:
     case ROUTE.folder:
     case ROUTE.feel:
+    case ROUTE.world:
     case ROUTE.diary:
     case ROUTE.dev:
       return { kind: 'screen', name };

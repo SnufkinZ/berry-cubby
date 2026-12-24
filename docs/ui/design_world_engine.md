@@ -1,0 +1,577 @@
+# World Engine (Places That Stay, Change Tracking, the Camera and Touch)
+
+> **Scope:** The layer between the shell and the block renderer that keeps her home standing: which places are kept and prepared, what a change is allowed to recompute, the camera that moves between places, and the answer to a finger that waits for nothing else.
+> **Version:** 0.3.0
+> **Status:** Partially built (the prototype of §7.3 is there and has not run on a phone; nothing in the app uses it)
+> **Prerequisite:** [design_block_world.md](design_block_world.md) §4–§5; [design_navigation.md](design_navigation.md) §4.4, §5.2–§5.6; [design_renderer.md](design_renderer.md) §4–§5; [design_isolated_engine.md](../design_isolated_engine.md) §4, §5; [ADR-0005](../decisions/ADR-0005-skia-block-canvas.md); [plan_feel.md](../in_process/plan_feel.md)
+> **Location:** `docs/ui/design_world_engine.md`
+> **Code:** `app/src/world/**`, `app/modules/frame-times/**`
+
+This document describes the whole engine. The code is its prototype, a page of
+its own in debug mode (`/world`), and does less in places; §7.6 lists where.
+Until the prototype has passed (§7.3), the app's own pages do not use it, and
+the documents this one changes (§9) describe them as they are.
+
+## 0. Design Intent
+
+> BerryCubby is a home that goes on existing and can be touched. When the user
+> opens it, the world is already there. When a finger touches a thing, the
+> thing answers at once. When the user moves between rooms, space stays
+> continuous. Computing, loading and preparing happen before the user could
+> notice them.
+
+A page is about 30,000 blocks and almost all of it stands still. It can feel
+instant. Today it does not, for three reasons measured on the author's phone
+(Samsung SM-S9260, release build, 2026-12-22):
+
+- **Too late.** A page is laid out, coloured and lit after the tap that opens
+  it, and thrown away when it is left. Going back to a page seen before takes
+  0.3 s, or 0.9 s when slow. Nearly all of that time the page is empty.
+- **In the wrong place.** The work runs on the thread that also handles the
+  finger.
+- **Without knowing what a change concerns.** Holding a button down prepares
+  the light anew: 0.15 s of the 0.2 s it takes to answer. On the desktop, with
+  every cache kept, a button that sinks by one block recomputes the sunlight
+  and the halo, and both come out identical byte for byte.
+
+## 1. Overview
+
+```text
+ her template and script ─► render tree ─► Scene of a place ─► products ─► still picture ─┐
+                             (engine)       (kept, §4.1)       (§4.3)       + live parts   ├─► screen
+ finger ───────────────────────────────────► Touch (§4.5) ─► presentation ────────────────┤
+        └──────────────────────────────────► Camera (§4.4) ───────────────────────────────┘
+```
+
+| Part | What it does | Runs on |
+|---|---|---|
+| **World** | Knows every place, decides which are kept, prepared or put to sleep | JS |
+| **Scene** | One place: its tree, layout and products, and what a change reaches | JS; products in the background (§5.2) |
+| **Camera** | Where the user is looking between places | UI thread |
+| **Touch** | What is under the finger and how it answers | UI thread |
+
+It is not a new renderer. Stage A, stage B, the material buffers, the light
+shader, text frames, effects and hit rules of the block world stay. The engine
+changes **when** they run, **for what**, and **on which thread**.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- A prepared place appears in the next frame, with text and art together.
+- A finger is answered in the next frame, even while JS or a script is busy.
+- A change recomputes only what depends on it.
+- Places are one continuous space; every movement can be caught and reversed.
+- The same in power saving: a simpler picture, never a slower one.
+
+**Non-goals**
+- Another game engine, or a drawing layer of our own under Skia.
+- Drawing text, inputs or controls for screen readers ourselves. They stay
+  native views.
+- Any new freedom or duty for her. Her rooms, templates and scripts run
+  unchanged. She may be told a place is prepared; she never prepares it.
+- C++ as a first step. A computation that is not needed is no better in C++.
+  It is the last fallback of §5.2.
+
+## 3. Boundary and Ownership
+
+| Belongs to | Stays there |
+|---|---|
+| Block world | What blocks look like: stage A and B, buffers, light, packs, effects, hit ranks |
+| Renderer | The protocol, the tree and its validation |
+| Navigation | The stack, which places exist, bands and insets, her body's rules |
+| Isolated engine | Running her code; expansions without effects |
+| **World engine** | Lifetime of places, preparation, dependencies between products, the still picture, the camera, the pressed look |
+
+The engine never calls her code. It asks the isolated engine for trees.
+
+## 4. Interfaces and Data Shapes
+
+### 4.1 Places
+
+A **place** is one page the user can stand in: a dock room's root page, Chat, a
+subpage or a sheet. Two things about it are kept apart:
+
+```ts
+/** What can be drawn before anyone comes. Shared by every opening of the same page. */
+interface Prepared {
+  key: string                               // room version, page, params, width, font scale, language, pack
+  revision: string                          // the room's state and the records it was read from
+  scene: Scene
+  still: Still | null                       // §4.2
+}
+
+/** One opening of a page. The same page may be open twice. */
+interface Visit {
+  key: string                               // the stack entry (navigation §4.4)
+  state: 'active' | 'ready' | 'asleep'
+  prepared: Prepared
+  tree: RenderTree | null                   // from the live room; null until it answers
+  scroll: number; focus?: NodeId; drafts: Drafts
+}
+```
+
+- **Shared:** art, layout, light, pictures. **Never shared:** scroll position,
+  focus, drafts, a press, a transition.
+- Node ids in `Prepared` are the page's own (`save`), without the instance in
+  front (`trial/save`, `p3/save`), so an expansion and an opening of the same
+  page name the same nodes.
+- A dock place has one visit for the app session.
+
+| State | Which | Runs |
+|---|---|---|
+| `active` | The place in front, and every place in view while the camera moves | Everything |
+| `ready` | Dock places; places one tap away (§5.1) | Nothing. Changes to its tree are taken in; its clock stands |
+| `asleep` | The rest | Nothing |
+
+### 4.2 Layers of a place
+
+| Layer | Contains | Changes when |
+|---|---|---|
+| **Still picture** | Everything that stands still, lit, at physical pixels | The room is changed, a light switches, the sun moves a step |
+| **Live parts** | Rippling water, `frames`, palette cycling, effects | On the UI clock, only within their own bounds |
+| **Text** | Native text frames, inputs | Its data |
+| **Presentation** | Pressed looks, a dragged piece, a piece in transition | The finger |
+
+- The **still picture** (`Still`) is one image per surface tile strip of the
+  visible window and its scroll margin. The light shader fills it once.
+  Redrawing or moving a place copies an image; it does not light 30,000 blocks
+  again.
+- **Live parts** are drawn over it by the same shader with the same inputs, so
+  no seam shows. While the camera moves they hold their current step.
+- **Text and picture share one native parent.** Whatever moves, fades or
+  reveals a place moves both. On Android the canvas is therefore a
+  `TextureView`: a `SurfaceView` lies outside the view tree, and its picture
+  jumps ahead while the text slides in.
+- **Pressed pictures** are part of the presentation, made ahead (§4.5).
+- A page at rest with no live parts draws nothing.
+
+### 4.3 Products and what they depend on
+
+Everything derived from a scene is a **product**. It declares its inputs, and
+nothing else may make it run.
+
+```ts
+interface Product<In, Out> {
+  name: string
+  inputs(scene: SceneView): In              // only what it reads, already narrowed
+  same(a: In, b: In): boolean               // equal inputs: not run
+  make(input: In): Out                      // pure; may run on another thread
+  equal?(a: Out, b: Out): boolean           // equal result: what depends on it is not run
+}
+```
+
+| Product | Its inputs, and no more |
+|---|---|
+| Layout | Tree, column width, font scale, language, text sizes |
+| Raster of an art (stage A) | Art, size, variant, pack |
+| Material tile, fallback tile | The pieces that reach this tile; the waterline of the tile above |
+| Light choice | Every emitting piece and its `light`, the visible window: which four count |
+| Sunlight field | The step of the hour, the openings, the blocks in the way of their beams |
+| Halo toward the viewer | Sunlight, emitting blocks, the colours of the blocks they light |
+| Reflection | The rows above each waterline, however many tiles they cross |
+| Contrast looks | The lit picture under each text frame |
+| Pressed picture of a control | The scene around it with that control pressed, sunlight and halo unchanged |
+| Still picture | All of the above |
+
+**Reach.** A piece concerns more than its own tiles: its shadow, a lamp's
+light, a mirror below it, whatever follows it. Each product states the reach of
+a piece, and a change marks everything in the reach of where the piece was and
+of where it is. A reach that is too large costs time; one that is too small is a
+bug, and §7.4 looks for it.
+
+Changes, from cheapest to dearest:
+
+| Change | May run |
+|---|---|
+| Press, release, camera | Nothing in this table |
+| A number or a word | Layout. If no box changes, only that text frame; if one does, everything that moves with it |
+| A task checked off | Its raster, its tiles, that part of the still picture |
+| A piece moved | Everything in its reach, before and after, and its followers. Sunlight and halo only if it stood or stands in them |
+| A lamp switched or moved | The light choice, and the picture in the reach of every light that came, went or changed |
+| A window changed | Sunlight, halo, the still picture. The old picture stays until the new one is whole |
+| The sun moved a step | The same, behind everything else |
+| Pack, width, font scale | Everything, behind the old picture |
+
+**The sun moves in steps of ten minutes.** A step relights a whole place, and
+nobody sees one minute's difference. The new picture, the ink of the text and
+every pressed picture are made first and replace the old ones together, so no
+control is without its pressed look meanwhile. A change by her or the user does
+not wait for that: it is shown in the light that is there, and the step follows.
+Results for the old and the new light are both kept until then.
+
+**Pressing is not a change of the scene.** The block world gives `pressed` to
+the scene as a state of the piece today. It becomes presentation (§4.5).
+
+### 4.4 The camera
+
+Dock places stand side by side in dock order, Chat last, mirrored for
+right-to-left languages. The bar stands in front of
+them and does not move with them; her figure has rules of its own (§5.6).
+
+```ts
+interface Camera {
+  at: SharedValue<number>                   // 0 is the first place, 1.5 halfway to the third
+  goTo(index: number): void                 // from where it is, with the speed it has
+  settled: SharedValue<boolean>
+}
+```
+
+- A drag moves `at` with the finger, one to one. Beyond the first and last
+  place it gives way less and less.
+- On release it goes to the nearer place, or onward when flicked. It moves on a
+  spring without overshoot, `motion.gentle` at most, whatever the distance.
+- Any touch while it moves catches it where it is. A new goal starts from the
+  current position and speed; movements never queue.
+- The bar's raised circle is a function of `at`.
+- The route, the front place and what she is told change once, when the camera
+  settles. Places passed on the way were not visited.
+
+### 4.5 Touch
+
+For the active place the UI thread holds the controls' boxes in hit order
+(block world §5.5), refreshed whenever the layout changes, and how far the page
+stands from the edge of its place: on a wide screen the column is in the middle,
+and a touch is looked up where the thing is drawn.
+
+- **Down, at once:** the control darkens slightly. That needs no decision about
+  what the finger means, so it does not wait.
+- **It sinks** one block when the finger has stayed 40 ms or lifts as a tap. On
+  a surface that cannot scroll it sinks at once. A swipe across ten controls
+  therefore dims them faintly and makes none of them jump.
+- **The sunk look is a picture made ahead**, not the still picture's pixels
+  moved: a flat picture does not know what is behind a round corner, where the
+  shadow goes, or what lies on top. For each control of the active place the
+  scene is drawn once more with it pressed, by the same path as everything else,
+  and the part that differs is kept. So wall, shadow, decoration in front and
+  followers are right by construction. Its label moves with it. Until that
+  picture is there, the control only darkens. Disabled controls do nothing.
+- **The label moves one frame after the picture is asked to.** On Android a
+  `TextureView` shows a newly drawn picture in the frame after the one it was
+  drawn in, while a moved view shows in the same frame. This follows from the
+  sources of Skia and Android; a phone has yet to confirm that the two now move
+  together.
+- **Up:** it returns, and the tap goes to JS. A scroll, a drag away or a
+  cancelled touch takes the look back and sends nothing.
+- **Sound and haptics** (plan_feel B3, C) hang on these moments: a strike at
+  contact, a button when the tap counts, a piece when it lands. None waits for
+  an animation to end or for her script.
+- A `tap-area` gets no look of ours; what it does is hers.
+
+## 5. Runtime
+
+### 5.1 What is prepared, and when
+
+In this order, one place at a time:
+
+1. The place in front.
+2. The other dock places.
+3. Subpages and sheets that a control of the front place opens, known from its
+   earlier taps and from its links.
+4. After she changes a room: that room's places again. When she says a room is
+   finished, it is ready to be opened.
+
+**A place nobody has visited is prepared without visiting it.** Its tree comes
+from the trial expansion of the isolated engine (§4): a scratch runtime loads
+the room's script and opens the page from the committed state, and commits,
+writes, navigates and publishes nothing. Chat is not marked read, and she is
+not told.
+
+**The user always goes first** (isolated engine §4.3, preparation):
+- the engine's queue has two lanes. Preparation enters the lower one **turn by
+  turn**; a turn for a live room always goes before the next one;
+- a preparing turn has a budget of 50 ms, loading included. A room that needs
+  longer is not prepared ahead; it opens as a miss;
+- a finger going down, or a newer version of the room, cancels what has not
+  started and drops what comes back.
+
+So a tap waits for one preparing turn at most. §7.3 measures it.
+
+A place that fails, or whose surroundings change while its first picture is
+made, does not hold up the next one.
+
+#### 5.1.1 From prepared to live
+
+On opening, the live room answers with the real tree a moment later.
+
+- **Same revision** (the room's version, its state and the records it read have
+  not changed since): what was prepared is what the live room will say. It is
+  shown at once, whole.
+- **Another revision:** what depends on no data is shown at once. Text and
+  controls that read data wait for the live tree. **No outdated task, sum,
+  count or control is ever shown,** not even for one frame. This counts as a
+  miss.
+- Time is not a revision: a countdown shows its value of now, computed as the
+  live page does. A page whose expansion reads the clock in any other way is
+  treated as another revision.
+- A tap before the live tree is there is answered to the eye and held. It is
+  delivered when the live tree has the same node, enabled and with the same key
+  in its list; otherwise it is dropped.
+- While a place is ready, a change to a record it read, or to its room, prepares
+  it again.
+
+### 5.2 Where the work runs
+
+- Products are pure, so they can leave the JS thread. The first choice is a
+  background runtime of `react-native-worklets`, which can load the same
+  modules. That needs its Bundle Mode and is not yet tried in this app.
+- Fallback: slices of at most 4 ms on the JS thread, yielding to touches.
+- Last: the loops of stage A and B in C++, with the TypeScript kept as the
+  reference and compared in tests.
+- The light itself is already on the GPU. Its blurs follow only if the still
+  picture proves too slow to refresh.
+- Results are handed over whole. A result for an older key or revision is
+  dropped.
+
+### 5.3 Becoming visible
+
+- A place is shown when its still picture and its text are both there. Text
+  never comes first.
+- If the user reaches a place that is not ready, the movement starts all the
+  same. The place shows its wall and floor, and its content appears in one
+  piece. This counts as a **miss** (§7.1).
+
+### 5.4 Gestures
+
+| Starts | Goes to |
+|---|---|
+| In the system's back area at either edge | The system's back |
+| On her figure, on a lifted piece in arrange mode, on a control that slides | That thing |
+| In a region that scrolls sideways | The region; at its end, the camera |
+| Mostly sideways, anywhere else on a dock place | The camera |
+| Mostly up or down | The page's scroll |
+
+The direction is decided once, after 8 points of travel. The camera moves only
+between dock places; subpages and sheets have no neighbours.
+
+### 5.5 Subpages and sheets
+
+In the first version they keep the native stack: back gesture, keyboard, deep
+links and screen readers stay as they are. They gain preparation (§5.1), the
+still picture and the shared parent of text and art, so they open whole and
+return whole. Growing a subpage out of the thing that was tapped, and a sheet
+that follows the finger, come after the dock places are proven (§8). Platform
+screens such as settings keep the plain platform transition for good.
+
+### 5.6 Her figure
+
+**There is one of her.** Today every room keeps a placement of her body, and in
+her own room `me` stands in the scene (navigation §5.6). Side by side, two
+places in view would show her twice. So she is drawn once, in front of the
+places, and is on her way while the camera moves: from her placement in the
+place left behind to the one in the next, or to where `me` stands, where she
+becomes part of the scene. A place in view that she has not reached shows its
+`me` empty. In Chat her figure is not shown, as today.
+
+**She comes along** when the camera settles in another place. Passing several
+places she goes straight to the last; when the user turns back halfway, so does
+she. Nothing here asks her model.
+
+Three things stay apart: **where she is** (one place, for the whole home),
+**where she likes to stand** (a placement per room, as today) and **the pin**,
+which fixes her spot in that room. A pin does not hold her in the room: two
+rooms may each have one, and she stands at the pinned spot of the room she comes
+into. This keeps what pins mean today.
+
+Building ends when the user leaves the page (block world §5.10.1), so she has
+nothing to stay behind for. That she sometimes stays, because she rests or is
+busy with something of her own, is a later step and hers to decide (§8).
+
+### 5.7 Power saving, reduced motion, web
+
+- **Power saving** is known before the first place is prepared and is one value
+  for the whole app. The fallback layer (block world §5.9) fills the still
+  picture instead of the light shader. All other rules, budgets and acceptance
+  tests are the same.
+- Switching it prepares the other picture behind the current one.
+- **Reduced motion:** the camera cuts instead of gliding, except under the
+  finger. Pressed looks darken without moving.
+- **Web:** the same parts with Skia's web build. Preparation runs in slices.
+
+### 5.8 Memory
+
+A full screen of 1080 × 2340 is 9.6 MiB. A place may have more: the scroll
+margin, a second picture while it is replaced, pressed pictures (about 0.5 MiB
+for a wide button, active place only), the light's textures and the canvas's own
+buffers.
+
+- Pictures cover the visible window and half a screen above and below.
+- At most one place at a time holds two versions of its picture.
+- The budget is 60 MiB over today at the highest moment, counted by the system
+  for the whole process, graphics memory included. Provisional until measured.
+- Under pressure, in this order: pressed pictures, pictures of asleep places,
+  then of ready places farthest from the front, then products, then trees of
+  asleep places, which can be expanded again.
+- Never dropped: scroll positions, drafts, focus and anything else only the user
+  could give back.
+
+The first version stores nothing on disk; if opening the app still shows a wait,
+that is decided with numbers.
+
+## 6. Invariants
+
+1. No product runs because of a press, a release or the camera.
+2. A product runs only when an input it declares has changed.
+3. Text and art of a place appear, move and disappear together.
+4. Every movement can be caught, reversed or replaced at any moment.
+5. An animation never adds a wait: nothing usable is held back until it ends.
+6. Preparing has no effect that anyone, or any record, could notice.
+7. Data and controls on screen are never older than the state behind them.
+8. Power saving changes the picture, never the timing.
+9. A picture made step by step and one made from scratch are identical.
+10. Her rooms need no change.
+11. Preparing never makes the user wait for more than one short turn.
+
+## 7. Failure Modes and Validation
+
+### 7.1 Counters
+
+The engine's panel in debug mode counts products run and reused by name, places
+prepared, misses, the memory of the kept pictures, and how long each step of
+preparing held its thread. It also runs a test of about a minute that touches
+the world through the same functions as a finger.
+
+**Frames** come from the system's own record of the window's frames (Android
+`FrameMetrics`), read by a module of ours on a thread of its own.
+- Smoothness is judged against the rate the system allowed at that moment, which
+  phones change as they go: ticks that passed without a new frame, and frames
+  that were ready later than the time they were given. A steady 30 frames on a
+  screen of 120 is a failure.
+- Where there is no such record, the times are estimates and nothing passes.
+
+**When an answer was seen is worked out, not measured.** The record says when
+each frame was ready, not what was in it. A moved view is taken to be in the
+frame that was being made when it moved, a drawn picture in the next frame that
+begins. A frame that is ready in time counts at its own tick; a late one as many
+ticks later as it was late, so a slow frame is a slow answer. A frame that was
+over before the touch answers nothing. Once, a slow-motion video has to confirm
+that this is right.
+
+**What is missing does not pass.**
+- The number of answers expected is the number of touches made, not the number
+  of answers that came back.
+- A press counts when a look for it was there to be drawn.
+- A strike counts when its sound was handed to the system, by the UI thread
+  itself. The panel says how many were handed over late or not at all, and
+  whether the sound output was running. When it is heard needs an ear or a
+  video.
+- A test done while a place is prepared counts only if that work really went on
+  for at least 80% of it. Otherwise it says nothing.
+
+### 7.2 Failures
+
+| Failure | Behaviour |
+|---|---|
+| A place cannot be expanded or prepared | It is prepared when opened, as a miss; `problem` reported once |
+| A product throws | The old picture stays; `problem` reported |
+| The background runtime is missing or fails | Slices on the JS thread |
+| No memory for a still picture | The place is drawn directly, as today |
+| The app returns from the background with its surfaces lost | The still picture is uploaded or filled again before the place is shown |
+
+### 7.3 The prototype, and what it must show
+
+Two real dock places, a lamp, a wooden fish that sounds when struck, and two
+buttons: a plain one, and a hard one with round corners, a shadow, a decoration
+lying over it and a small piece that follows it. On the author's phone, release
+build, **with power saving off and on**. Each time is the 95th percentile.
+
+| Question | Passes when |
+|---|---|
+| Does the still picture move smoothly? | Swiping for ten seconds: no frame over 34 ms, under 1% late for the display's rate |
+| Does the finger get its answer? | Touch to first change in at most two frames, also with JS blocked for 0.5 s |
+| Is the pressed look right? | The hard button pressed 100 times: equal to today's picture, no trace left |
+| Does a press disturb the world? | 0 products run |
+| Does a switch wait? | Tap to first movement in at most two frames; no empty frame, no text without art |
+| Can movement be caught? | 20 quick switches; half a swipe back, then a tap on another place: no jump, no queue, the right place at the end |
+| Does a place nobody visited wait? | Same as a visited one, once prepared; dock places ready within 3 s of the first being shown |
+| Does preparing get in the way? | A slow page is being prepared: a tap waits at most 50 ms more in the queue |
+| Is anything outdated shown? | She changes a room, and a record changes, while the place is prepared: never the old content |
+| Do the strikes keep up? | JS blocked for 0.5 s, ten quick strikes over music: ten sounds, each within 50 ms of its own touch, none made up for later |
+| Does it fit, and does it last? | Within §5.8 at the highest moment; after ten minutes of use the times and the memory are as at the start |
+
+These are targets, not measurements.
+
+The panel's test covers the swipe, presses (also with JS blocked), 100 presses of
+the hard button, products run by presses, 20 quick switches, ten strikes, and
+swiping, pressing and tapping while the other place is prepared over and over.
+Catching a movement halfway and outdated content are tested on the desktop. Ten
+minutes of use, music under the strikes, and whether times are right (§7.1) are
+checked by hand.
+
+**The parts stand by themselves.** Keeping places, change tracking, the still
+picture, touch on the UI thread, preparing and the camera are each measured with
+the others switched off. A part that fails is stopped and its cause found; a
+part that has proven itself is kept.
+
+A sample in the browser runs beside it for the look and feel of the movements.
+It proves nothing about speed.
+
+### 7.4 Is it still the same picture?
+
+Automated, on the desktop, for both picture kinds:
+
+1. A room is built from a random seed, with windows, lamps, water, followers and
+   text.
+2. Several hundred random changes follow: move, add or remove a piece, switch or
+   move a lamp, open or close a window, change a text so that it wraps, change
+   the hour, press and release.
+3. After every change, each product made step by step is compared with the same
+   product made from scratch, bytes to bytes; from time to time the drawn
+   picture too.
+4. A difference prints the seed and the changes that led to it. Such a case is
+   kept as a test.
+
+The tests make 300 such changes each time, over five seeds and both picture
+kinds; `ENGINE_STEPS` makes the walk longer. A press is compared apart from
+them: every pressed picture laid over the still one equals the whole page drawn
+with that control pressed.
+
+To follow with §7.5: the official rooms, and a reach made too small on purpose,
+which must be caught.
+
+### 7.5 Moving over
+
+Old and new path live side by side, chosen per place. Order: prototype, dock
+places, subpages and sheets, then removal of the old path. Each step is a build
+the author can use, and passes §7.3 again.
+
+### 7.6 What the prototype does not do yet
+
+| Part | In the prototype |
+|---|---|
+| Places (§4.1) | Two rooms made for it, with the user's real tasks, and a page standing in for Chat. One object per place; `Prepared` and `Visit` are not apart. No subpages or sheets |
+| Outdated data (§5.1.1) | A change to a record prepares the other place anew; until that is done its old content can be seen |
+| Reach (§4.3) | Tiles are kept by what reaches them; the light of a page is always made whole |
+| Still picture (§4.2) | The whole page, not a window of it. No live parts |
+| Where the work runs (§5.2) | On the JS thread, with pauses between the steps. On a desktop several steps take longer than 4 ms. Filling the images runs on the UI thread, up to 24 ms there, which could cost a swipe a frame or more |
+| A finger going down (§5.1) | Does not cancel preparing |
+| Memory (§5.8) | Counted for the pictures. Nothing is let go under pressure |
+| Haptics (§4.5) | None. The knock is computed, not recorded; it is there to test the path |
+
+How long the work takes on a phone decides what is split up or moved away first.
+The prototype's look is a style pack of its own, `CALM_CABIN`, from the browser
+sample; no room of the app uses it.
+
+## 8. Deferred and Open
+
+**Deferred:** subpages growing from what was tapped; sheets under the finger; a
+new task hopping from the sheet into the list; pictures kept on disk; C++; iOS
+measurements.
+
+She may also stay behind in a place of her own accord (§5.6).
+
+**For the author to decide:** a parallax of far and near art while the camera
+moves. It may make pixel edges shimmer and pull text off its sign, so the browser
+sample shows none, a slight and a strong one. Until decided there is none.
+
+## 9. What This Changes Elsewhere
+
+Written into those documents when the prototype has passed:
+- navigation §5.2 (dock switch is a camera move, sideways swipe), §5.3 (dock
+  places keep their page instance), §5.6 (one figure across places);
+- block world §5.4 and §5.9 (the still picture), §4.9 and §5.5 (`pressed` as
+  presentation), §7.3 (limits measured on a phone);
+- renderer §5.1 (pages prepared before they are opened).
+
+## Changelog
+
+Full history: [World Engine Changelog](../changelog/design_world_engine.md).

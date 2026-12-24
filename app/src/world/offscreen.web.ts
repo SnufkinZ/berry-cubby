@@ -1,0 +1,26 @@
+/**
+ * One surface for everything: in a browser every surface opens a graphics
+ * context of its own, and a page has only a few before the oldest canvas goes
+ * blank. An image of one is unknown to the others, so it is copied out.
+ */
+import { Skia, type SkImage, type SkSurface } from '@shopify/react-native-skia';
+
+export interface Offscreen { surface: SkSurface; image(): SkImage; done(): void }
+
+let kept: { surface: SkSurface; w: number; h: number } | undefined;
+
+export function offscreen(w: number, h: number): Offscreen | null {
+  if (!kept || kept.w < w || kept.h < h) {
+    kept?.surface.dispose();
+    const size = { w: Math.max(w, kept?.w ?? 0), h: Math.max(h, kept?.h ?? 0) };
+    const surface = Skia.Surface.MakeOffscreen(size.w, size.h);
+    kept = surface ? { surface, ...size } : undefined;
+  }
+  if (!kept) return null;
+  const { surface } = kept, canvas = surface.getCanvas();
+  // Everything is drawn above the first save, so this leaves it as it was made.
+  canvas.restoreToCount(1);
+  canvas.clear(Skia.Color('transparent'));
+  canvas.save();
+  return { surface, image: () => surface.makeImageSnapshot(Skia.XYWHRect(0, 0, w, h)).makeNonTextureImage()!, done: () => undefined };
+}

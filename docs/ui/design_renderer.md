@@ -1,7 +1,7 @@
 # Renderer (Render Layer, Layout Containers and the Interim Logic Layer)
 
 > **Scope:** How the phone draws a room: the message protocol between the logic layer and the render layer (version 0), the render description, the component vocabulary and its validation, the layout containers and the canvas grid, the content column, failure containment, and the connection to the isolated room engine.
-> **Version:** 0.3.11
+> **Version:** 0.3.12
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §4, §5, §6, §9, §14, §15, §16, Appendix B; [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md)
 > **Location:** `docs/ui/design_renderer.md`
@@ -301,7 +301,8 @@ what it shows under the band.
 
 ### 4.6 Bundled room source
 
-Official rooms (`app/src/rooms/`) and gallery samples (`app/src/dev/rooms/`) are single files (`*.room`) with a
+Official rooms (`app/src/rooms/`), gallery samples (`app/src/dev/rooms/`) and the
+rooms of the world engine's prototype (`app/src/world/rooms/`) are single files (`*.room`) with a
 `<template>` and a `<script setup>`, as in building system §4.
 `compile-rooms.mjs` turns each into a generated TypeScript module holding the
 compiled pages, parsed expressions, setup source text, an art table and a

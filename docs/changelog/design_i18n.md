@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.12
+
+- §3: `shell.world_*` and `rooms.world.*` for the world engine's prototype.
+
 ## 0.2.11
 
 - §3: `shell.library*` and `shell.sticker_own` for the user's own stickers, `shell.dock_unread` for the unread mark.
