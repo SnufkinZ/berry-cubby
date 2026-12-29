@@ -114,3 +114,36 @@ it('keeps its layers while what they are made of stays, and has none while they 
   expect(place.imageBytes()).toBeLessThan(bytes);
   void engine;
 });
+
+it('keeps no picture of what was given up half way', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const strips = require('../strips') as typeof import('../strips'), { newCast } = strips;
+  const left = new Set<Cast>();
+  const made = jest.spyOn(strips, 'newCast').mockImplementation((at, px) => { const c = newCast(at, px); left.add(c); return c; });
+  const isGone = (c: Cast) => c.strips.every(({ image }) => { try { return !image.width(); } catch { return true; } });
+  try {
+    const place = Object.assign(make(false), { casts: true });
+    place.attend(true);
+    // What is played belongs to whoever plays it.
+    place.subscribe(() => { const m = place.shown?.moves; for (const c of [...(m?.actors.map((a) => a.cast) ?? []), m?.rest]) if (c) left.delete(c); });
+    const show = (word: string) => place.show(page((n) => { change(n); n.set('title', { ...n.get('title')!, text: [word] }); if (word.length % 2) n.delete('vine'); n.set('hardness', { ...n.get('hardness')!, children: word.length % 2 ? ['hard', 'can'] : ['hard', 'vine', 'can'] }); }),
+      { ...around, hour: 20.5, depth: true });
+    await show('Now');
+    // Something else is wanted sooner or later: before the moves, between them, while the layers are made.
+    for (let i = 1; i <= 9; i++) {
+      const run = show('x'.repeat(i));
+      await new Promise((r) => setTimeout(r, 12 * i));
+      if (i % 3) await Promise.race([run, new Promise((r) => setTimeout(r, 400))]);
+    }
+    await show('Now');
+    await ready(() => !!place.depth);
+    await place.settled();
+    const { shown, depth } = place;
+    const now = [shown!.cast, depth!.near?.casts?.bare, depth!.near?.casts?.things, depth!.far?.casts?.panes, ...(depth!.far?.casts?.views ?? [])].filter((c) => !!c);
+    expect(made.mock.calls.length).toBeGreaterThan(now.length + 5);
+    expect(now.some((c) => isGone(c!))).toBe(false);
+    expect([...left].filter((c) => !now.includes(c) && !isGone(c)).length).toBe(0);
+  } finally {
+    made.mockRestore();
+  }
+});

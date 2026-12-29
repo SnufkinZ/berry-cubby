@@ -5,6 +5,7 @@ import {
   isBase,
   MAX_STACK,
   openChat,
+  openRoom,
   pageGone,
   roomRoot,
   runningLink,
@@ -96,10 +97,31 @@ describe('script requests (§4.3, §5.2)', () => {
       ok: true,
       op: { type: 'push', entry: { kind: 'room', room: 'budget', page: 'detail', params: { id: 'guitar' }, visitStart: true } },
     });
-    expect(scriptRequest([today], world, 'today', req('go', { room: 'me' }), true)).toEqual({
+    expect(scriptRequest([today], world, 'today', req('go', { room: 'budget' }), true)).toEqual({
       ok: true,
-      op: { type: 'push', entry: { kind: 'room', room: 'me', page: null, params: {}, visitStart: true } },
+      op: { type: 'push', entry: { kind: 'room', room: 'budget', page: null, params: {}, visitStart: true } },
     });
+  });
+
+  it('goes back to a page that lies below instead of opening it a second time', () => {
+    const deep: Entry[] = [today, page('today', 'list'), page('today', 'detail', { id: 'a' }), { kind: 'room', room: 'budget', page: null, params: {}, visitStart: true }];
+    const ask = (stack: Entry[], room: string, r: ReturnType<typeof req>) => scriptRequest(stack, world, room, r, true);
+    // The room at the bottom, named or not, and its first page by its name.
+    expect(ask(deep, 'budget', req('go', { room: 'today' }))).toEqual({ ok: true, op: { type: 'backTo', index: 0, entry: today } });
+    expect(ask(deep.slice(0, 3), 'today', req('push', { page: world.rooms.today.pages[0] }))).toEqual({ ok: true, op: { type: 'backTo', index: 0, entry: today } });
+    expect(ask(deep.slice(0, 3), 'today', req('push', { page: 'list' }))).toEqual({ ok: true, op: { type: 'backTo', index: 1, entry: deep[1] } });
+    // The same page about something else is another page.
+    expect(ask(deep, 'budget', req('go', { room: 'today', page: 'detail', params: { id: 'b' } }))).toMatchObject({ op: { type: 'push' } });
+    // A dock room has one place, in her home: from there the camera goes, from above it the pages come off as well.
+    const me: Entry = { kind: 'room', room: 'me', page: null, params: {} };
+    expect(ask([today], 'today', req('go', { room: 'me' }))).toEqual({ ok: true, op: { type: 'replaceBase', entry: me } });
+    expect(ask(deep, 'budget', req('go', { room: 'me' }))).toEqual({ ok: true, op: { type: 'backTo', index: 0, entry: me } });
+    expect(openRoom([today, { kind: 'screen', name: 'rooms' }], world, 'me')).toEqual({ ok: true, op: { type: 'backTo', index: 0, entry: me } });
+    expect(openRoom([today, { kind: 'screen', name: 'rooms' }], world, 'budget')).toMatchObject({ op: { type: 'push' } });
+    // Where the user is already nothing opens.
+    expect(ask([today], 'today', req('go', { room: 'today' }))).toEqual({ ok: true, op: { type: 'scrollTop' } });
+    // A sheet is asked for anew each time.
+    expect(ask([today, page('today', 'add')], 'today', req('sheet', { page: 'add' }))).toMatchObject({ op: { type: 'push' } });
   });
 
   it('refuses requests from a page that is not on top, to missing pages or rooms, and with bad params', () => {
@@ -119,7 +141,7 @@ describe('script requests (§4.3, §5.2)', () => {
     expect(visitDepth(three)).toBe(3);
     expect(scriptRequest(three, world, 'today', req('push', { page: 'more' }), true).ok).toBe(true);
     const four = [...three, page('today', 'more')];
-    expect(scriptRequest(four, world, 'today', req('push', { page: 'list' }), true)).toEqual({ ok: false, reason: 'depth' });
+    expect(scriptRequest(four, world, 'today', req('push', { page: 'list', params: { id: 'b' } }), true)).toEqual({ ok: false, reason: 'depth' });
     expect(visitDepth([...three, { kind: 'room', room: 'today', page: 'add', params: {}, sheet: true }])).toBe(3);
     const again: Entry[] = [...four, { kind: 'room', room: 'today', page: null, params: {}, visitStart: true }];
     expect(visitDepth(again)).toBe(1);
@@ -128,8 +150,8 @@ describe('script requests (§4.3, §5.2)', () => {
 
   it('keeps the global stack at 12 entries', () => {
     const stack: Entry[] = [today];
-    while (stack.length < MAX_STACK) stack.push({ kind: 'room', room: stack.length % 2 ? 'budget' : 'today', page: null, params: {}, visitStart: true });
-    expect(scriptRequest(stack, world, 'today', req('go', { room: 'me' }), true)).toEqual({ ok: false, reason: 'stack_full' });
+    while (stack.length < MAX_STACK) stack.push({ kind: 'room', room: stack.length % 2 ? 'budget' : 'today', page: null, params: { n: stack.length }, visitStart: true });
+    expect(scriptRequest(stack, world, 'today', req('go', { room: 'budget', params: { n: 99 } }), true)).toEqual({ ok: false, reason: 'stack_full' });
   });
 });
 

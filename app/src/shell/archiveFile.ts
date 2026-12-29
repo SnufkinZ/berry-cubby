@@ -14,10 +14,10 @@ export async function pickFolder(): Promise<Directory | null> {
 }
 
 /** False when the user backs out. The file is read back before it counts. */
-export async function saveArchive(name: string, text: string): Promise<boolean> {
+export async function saveArchive(name: string, text: string, kind = 'application/json'): Promise<boolean> {
   const folder = await pickFolder();
   if (!folder) return false;
-  const file = folder.createFile(name, 'application/json');
+  const file = folder.createFile(name, kind);
   await file.write(text);
   if ((await file.text()) !== text) throw new Error('The archive was not written whole');
   return true;

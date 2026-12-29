@@ -5,7 +5,7 @@
  */
 import { ImageFormat, Skia, type SkPicture } from '@shopify/react-native-skia';
 
-import { castOf, type Cast } from './cast';
+import { castOf, newCast, type Cast } from './cast';
 import { files } from './shelfFiles';
 import { breathe } from './painter';
 import { lump } from './products';
@@ -47,7 +47,7 @@ export async function find(kind: Kind): Promise<Found | null> {
     const bytes = await files.read(near.name);
     const long = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
     const head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + long))) as Head;
-    const cast: Cast = { at: head.at, px: head.px, strips: [] };
+    const cast = newCast(head.at, head.px);
     let from = 4 + long;
     for (const { y, rows, bytes: size } of head.strips) {
       const image = lump('unpack', () => {

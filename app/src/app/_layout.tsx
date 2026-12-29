@@ -4,7 +4,7 @@
  * it: her figure on other pages and the floating dialog.
  */
 import { Stack } from 'expo-router';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppFonts } from '../design/fonts';
@@ -47,10 +47,8 @@ export default function RootLayout() {
                   <Stack screenOptions={{ headerShown: false }}>
                     {/* The one base (§5.2). Everything else lies above it and slides in. */}
                     <Stack.Screen name={ROUTE.home} options={{ animation: 'none' }} />
-                    <Stack.Screen
-                      name={ROUTE.sheet}
-                      options={{ presentation: Platform.OS === 'web' ? 'modal' : 'formSheet', sheetGrabberVisible: true }}
-                    />
+                    {/* The page below stays in view, and the sheet moves by itself (§5.5). */}
+                    <Stack.Screen name={ROUTE.sheet} options={{ presentation: 'transparentModal', animation: 'none', gestureEnabled: false, contentStyle: { backgroundColor: 'transparent' } }} />
                     <Stack.Protected guard={__DEV__}>
                       <Stack.Screen name={ROUTE.dev} />
                     </Stack.Protected>

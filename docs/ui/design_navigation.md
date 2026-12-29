@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.10.0
+> **Version:** 0.11.0
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md); [design_world_engine.md](design_world_engine.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -102,13 +102,14 @@ What is on screen, back to front:
 |---|---|
 | Routes, root providers | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
 | Her home, the one base page: dock rooms and Chat side by side, their gestures, her figure there and the way to the live page | `app/src/shell/HomeScreen.tsx`; what it is made of from the rooms, `app/src/shell/homeSource.ts`; drawing and movement, [design_world_engine.md](design_world_engine.md) |
-| Pages of block rooms above her home | `app/src/shell/PlacePage.tsx`, inside `app/src/shell/screens.tsx` |
-| Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts` |
+| Pages of block rooms above her home | `app/src/shell/PlacePage.tsx`, inside `app/src/shell/screens.tsx`; drawn before they are opened, `app/src/shell/pagesAhead.ts` |
+| Sheets: height, movement, closing (§5.5) | `app/src/shell/SheetFrame.tsx` |
+| Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts`; what was asked for and has not arrived yet (§5.2), `app/src/shell/onItsWay.ts` |
 | Dock: layout, material, drop, items, active state | `app/src/world/DockView.tsx` |
 | Page chrome: header row, floating back button, insets | `app/src/shell/chrome.tsx` |
 | Block-page chrome (§5.10): the top band, `$chrome` geometry, the pack's chrome art | `app/src/shell/BlockTopBand.tsx`, `app/src/shell/chromeGeometry.ts`, `app/src/shell/blockChromeLook.ts`, `app/src/shell/ChromeArt.tsx`, `app/src/shell/ShellProvider.tsx` |
 | Room host: opens a room once, shares its connection and store across page instances, keeps dock rooms open | `app/src/shell/RoomHost.ts` |
-| Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/shell/her.tsx` (view and gestures above her home); `app/src/shell/HomeScreen.tsx` and `app/src/world/HerView.tsx` (in her home) |
+| Her body: placements per room, pin, her moves, the user's drag and long press, ducking | `app/src/shell/body.ts` (state); `app/src/world/HerView.tsx` (her figure) and `app/src/shell/herHere.tsx` (her button and pin) on every page the engine draws; `app/src/shell/her.tsx` over a live page above her home |
 | Floating dialog | `app/src/shell/her.tsx` |
 | Bundled shell configuration: room registry, dock, her default place in each room | `app/src/shell/config.ts` |
 | Conversation store (§4.7) | `app/src/shell/conversation.ts` |
@@ -148,14 +149,14 @@ A base entry whose page is gone shows the room's first page.
 | `/?at=…` | Her home: the dock rooms and Chat. `at` names the one in front, a room id or `chat`; Today without it | The base, always |
 | `/room/[roomId]` | A room's root page, reached by a jump or a link | Pushed |
 | `/room/[roomId]/[page]` | A sub-page; `?…` carries its params | Pushed |
-| `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet (native stack sheet presentation) |
+| `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet: a transparent page over the one below, moved by the shell (§5.5) |
 | `/chat` | Chat above another page: from the dialog or a notification | Pushed |
 | `/profile`, `/settings` | Platform screens. Settings also hold how her home moves (world engine §5.7), her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
 | `/diary` | Her diary (design_agent §4.8), opened from the book in her room (§5.10) | Pushed |
 | `/memory`, `/prompts` | What she remembers, and her prompts to reword; in debug mode only (design_agent §4.9) | Pushed |
 | `/folder` | A check of the shared-folder module on a phone, in debug mode and on Android only; it goes once she can use a folder ([plan_obsidian.md](../in_process/plan_obsidian.md) §9) | Pushed |
 | `/feel` | The speed test, in debug mode only. Its standard test goes through her home by itself; she is not told of those visits, and Chat is left out while something there is unread ([design_world_engine.md](design_world_engine.md) §7.1) | Pushed |
-| `/world` | The prototype of the world engine, in debug mode only. Its rooms are its own; it shows and changes the user's real tasks ([design_world_engine.md](design_world_engine.md) §7.3) | Pushed |
+| `/trouble` | How earlier runs of the app ended, and the report and the rooms' code to take out of it; in debug mode only (design_agent §4.9) | Pushed |
 | `/dev` | Component gallery and sample rooms; the block canvas demo, sample block pages and the shader spike (tabs) | Pushed; development builds only |
 
 The floating dialog is not a route: it overlays whatever is on top and closes
@@ -496,10 +497,10 @@ type BodyEvent =
   Today in front and the target is pushed above it, so back leads to Today. This
   also applies to links to Chat and her room. A link to Today opens it directly.
 - **Deep link while the app is running or in the background:** the dialog
-  and any sheet close, and the target is pushed on the current stack, so
-  back returns to where the user was (e.g. Chat, if they left the app
-  there). If the same page with the same params is already on top, nothing
-  is pushed.
+  closes, and the target is pushed on the current stack, so back returns to
+  where the user was (e.g. Chat, if they left the app there). An open sheet
+  stays beneath it. If the same page with the same params is already on top,
+  nothing is pushed.
 - A link to an unknown room or page opens Today (cold start) or changes
   nothing (running), and is reported.
 
@@ -512,11 +513,11 @@ delivery; integration of that rule with incoming platform links is pending.
 | Action | From | Effect |
 |---|---|---|
 | Tap a dock entry, or swipe sideways | Her home on top | The camera moves to that place (world engine §4.4). The base entry becomes that room when it settles; no page is mounted or left. Tapping the current entry scrolls its page to the top |
-| `push(page)` | A page instance on top | Push `page` of the same room (platform slide) |
+| `push(page)` | A page instance on top | Push `page` of the same room (platform slide). It slides in with what is on it (below) |
 | `sheet(page)` | A page instance on top, no sheet open | Present `page` as a sheet over the top page. One sheet at a time |
-| `go(room, …)` | A page instance on top | Push the target room's page (root page if none). Always a push, even to a dock room, so back returns exactly where the user was |
+| `go(room, …)` | A page instance on top | Go to the target room's page (root page if none): back to it when that page, with the same params, lies below; to its place in her home for the root page of a dock room; otherwise a push |
 | `back()` | The calling instance on top | Pop it (or close the sheet) |
-| Back button, edge swipe, Android back, browser Back | Any | Pop the top entry; close the sheet or the dialog first if open (in the browser the dialog holds one history entry, so Back closes it and stays on the page). With Today as base and nothing above, Android back leaves the app; with another base, it switches the base to Today |
+| Back button, edge swipe, Android back, browser Back | Any | Pop the top entry, a sheet too; close the dialog first if open (in the browser the dialog holds one history entry, so Back closes it and stays on the page). With Today as base and nothing above, Android back leaves the app; with another base, it switches the base to Today |
 | Profile button | A base or root page | Push `/profile` (settings is pushed from there) |
 
 The shell refuses a request and changes nothing when: the target page or
@@ -524,11 +525,28 @@ room does not exist; the request comes from an instance that is not on top
 (a room may navigate only from what the user is looking at); the room's
 visit would exceed 4 pages; the global stack would exceed 12 entries; a
 sheet would push or open a second sheet; params are not flat or too long.
-Requests arriving while a transition runs are handled in order after it.
+
+**No page twice.** `push`, `go` and the rooms list never lay a second copy of a
+page above the first: one that lies below, with the same params, is gone back to,
+and what was above it leaves. Going to the page that is on top scrolls it to its
+top. A sheet does not count as the page. So "home" in a sub-page leads to her
+home, not to another one above it.
+
+**A page comes in with what is on it.** A block room's page or sheet that is not
+drawn yet is made first, for 0.7 s at most; the control that was tapped stays down
+meanwhile (world engine §4.5). Then it slides in, and is filled as soon as it can be
+if that was not enough. Further requests to open a page are dropped while one is
+made. If the user goes somewhere else meanwhile, it does not open.
+
+**Decided from where the last request leads.** The router needs a moment, and until
+then the stack is still the old one. A request that comes earlier, such as
+`room.push` right after `room.back` in one handler, is decided from the stack as it
+will be. While a page is on its way her home does not change the place in front; it
+says where the camera came to rest once it is in front again.
 
 **Depth.** A **visit** is a run of consecutive stack entries of the same
 room, counted from the bottom; its root page (when present) counts as one,
-each pushed page as one, and a sheet does not count. `go` always starts a
+each pushed page as one, and a sheet does not count. A `go` that pushes starts a
 new visit, even to a room already lower on the stack. So Today's root plus
 three pushes is the limit, and a fourth push is refused.
 
@@ -596,8 +614,8 @@ too. It lasts over a restart, for messages of the current session (design_agent
 
   While arrange mode is on, the button shows **Done**; leaving the page
   ends it. A block room's sub-pages also get the profile button, at the top
-  end of their header row, opposite the back button. Native sheets keep
-  their grabber and no header row, so they offer no arrange mode for now.
+  end of their header row, opposite the back button. Sheets have
+  a grabber and no header row, so they offer no arrange mode for now.
   Pages of other rooms keep the plain profile button.
 
 - **No fixed top bar.** The status bar is transparent; its icons follow the
@@ -614,8 +632,19 @@ too. It lasts over a restart, for messages of the current session (design_agent
   in `chrome-button` material. It **floats and stays** while the page
   scrolls, so the way back is always visible.
 - A long title wraps; the header row grows with it (visual system §4.2).
-- Sheets use the platform sheet with a grabber and no header row; their top
-  inset is `space.l`.
+- **Sheets** are moved by the shell and look the same on every platform: a grabber,
+  no header row, a top inset of `space.l`, and the page below in view under a scrim.
+  - A sheet is as high as what is on it, up to 88% of the window; what is higher
+    scrolls. It comes up with its content (`motion.base`).
+  - It follows a finger down and goes when let go beyond 30% of its height or
+    faster than 700 a second. Where all of it is in view the finger may start
+    anywhere on it, otherwise at its top. A tap beside it, back, Escape and
+    `room.back` close it too.
+  - It stands on the keyboard.
+  - **It answers to the way back only while it is on top,** and takes only itself
+    off the stack. A page that came above it, such as Chat from a notification, is
+    closed first and leaves the sheet as it was.
+  - With reduced motion it is there and gone at once.
 
 ### 5.6 Her body
 
@@ -630,7 +659,8 @@ then returns; this is not a move (block world §5.10.1).
 
 **Where it shows.** On every page of every room except her room (where `me`
 stands in the scene) and Chat. In her home she is one figure for all places and
-walks from one to the next (world engine §5.6). Where a page has a `me` she stands
+walks from one to the next (world engine §5.6). On a page above it she arrives
+once that has come in, with one hop, so there are never two of her. Where a page has a `me` she stands
 there until she is moved, and is not shown a second time. Hidden while a sheet, the dialog or the
 keyboard is up. Each room keeps its own placement (`RoomEntry.body` until
 she or the user moves her); all pages of a room share it. Placements last
@@ -747,7 +777,7 @@ content is the chat design's.
 ### 5.10 Chrome around block rooms
 
 > Built (2026-11-28). On block pages this replaces §4.6 and §5.5.
-> Pages that are not block pages (Chat, profile, settings, native sheets)
+> Pages that are not block pages (Chat, profile, settings) and sheets
 > keep §4.6 and §5.5.
 
 A block page is a scene, so the chrome stops taking rows from it. The page
@@ -951,6 +981,7 @@ band, and their scenery (wall, window, sky) runs under both.
 | Her `move` while pinned, or a second move within 10 seconds | No effect; `move` returns false |
 | Blur unavailable / reduce transparency | Solid dock tint (§5.4) |
 | A page cannot be drawn as a still picture | It is shown live (world engine §5.9) |
+| A page takes longer than 0.7 s to make | It opens as a bare wall and is filled when it is ready (§5.2) |
 | A functional block of hers under a band (§5.10) | The band's buttons and the bar keep the tap; the checker warns (an error on official rooms) |
 | A pack without `chrome` colours or skins (§5.10) | The buttons of the band in the visual system's chrome tokens; the pack gate fails official packs |
 
@@ -960,7 +991,13 @@ band, and their scenery (wall, window, sky) runs under both.
 - the stack rules of §5.2 as a pure model: base replacement, push, sheet,
   go and back, Android back at Today and at another base, every refusal;
   the depth limit at its boundary (root + 3 pushes allowed, a fourth
-  refused; a sheet not counted; `go` back into a room starts a new visit);
+  refused; a sheet not counted; a `go` that pushes starts a new visit); no page twice:
+  back to one that lies below, and to its place in her home for a dock room's root;
+- back and on to another page in one handler lands on the second, with the first gone;
+- Chat opened above a sheet closes alone, the sheet can still be used, and a sheet on
+  its way down takes nothing with it that came above it;
+- a page opened while the camera is on its way: on return the bar and the camera are in
+  the same place;
 - from Today → list → detail, two back actions return to Today with the
   dock shown;
 - cold start lands on Today; a cold-start deep link has Today beneath it;

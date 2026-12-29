@@ -15,7 +15,7 @@ import type { ShaderPack, StylePack } from '../blocks/types';
 import type { CanvasPiece } from '../render/blocks/BlockCanvas';
 import { makeImage } from '../render/blocks/CanvasTiles';
 import { addFollowerMoves, offsetAt, type Motion, type SceneMotion } from '../render/blocks/motion';
-import { castOf, drawn as drawnOn, type Cast } from './cast';
+import { castOf, drawn as drawnOn, dropCast, type Cast } from './cast';
 import { breathe, changedArea, readCells, type Rect } from './painter';
 
 /** More than this at once is another page, not a change of this one. */
@@ -46,6 +46,14 @@ interface Side { pieces: readonly CanvasPiece[]; motion: SceneMotion; picture: S
 
 /** An art that only stands in for another (place.ts) is no new drawing. */
 const boxOf = (p: CanvasPiece, r: Raster): PieceBox => ({ id: p.id, art: p.hash.split('#')[0], x: p.x, y: p.y, layoutX: p.layoutX, layoutY: p.layoutY, w: r.w, h: r.h });
+
+/** Lets go of what was played. */
+export function overWith(m: Moves | null) {
+  'worklet';
+  if (!m) return;
+  for (const { cast } of m.actors) dropCast(cast);
+  if (m.rest) dropCast(m.rest);
+}
 
 /** Null when nothing moves. `without` draws the new page without some of its pieces. */
 export async function movesBetween(before: Side, after: Side, more: {
@@ -79,35 +87,42 @@ export async function movesBetween(before: Side, after: Side, more: {
   const out: Moves = { rest: null, actors: [], texts, particles: [], span: Object.keys(texts).length ? MAX_TRANSITION_MS : 0 };
   const t = pack.transitions, gone = new Map(before.pieces.map((p) => [p.id, p])), there = new Map(after.pieces.map((p) => [p.id, p]));
   let seed = more.seed;
-  for (const c of changes) {
-    const piece = (c.kind === 'remove' ? gone : there).get(c.id)!, r = raster(piece);
-    const from = 'from' in c ? c.from : c.to, to = 'to' in c ? c.to : c.from, back = c.kind === 'move' && returning.has(nodeOf(piece));
-    const [ox, oy, s] = [r.offset.x, r.offset.y, ++seed];
-    const fly = (type: string, at: Parameters<typeof spawn>[1]['at'], now: number) => out.particles.push(...lit(spawn(pack, { type, at, now, seed: s }), lamp));
-    if (c.kind === 'redraw') {
-      fly(t.redraw, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h / 2 }, 0);
-      continue;
+  // Given up half way, nothing of it is left.
+  let whole = false;
+  try {
+    for (const c of changes) {
+      const piece = (c.kind === 'remove' ? gone : there).get(c.id)!, r = raster(piece);
+      const from = 'from' in c ? c.from : c.to, to = 'to' in c ? c.to : c.from, back = c.kind === 'move' && returning.has(nodeOf(piece));
+      const [ox, oy, s] = [r.offset.x, r.offset.y, ++seed];
+      const fly = (type: string, at: Parameters<typeof spawn>[1]['at'], now: number) => out.particles.push(...lit(spawn(pack, { type, at, now, seed: s }), lamp));
+      if (c.kind === 'redraw') {
+        fly(t.redraw, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h / 2 }, 0);
+        continue;
+      }
+      const side = c.kind === 'remove' ? before : after;
+      const cast = cut(side.picture, { x: piece.x + ox, y: piece.y + oy, w: r.w, h: r.h }, r, B, px);
+      if (cast) {
+        const [dx, dy] = [to.x - from.x, to.y - from.y];
+        out.actors.push({ cast, motion: { change: c.kind, start: 0, dx, dy, fromX: back || c.kind !== 'move' ? 0 : -dx, fromY: back || c.kind !== 'move' ? 0 : -dy, returning: back } });
+      }
+      if (c.kind === 'remove') fly(t.remove, r.cells.flatMap((cell, i) => (cell ? [{ x: from.x + ox + (i % r.w), y: from.y + oy + Math.floor(i / r.w), rgb: parseInt(cell.colour.slice(1), 16) }] : [])), TIMING.squash);
+      else if (c.kind === 'add') fly(t.add, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h / 2 }, TIMING.pop * 0.5);
+      else fly(t.move, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h - 1 }, TIMING.hop);
+      await breathe();
+      if (stopped()) return null;
     }
-    const side = c.kind === 'remove' ? before : after;
-    const cast = cut(side.picture, { x: piece.x + ox, y: piece.y + oy, w: r.w, h: r.h }, r, B, px);
-    if (cast) {
-      const [dx, dy] = [to.x - from.x, to.y - from.y];
-      out.actors.push({ cast, motion: { change: c.kind, start: 0, dx, dy, fromX: back || c.kind !== 'move' ? 0 : -dx, fromY: back || c.kind !== 'move' ? 0 : -dy, returning: back } });
+    const away = new Set(out.actors.length ? changes.filter((c) => c.kind === 'move' || c.kind === 'add').map((c) => c.id) : []);
+    if (away.size) {
+      const rest = more.without(away);
+      await breathe();
+      if (stopped()) return null;
+      const now = readCells(after.picture, w, h, B), bare = readCells(rest, w, h, B), at = now && bare && changedArea(now, bare, w, h);
+      if (at) out.rest = await castOf(rest, at, B, px, stopped);
+      if (stopped()) return null;
     }
-    if (c.kind === 'remove') fly(t.remove, r.cells.flatMap((cell, i) => (cell ? [{ x: from.x + ox + (i % r.w), y: from.y + oy + Math.floor(i / r.w), rgb: parseInt(cell.colour.slice(1), 16) }] : [])), TIMING.squash);
-    else if (c.kind === 'add') fly(t.add, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h / 2 }, TIMING.pop * 0.5);
-    else fly(t.move, { x: to.x + ox + r.w / 2, y: to.y + oy + r.h - 1 }, TIMING.hop);
-    await breathe();
-    if (stopped()) return null;
-  }
-  const away = new Set(out.actors.length ? changes.filter((c) => c.kind === 'move' || c.kind === 'add').map((c) => c.id) : []);
-  if (away.size) {
-    const rest = more.without(away);
-    await breathe();
-    if (stopped()) return null;
-    const now = readCells(after.picture, w, h, B), bare = readCells(rest, w, h, B), at = now && bare && changedArea(now, bare, w, h);
-    if (at) out.rest = await castOf(rest, at, B, px, stopped);
-    if (stopped()) return null;
+    whole = true;
+  } finally {
+    if (!whole) overWith(out);
   }
   out.particles = out.particles.slice(0, MAX_PARTICLES);
   if (out.actors.length) out.span = MAX_TRANSITION_MS;
@@ -136,14 +151,6 @@ function cut(picture: SkPicture, at: Rect, r: Raster, B: number, px: number): Ca
   on?.done();
   shape.dispose();
   return cast;
-}
-
-/** Lets go of what was played. */
-export function overWith(m: Moves | null) {
-  'worklet';
-  if (!m) return;
-  for (const { cast } of m.actors) for (const { image } of cast.strips) image.dispose();
-  if (m.rest) for (const { image } of m.rest.strips) image.dispose();
 }
 
 function layCast(canvas: SkCanvas, { at, strips }: Cast, B: number, paint: SkPaint) {

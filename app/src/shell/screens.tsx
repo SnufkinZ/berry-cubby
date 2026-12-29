@@ -2,7 +2,7 @@
  * The shell's screens (docs/ui/design_navigation.md §4.1, §5.5, §5.8): a
  * room page (root, sub-page or sheet), Chat, profile and settings.
  */
-import { useRoute, useRouter } from 'expo-router';
+import { useNavigation, useRoute, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
@@ -30,6 +30,7 @@ import { PageView } from '../render/RoomView';
 import { useSegments } from '../render/segments';
 import { arrangeRoom } from './arrangeRoom';
 import { roomHistory, roomUsesBlocks } from './roomHistory';
+import { link } from './homeSource';
 import { pageOf, type Entry } from './navigation';
 import { WayBack } from './WayBack';
 import { BackButton, HeaderRow, useBottomInset } from './chrome';
@@ -55,9 +56,11 @@ import { DebugSettingsCard, MemoryPage } from './memoryPage';
 import { FeelPage } from './feelPage';
 import { FolderPage } from './folderPage';
 import { PromptsPage } from './promptsPage';
+import { TroublePage } from './troublePage';
 import { ModelSettingsCard } from './modelSettings';
 import { useShell } from './ShellProvider';
-import { herOnPage } from './told';
+import { SHEET_TOP, SheetFrame, sheetHeight } from './SheetFrame';
+import { herOver } from './told';
 
 /** Background, header row and back button around a screen's content. */
 function ScreenFrame({ title, kind = 'service', children }: { title?: string; kind?: 'service' | 'her'; children?: ReactNode }) {
@@ -91,16 +94,6 @@ function refusalKey(code: FindingCode) {
     case 'unverified': case 'timeout': case 'render-failed': case 'stale': return 'arrange_refused_unchecked';
     default: return 'arrange_refused_place';
   }
-}
-
-/** The sheet's grabber (§5.5). The platform draws one on iOS only. */
-function Grabber() {
-  const s = useTheme().semantic;
-  return (
-    <View testID="sheet-grabber" pointerEvents="none" style={{ position: 'absolute', top: space.s, left: 0, right: 0, alignItems: 'center' }}>
-      <View style={{ width: 36, height: 5, borderRadius: radius.full, backgroundColor: s['surface-raised'], borderWidth: 1, borderColor: s['control-border'] }} />
-    </View>
-  );
 }
 
 /** The longest build of hers is over after this. */
@@ -145,10 +138,9 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
   const bottom = useBottomInset(isBase);
   const session = exists ? shell.sessionFor(room) : null;
   const instance = shell.instanceFor(itemKey);
-  const nativeSheet = sheet && Platform.OS !== 'web';
   const blocks = useRoomBlocks(session, roomUsesBlocks(room));
-  const blockChrome = blocks && !nativeSheet;
-  const { width, scale } = useWindowDimensions();
+  const blockChrome = blocks && !sheet;
+  const { width, height: window, scale } = useWindowDimensions();
   const block = blockPt(scale);
   const chrome = coveredBlocks(safe.top, safe.bottom, isBase, 0, block);
   const [statusStyle, setStatusStyle] = useState<'dark' | 'light'>();
@@ -197,7 +189,7 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
   const [failed, setFailed] = useState(false);
   const failedHere = useCallback(() => setFailed(true), []);
   const suspended = useSyncExternalStore(session?.subscribeStatus ?? never, () => !!session?.isSuspended(), () => false);
-  const drawn = !home && blocks && !failed && !suspended && !!session && !!instance && !!pageName;
+  const drawn = !home && blocks && !failed && !suspended && !!pageName;
   const marks = useBuildMarks();
   const [building, setBuilding] = useState(false);
   if (drawn && isTop && !building && marks.has(room) && pageBuild(room, pageName).peek()) setBuilding(true);
@@ -209,11 +201,20 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
   const live = arranging || (building && isTop);
   const [liveReady, setLiveReady] = useState(false);
   if (liveReady && !live) setLiveReady(false);
-  const herHere = useCallback((there: boolean) => {
-    if (there) herOnPage.set(itemKey);
-    else if (herOnPage.get() === itemKey) herOnPage.set(null);
-  }, [itemKey]);
-  useEffect(() => () => herHere(false), [herHere]);
+  // A live page cannot draw her: then her figure stands over it.
+  const over = !home && isTop && !!session && !!instance && (!drawn || (live && liveReady));
+  useEffect(() => {
+    if (!over) return;
+    herOver.set(itemKey);
+    return () => { if (herOver.get() === itemKey) herOver.set(null); };
+  }, [over, itemKey]);
+  const [tall, setTall] = useState(() => (sheet && pageName ? link.pages?.tall({ room, page: pageName, params, sheet }) ?? null : null));
+  const navigation = useNavigation();
+  /** It leaves the stack, and nothing else does: another page may have come above it meanwhile. */
+  const sheetGone = useCallback(() => {
+    const target = navigation.getState()?.key;
+    navigation.dispatch({ type: 'POP', payload: { count: 1 }, source: itemKey, target } as never);
+  }, [navigation, itemKey]);
   const readyHere = useCallback(() => setLiveReady(true), []);
   const pageTitle = useSyncExternalStore(session?.store.subscribeTree ?? never, () => {
     const root = instance && session?.store.getRoot(instance);
@@ -246,20 +247,21 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
         style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: chrome.bottom * block }} />
     </>
   );
-  // Native sheets have a grabber and no header row; on the web a sheet is a full page with the way back (§5.5).
-  const header = nativeSheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
+  // A sheet has a grabber and no header row (§5.5).
+  const header = sheet ? undefined : (title: Segment[] | string | undefined, blocks: boolean) => (
         <HeaderRow spoken={spokenTitle(title)} profile={blocks || isBase} reserveBack={hasBack} onHeight={measureHeader}
           arranging={arranging} onArrange={blocks && isTop ? toggle : undefined} />
       );
 
-  return (
-    <View testID={isTop && !home ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: background }}>
-      {isTop && !home ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
+  const page = (
+    <View testID={isTop && !home ? 'active-room-page' : undefined} style={{ flex: 1, backgroundColor: sheet && blocks ? wall : background }}>
+      {isTop && !home && !sheet ? <StatusBar style={(blockChrome && statusStyle) || (herRoomAtNight ? 'light' : 'dark')} /> : null}
       {drawn ? (
         <SpeedPlace.Provider value={place}>
-          <PlacePage key={instance} room={room} page={pageName!} params={params} session={session!} instance={instance!} top={nativeSheet ? space.l : 0}
-            chrome={nativeSheet ? { top: 0, bottom: Math.ceil(bottom / block) } : chrome} sheet={nativeSheet} active={isTop} walls={wallPage}
-            onFailed={failedHere} onLightness={readStatus} onHer={herHere} />
+          <PlacePage key={itemKey} room={room} page={pageName!} params={params} session={session} instance={instance} top={sheet ? SHEET_TOP : 0}
+            first={{ width, height: sheet ? sheetHeight(tall, window) - SHEET_TOP : window }} onTall={sheet ? setTall : undefined}
+            chrome={sheet ? { top: 0, bottom: Math.ceil(bottom / block) } : chrome} sheet={sheet} active={isTop} walls={wallPage}
+            onFailed={failedHere} onLightness={readStatus} />
         </SpeedPlace.Provider>
       ) : null}
       {session && instance && (!drawn || live) ? (
@@ -270,7 +272,7 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
           arrange={arrangement}
           instance={instance}
           kind={config.kind}
-          insets={{ top: nativeSheet ? space.l : safe.top, bottom }}
+          insets={{ top: sheet ? SHEET_TOP : safe.top, bottom }}
           header={header}
           whenSuspended={<WayBack room={room} name={shell.herName} onDone={session.retry} />}
           blockChrome={blockChrome ? {
@@ -301,10 +303,11 @@ export function RoomPage({ entry, itemKey, home, arranging: arrangingHome, onArr
           </View>
         </View>
       ) : null}
-      {hasBack && !nativeSheet && !blockChrome ? <BackButton /> : null}
-      {nativeSheet && Platform.OS === 'android' ? <Grabber /> : null}
+      {hasBack && !sheet && !blockChrome ? <BackButton /> : null}
     </View>
   );
+  // One that is not drawn does not say how high it is, so it gets the room a page needs.
+  return sheet ? <SheetFrame content={drawn ? tall : window} colour={blocks ? wall : background} top={isTop} onGone={sheetGone}>{page}</SheetFrame> : page;
 }
 
 function Arrival() {
@@ -465,6 +468,12 @@ export function PromptsScreen() {
 export function FolderScreen() {
   const t = useT();
   return <ScreenFrame title={t('shell.folder_title')}><FolderPage /></ScreenFrame>;
+}
+
+/** How the app ran and what to take out of it, in debug mode (design_agent §4.9). */
+export function TroubleScreen() {
+  const t = useT();
+  return <ScreenFrame title={t('shell.trouble_title')}><TroublePage /></ScreenFrame>;
 }
 
 /** The speed test, in debug mode (docs/in_process/plan_feel.md §0). */

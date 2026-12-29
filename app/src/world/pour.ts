@@ -8,10 +8,10 @@ import { FilterMode, MipmapMode, type SkImage } from '@shopify/react-native-skia
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { Cast } from './cast';
 import { offscreen, STRIPS, type Offscreen } from './offscreen';
 import { noteFills, type Fill } from './products';
 import { moving, type Stage } from './stage';
+import type { Cast } from './strips';
 
 /** So much of a frame it takes, in ms: at rest, while something moves, and when the user looks at a bare wall. */
 const REST_MS = 3, MOVING_MS = 1.5, BARE_MS = 5;

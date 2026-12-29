@@ -134,9 +134,9 @@ it('passes nothing that was not there while rooms were to be prepared, and forgi
   expect(verdicts({ ...good, prepared: { ...idle, blank: 5, press: { ...quick, done: 0 } } })).toMatchObject({ preparedSwipe: false, preparedPress: false });
 });
 
-it('takes three seconds behind the cover, or a room that was missing, for a failure', () => {
+it('takes three seconds behind the cover for a failure, but not rooms that are still being made then', () => {
   const opened = { ...smooth, recorded: true, wait: 1400, lacking: 0, places: [] };
-  expect([opened, { ...opened, wait: 3100 }, { ...opened, lacking: 1 }].map(openedWell)).toEqual([true, false, false]);
+  expect([opened, { ...opened, wait: 3100 }, { ...opened, lacking: 1 }].map(openedWell)).toEqual([true, false, true]);
 });
 
 it('presses the largest control that is in view and that she does not stand on', () => {

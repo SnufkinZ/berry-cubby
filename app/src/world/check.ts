@@ -52,7 +52,7 @@ export interface Moving {
   /** While other rooms are prepared over and over: how often one was ready, and for what part of the time that went on. */
   prepared: Swiped & { times: number; work: number; press: Answered; pressWork: number };
 }
-/** Her home opened anew, and swiped from the first frame it could be. `wait`: behind the cover; `lacking`: rooms that were not there even then. */
+/** Her home opened anew, and swiped from the first frame it could be. `wait`: behind the cover; `lacking`: rooms that were still being made then. */
 export interface Opened extends Swiped { recorded: boolean; wait: number; lacking: number; places: readonly Readiness[] }
 /** What the user did by themselves while it was recorded. */
 export interface Used { recorded: boolean; press: Answered; move: Answered; blank: number; frames: { shown: number; late: number } }
@@ -82,7 +82,7 @@ export function verdicts({ recorded, swipe, press, busyPress, move, landed, prep
   };
 }
 export const smooth = ({ flow, blank }: Pick<Swiped, 'flow' | 'blank'>): Verdict => (blank > 0 ? false : flows(flow));
-export const openedWell = (o: Opened): Verdict => o.wait <= OPEN_WITHIN_MS && !o.lacking;
+export const openedWell = (o: Opened): Verdict => o.wait <= OPEN_WITHIN_MS;
 
 /** What of a room can be pressed for the test: the largest control of ours that is all in view and that she does not stand on. */
 export function toPress(controls: readonly Control[] | undefined, B: number, inset: number, view: { top: number; bottom: number }, her: { x: number; y: number } | null): { id: string; x: number; y: number } | null {
@@ -119,7 +119,7 @@ function swing(s: Stage, from: number, until: number, start: number, x: number) 
 function startSwing(s: Stage, ms: number): number {
   'worklet';
   const own = s.own.get(), from = performance.now(), x = s.size.get().w / 2;
-  own.finger = { id: TEST_FINGER, x, y: 0, mode: 'camera', from: own.cam.x, place: 0, control: null, trail: [{ x, at: from }] };
+  own.finger = { id: TEST_FINGER, x, y: 0, mode: 'camera', from: own.cam.x, goal: s.goal.get(), place: 0, control: null, trail: [{ x, at: from }] };
   own.held = true;
   swing(s, from, from + ms, own.cam.x, x);
   return from;

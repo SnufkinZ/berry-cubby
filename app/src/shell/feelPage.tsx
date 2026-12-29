@@ -59,7 +59,7 @@ function standardLines(t: T, r: Standard, about: { device: string; build: string
   const answer = (ok: Verdict, what: string, a: Answered) => (a.wanted ? [`${MARKS[`${ok}`]} ${answerLine(t, what, a)}`] : []);
   const opened = (how: 'fresh' | 'kept', o: Opened | null) => (o ? [
     `${MARKS[`${openedWell(o)}`]} ${t(`shell.feel_t_open_${how}`, { wait: round(o.wait), places: o.places.map((p) => round(p.ms)).join(' / ') })}`,
-    ...(o.lacking ? [`✗ ${t('shell.feel_t_lacking', { count: o.lacking })}`] : []),
+    ...(o.lacking ? [`– ${t('shell.feel_t_lacking', { count: o.lacking })}`] : []),
     ...flow(smooth(o), `${how}_swipe`, o),
   ] : [`✗ ${t('shell.feel_t_failed')}`]);
   const lines = [t('shell.feel_t_title', { ...about, mode: t(r.saving ? 'shell.feel_t_saving' : 'shell.feel_t_normal'), rooms: r.rooms })];
@@ -67,7 +67,7 @@ function standardLines(t: T, r: Standard, about: { device: string; build: string
   if (!m?.recorded) lines.push(t('shell.feel_t_unrecorded'));
   if (start) {
     lines.push(t('shell.feel_t_start', { since: round(start.sinceStart), wait: round(start.wait), kept: start.places.filter((p) => p.kept).length, rooms: r.rooms }));
-    if (start.lacking) lines.push(`✗ ${t('shell.feel_t_lacking', { count: start.lacking })}`);
+    if (start.lacking) lines.push(`– ${t('shell.feel_t_lacking', { count: start.lacking })}`);
   }
   lines.push(...opened('fresh', r.fresh), ...opened('kept', r.kept));
   if (m) {

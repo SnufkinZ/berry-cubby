@@ -1,7 +1,7 @@
 import type { SharedValue } from 'react-native-reanimated';
 import { beginDoubt, endDoubt, hiddenBy, SURE, type Doubt } from '../doubt';
 import type { Control } from '../place';
-import { LIT, LIGHT_S, SHUT_MOST_MS, SINK_MS, aside, carry, come, down, drag, giveUp, goTo, leave, letGo, moving, rest, up, whereSheIs, type Stage, type Tap } from '../stage';
+import { LIT, LIGHT_S, SHUT_MOST_MS, SINK_MS, aside, carry, come, down, drag, giveUp, goTo, keepPress, leave, letGo, moving, rest, up, whereSheIs, type Stage, type Tap } from '../stage';
 import { HOP_S, figure, poseOf } from '../figure';
 import { spring } from '../springs';
 
@@ -82,6 +82,27 @@ it('takes the look back and sends nothing for a scroll, a swipe or a finger that
   up(s, X - 60, Y, false);
   pass(1500);
   expect(taps).toEqual([]);
+  expect(s.press.get()).toBeNull();
+});
+
+it('keeps the control down whose page is being made, and no other', () => {
+  const { s } = stage();
+  down(s, 1, X, Y);
+  up(s, X, Y, false);
+  keepPress(s, true);
+  pass(300);
+  expect(s.press.get()).toMatchObject({ id: 'drink', sunk: true });
+  // Meanwhile a finger comes down on another one and slides away: that is up again, the first still down.
+  down(s, 2, 65 * B, Y);
+  pass(100);
+  expect(s.press.get()).toMatchObject({ id: 'fish', sunk: true });
+  letGo(s);
+  pass(100);
+  expect(s.press.get()).toMatchObject({ id: 'drink', sunk: true });
+  drag(s, 65 * B - 30);
+  // The page is there while the finger still drags.
+  keepPress(s, false);
+  pass(100);
   expect(s.press.get()).toBeNull();
 });
 
@@ -288,7 +309,7 @@ describe('while her home is covered', () => {
     return all;
   };
 
-  it('hops on the spot and answers no finger until every place is there; then it lights up', () => {
+  it('hops on the spot and answers no finger until the place in front is there; then it lights up', () => {
     const { s, lit } = shut(), own = s.own.get();
     const waiting = follow(s, 1500);
     expect(Math.max(...waiting.map((p) => p.z))).toBeGreaterThan(10);
@@ -297,10 +318,11 @@ describe('while her home is covered', () => {
     drag(s, 100);
     goTo(s, 1);
     expect([own.finger, s.goal.get(), s.bar.get(), s.light.get()]).toEqual([null, 0, 0, -1]);
-    own.there = [now, 0];
+    own.there = [0, now];
     pass(300);
     expect(s.light.get()).toBe(-1);
-    own.there = [now, now];
+    // The other places may still be missing.
+    own.there = [now, 0];
     pass(150);
     expect(s.light.get()).toBeGreaterThanOrEqual(0);
     expect(lit).toHaveLength(1);

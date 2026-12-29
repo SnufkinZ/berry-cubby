@@ -25,8 +25,8 @@ import { animatedLighting } from '../render/blocks/shaderPicture';
 import { useIncreasedContrast } from '../render/blocks/useIncreasedContrast';
 import { makeImage } from '../render/blocks/CanvasTiles';
 import { formatProp } from '../render/blocks/pageText';
-import { hiddenBy, SURE, type Doubt } from './doubt';
-import { PLAIN, fillPlace, letGoOf, nothingFilled, type Apart, type Filled, type Looks, type Still, type Wanted } from './fill';
+import { hiddenBy, SURE, trust, type Doubt } from './doubt';
+import { PLAIN, emptyPlace, fillPlace, nothingFilled, showStill, type Apart, type Filled, type Looks, type Still, type Wanted } from './fill';
 import { overWith, playMoves, type Moves } from './moves';
 import { readCells, type Live, type Rect } from './painter';
 import type { Field, Place, Shown, Words } from './place';
@@ -76,10 +76,17 @@ interface Screen {
 const screens = new WeakMap<Place, Screen>();
 export function screenOf(place: Place): Screen {
   let screen = screens.get(place);
-  if (!screen) screens.set(place, (screen = {
-    there: null, still: makeMutable<Still | null>(null), looks: makeMutable<Looks>({}), apart: makeMutable<Apart | null>(null),
-    filled: makeMutable<Filled>(nothingFilled()), ready: makeMutable(0), whole: makeMutable(0), doubt: makeMutable<Doubt>(SURE),
-  }));
+  if (!screen) {
+    const made: Screen = (screen = {
+      there: null, still: makeMutable<Still | null>(null), looks: makeMutable<Looks>({}), apart: makeMutable<Apart | null>(null),
+      filled: makeMutable<Filled>(nothingFilled()), ready: makeMutable(0), whole: makeMutable(0), doubt: makeMutable<Doubt>(SURE),
+    });
+    screens.set(place, made);
+    place.onGone = () => {
+      made.there = null;
+      scheduleOnUI(emptyPlace, made.filled, made.still, made.looks, made.apart, made.whole);
+    };
+  }
   return screen;
 }
 
@@ -87,6 +94,61 @@ export function screenOf(place: Place): Screen {
 export function onScreen(place: Place): Shown | null {
   const { shown } = place, { there } = screenOf(place);
   return shown && shown.picture === there?.picture ? shown : there;
+}
+
+/** What is to be on the graphics side for the place as it is now. Its strips are on their way from here on. */
+function wantedOf(place: Place, target: Shown, soon?: boolean): Wanted {
+  const { B, w, h, picture, cast } = target, { depth } = place;
+  const wanted: Wanted = {
+    version: place.version, soon,
+    key: keyOf(picture), whole: target.whole, picture, w, h, B, cast,
+    looks: target.controls.flatMap(({ id }) => {
+      const look = place.looks.get(id), shade = look ? look.shade : target.shades.get(id);
+      if (!look && !shade) return [];
+      const dark = { shadeAt: shade?.at ?? null, shade: shade ? cellImage(shade, { w: shade.at.w, h: shade.at.h, bytes: shade.bytes }) : null };
+      return [look ? { id, stamp: look.stamp, area: look.area, offset: look.offset, cast: look.cast, ...dark }
+        : { id, stamp: 'shade ' + JSON.stringify(shade!.at), area: shade!.at, offset: { x: 0, y: 0 }, cast: null, ...dark }];
+    }),
+    depth: depth && { stamp: depth.stamp, near: depth.near?.casts ?? null, far: depth.far?.casts ?? null },
+  };
+  place.sent();
+  return wanted;
+}
+
+/** Nobody waits longer than this for a picture that nobody sees yet. */
+const FILL_MOST_MS = 2000;
+/** Whether the first drawing of a view of this place would already show it as it is now. */
+export const isFilled = (place: Place) => !!place.shown && screenOf(place).there?.picture === place.shown.picture;
+/**
+ * Puts the picture of a place on the graphics side before there is a view of it, with the frames of a
+ * page that is there. `index`: beyond the places of that page. Resolves when it is there; a view that
+ * comes first goes on with it. `soon`: the user waits for it.
+ */
+export function fillAhead(place: Place, stage: Stage, pours: SharedValue<Pours>, index: number, soon: boolean): Promise<void> {
+  const target = place.shown, { filled, still, looks, apart, ready, whole, doubt } = screenOf(place);
+  if (!target || place.watched) return Promise.resolve();
+  if (isFilled(place)) {
+    // It is what is there after all.
+    scheduleOnUI(trust, doubt);
+    return Promise.resolve();
+  }
+  return new Promise((done) => {
+    const arrived = (key: number) => {
+      if (!place.watched && place.shown?.picture === target.picture) {
+        screenOf(place).there = target;
+        scheduleOnUI(() => {
+          'worklet';
+          if (!showStill(filled, still, looks, apart, key)) return;
+          whole.set(1);
+          trust(doubt);
+        });
+      }
+      done();
+    };
+    // The page whose frames it takes may be left meanwhile.
+    setTimeout(done, FILL_MOST_MS);
+    scheduleOnUI(fillPlace, stage, pours, index, filled, still, looks, apart, ready, wantedOf(place, target, soon), arrived, () => undefined);
+  });
 }
 
 /** What a page asks of a place from outside. */
@@ -149,20 +211,7 @@ export function PlaceView({ place, index, stage, pours, pack, wall, width, heigh
   useEffect(() => {
     wantedNow.current = target;
     if (!target) return;
-    const { B, w, h, picture, cast } = target, { depth } = place;
-    const wanted: Wanted = {
-      version,
-      key: keyOf(picture), whole: target.whole, picture, w, h, B, cast,
-      looks: target.controls.flatMap(({ id }) => {
-        const look = place.looks.get(id), shade = look ? look.shade : target.shades.get(id);
-        if (!look && !shade) return [];
-        const dark = { shadeAt: shade?.at ?? null, shade: shade ? cellImage(shade, { w: shade.at.w, h: shade.at.h, bytes: shade.bytes }) : null };
-        return [look ? { id, stamp: look.stamp, area: look.area, offset: look.offset, cast: look.cast, ...dark }
-          : { id, stamp: 'shade ' + JSON.stringify(shade!.at), area: shade!.at, offset: { x: 0, y: 0 }, cast: null, ...dark }];
-      }),
-      depth: depth && { stamp: depth.stamp, near: depth.near?.casts ?? null, far: depth.far?.casts ?? null },
-    };
-    scheduleOnUI(fillPlace, stage, pours, index, filled, still, looks, apart, ready, wanted, arrived, finished);
+    scheduleOnUI(fillPlace, stage, pours, index, filled, still, looks, apart, ready, { ...wantedOf(place, target), version }, arrived, finished);
   }, [target, version, place, stage, pours, index, filled, still, looks, apart, ready, arrived, finished]);
 
   useLayoutEffect(onShown, [shown, onShown]);
@@ -172,25 +221,16 @@ export function PlaceView({ place, index, stage, pours, pack, wall, width, heigh
     if (!key) return;
     scheduleOnUI(() => {
       'worklet';
-      const f = filled.get();
-      if (f.still?.key !== key) return;
-      const old = still.get();
-      f.shown = key;
-      still.set(f.still);
-      looks.set(f.looks);
-      const layers = apart.get();
-      if (layers !== f.apart) {
-        apart.set(f.apart);
-        letGoOf(layers);
-      }
-      whole.set(1);
+      if (!showStill(filled, still, looks, apart, key)) return;
+      // One that is looked at already comes up softly instead of all at once.
+      const soft = !whole.get() && !own.get().shut && !feel.get().reduced && Math.abs(at.get() - index) < 1;
+      if (soft) whole.set(withTiming(1, { duration: motion.quick }));
+      else if (!whole.get()) whole.set(1);
       const { there: since } = own.get();
       while (since.length <= index) since.push(0);
       if (!since[index]) since[index] = performance.now();
-      // What was drawn with it holds on to it for as long as it needs.
-      if (old && old !== f.still) old.image?.dispose();
     });
-  }, [key, index, own, filled, still, looks, apart, whole]);
+  }, [key, index, own, filled, still, looks, apart, whole, at, feel]);
   // Told after both are on their way, so whoever waited for this finds them there.
   useLayoutEffect(() => { if (shown) place.seen(shown); }, [place, shown]);
   // A screen reader or a keyboard finds nothing in a place that is hidden either.
@@ -253,7 +293,7 @@ export function PlaceView({ place, index, stage, pours, pack, wall, width, heigh
     const { w, rtl } = size.get(), d = index - at.get();
     return { transform: [{ translateX: (rtl ? -d : d) * w }], opacity: Math.abs(d) < 1 ? 1 : 0 };
   });
-  const seen = useAnimatedStyle(() => ({ opacity: hiddenBy({ doubt, whole }) ? 0 : 1 }));
+  const seen = useAnimatedStyle(() => ({ opacity: hiddenBy({ doubt, whole }) ? 0 : whole.get() }));
   const nearer = useAnimatedStyle(() => ({ transform: [{ translateX: aside({ at, size, feel }, index) }] }));
   const farther = useAnimatedStyle(() => ({ transform: [{ translateX: -aside({ at, size, feel }, index) }] }));
   // The canvases of the layers stand where the newest layers are; what is drawn on them knows its own place.

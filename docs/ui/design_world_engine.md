@@ -1,7 +1,7 @@
 # World Engine (Places That Stay, Change Tracking, the Camera and Touch)
 
 > **Scope:** The layer between the shell and the block renderer that keeps her home standing: which places are kept and prepared, what a change is allowed to recompute, the camera that moves between places, and the answer to a finger that waits for nothing else.
-> **Version:** 0.6.0
+> **Version:** 0.7.0
 > **Status:** Partially built (it draws her home and every block page above it; what is missing is in §7.6, and this version has not been measured on a phone)
 > **Prerequisite:** [design_block_world.md](design_block_world.md) §4–§5; [design_navigation.md](design_navigation.md) §4.4, §5.2–§5.6; [design_renderer.md](design_renderer.md) §4–§5; [design_isolated_engine.md](../design_isolated_engine.md) §4, §5; [ADR-0005](../decisions/ADR-0005-skia-block-canvas.md); [plan_feel.md](../in_process/plan_feel.md)
 > **Location:** `docs/ui/design_world_engine.md`
@@ -120,7 +120,8 @@ class Home {
   (`trial/save`, `p3/save`), so an expansion and an opening of the same page
   name the same nodes.
 - A dock place stays for the app session, also when the row of the dock changes
-  around it. Of the pages above her home the last 6 are kept.
+  around it, as long as its room is in the row. Of the pages above her home the last
+  6 are kept, each with what it was made of (§5.5).
 
 ### 4.2 Layers of a place
 
@@ -240,7 +241,10 @@ interface Camera {
 
 - A drag moves `at` with the finger, one to one. Beyond the first and last
   place it gives way less and less.
-- On release it goes to the nearer place, or onward when flicked. It moves on a
+- On release it goes to the nearer place, or onward when flicked, from 0.45 places a
+  second. Pulled 0.4 of the way on, it goes on without a flick. Caught on its way and
+  flicked on again it goes one place farther; flicked back, to the last one. Held
+  between two places and let go near one, it goes to that one. It moves on a
   spring without overshoot, `motion.gentle` at most, whatever the distance.
 - Any touch while it moves catches it where it is. A new goal starts from the
   current position and speed; movements never queue.
@@ -280,6 +284,9 @@ and a touch is looked up where the thing is drawn.
   drawn in, while a moved view shows in the same frame. When a picture changes in
   two frames running it may show the second at once, without its text; so a sunk
   look lasts at least 50 ms, however quickly it is let go.
+- **A control that opens a page stays down** until that page comes in (§5.5), so the
+  finger has its answer while the page is made. Only that one: any other goes up as
+  ever.
 - **Up:** it returns, and the tap goes to JS. A scroll, a drag away or a
   cancelled touch takes the look back and sends nothing.
 - **Sound and haptics** (plan_feel B3, C) will hang on these moments: a button
@@ -298,11 +305,12 @@ and a touch is looked up where the thing is drawn.
 ### 5.1 What is prepared, and when
 
 In this order, one place at a time. **Every dock place first gets its picture and
-text;** pressed looks and layers follow when all have theirs.
+text;** pressed looks and layers follow when all have theirs and the light is on.
 
 1. The place in front.
-2. The other dock places.
-3. Up to 3 further pages of the room in front, 1.5 s after the user came to it.
+2. The other dock places, the nearest first.
+3. Up to 5 further pages of the room in front, 1.2 s after the user came to it, and
+   again when one of them is outdated. Not while the phone is low on memory (§5.8).
 4. After she changes a room: that room's place again.
 
 **A place nobody has visited is prepared without visiting it.** Its tree comes
@@ -348,8 +356,8 @@ even if they say the same as before.
   stays when only its next light or a pressed look could not be made.
 - A room in which something she built waits to be seen keeps the page of before
   until the user comes to watch (block world §5.10.1).
-- A page opened again above her home starts in doubt: it is seen once the live
-  room has said what is there now.
+- A page above her home that is not known to be right (§5.5) starts in doubt: it is
+  seen once the live room has said what is there now.
 
 A tap before the live tree is there is answered to the eye and held. It is
 delivered when the live tree has the same node, enabled; otherwise it is dropped.
@@ -385,18 +393,21 @@ the strips as plain pixels and only puts them together:
   same. The place shows its wall and floor, and its content appears in one
   piece. This counts as a **miss** (§7.1).
 
-**Her home opens in one piece.** The first time in an app session its dock places
-are covered until each has its picture and text, so that nobody ever swipes into
-an empty room:
+**Her home opens as soon as the place in front is there.** The first time in an app
+session it is covered until that one has its picture and text. The others are made
+behind it, the nearest first, while the user is at home already:
 - The cover is the wall of the place in front, in the light of the hour, and she
   hops on the spot where she will stand. Both are kept on the device from the last
-  time; without that it is the pack's own wall.
+  time; without that it is the pack's own wall. A wall's colour is kept by the hour it
+  was seen in, so it is not guessed from quite another light.
 - Then the place lights up from where she stands, cell by cell, in 0.62 s, and
   the bar comes up. The camera follows a finger from the first moment of that. A
   control can be pressed as soon as the light has reached all of it, and not
   before: nobody sets off a thing that cannot be seen.
-- A place that cannot be shown does not hold it up, and nothing does for more than
-  8 s. Such a place is missing, and is never counted as shown.
+- A place in front that cannot be shown does not hold it up, and nothing does for
+  more than 8 s.
+- Whoever gets to a place that is still being made sees its wall, and then the place
+  comes up softly (`motion.quick`).
 - The places outlive the page. When it is mounted again they are covered for a
   tenth of a second, until it has drawn them, and nothing lights up.
 
@@ -430,16 +441,33 @@ in the app's cache folder.
 The direction is decided once, after 8 points of travel. The camera moves only
 between dock places; subpages and sheets have no neighbours.
 
+**A wooden partition stands between two rooms.** It is a post of 10 blocks over the
+whole height, in the light of the hour, with a soft shadow on both walls. At rest it
+is just outside the screen, so no edge of it shows. While the camera goes from one
+place to the next it passes a little faster than the rooms do, since it stands
+nearer, and covers the seam between them. She walks in front of it.
+
 ### 5.5 Subpages and sheets
 
 They keep the native stack: back gesture, keyboard, deep links and screen readers
 stay as they are. Each is a home of one place, without neighbours: the same still
 picture, touch, prepared looks and shared parent of text and art, so it opens
-whole. It has no layers near and far. Until the live room has said what is there
-now it shows its wall (§5.1.1).
+whole. It has no layers near and far.
 
-Growing a subpage out of the thing that was tapped, and a sheet that follows the
-finger, are deferred (§8). Platform screens such as settings keep the plain
+**A page is drawn before it is opened,** ahead of time (§5.1) or while the control
+that opens it is held down (§4.5, navigation §5.2). It slides in with its picture and
+text, and the live room follows.
+- **Only a page known to be right is seen at once.** With each kept page stand the
+  types of records it was read from, the day, the room's own saved state, the
+  language, the text size, the width and power saving. If one of them has changed the
+  page is made again; until then it starts in doubt (§5.1.1).
+- What the user does on a page is not what the next opening begins with, so a page
+  that was opened is made again.
+- A light up to half an hour old will do.
+- The user waits for one page at a time; whatever is only made ahead stands back.
+
+A sheet follows the finger (navigation §5.5). Growing a subpage out of the thing that
+was tapped is deferred (§8). Platform screens such as settings keep the plain
 platform transition.
 
 ### 5.6 Her figure
@@ -463,6 +491,12 @@ round when it does.
   ones look like trembling. She leans into her way, first the lean and then the
   turn, and her shadow stays on the ground.
 - A spot that moves is walked to as well. She never jumps.
+
+**She stands in the light of the place behind her.** What falls on the wall is worked
+out for points about 26 blocks apart, and her colours are multiplied with it where
+she is: a lamp she walks past lights her up. She is never darker than 0.95 of her own
+colours, with a fifth of the night's tint, so she can always be seen. In power saving
+she has her own colours.
 
 She does not follow to Chat, where she has no place; she stays in the last that
 has one. To a place that was not ready she walks when it is. Nothing here asks
@@ -514,9 +548,15 @@ buffers.
 - At most one place at a time holds two versions of its picture.
 - The budget is 60 MiB over today at the highest moment, counted by the system
   for the whole process, graphics memory included. Provisional until measured.
-- Under pressure, in this order: pressed pictures, pictures of asleep places,
-  then of ready places farthest from the front, then products, then trees of
-  asleep places, which can be expanded again.
+- **An image goes at once when nothing shows it any more:** one that was replaced, a
+  strip that was put together or given up, everything of a place whose room left the
+  row. The garbage collector does not know how large they are.
+- **When the phone runs low on memory** the kept pages above her home go, except one
+  that is on the screen or being made, and none is made ahead for half a minute. Android does not tell an app in
+  front, so the phone is asked every 5 s: it is low when the system says so or less
+  than 6% is free. On iOS the system's warning counts.
+- To follow under pressure: pressed pictures, then pictures of the places farthest
+  from the front, then products, then trees.
 - Never dropped: scroll positions, drafts, focus and anything else only the user
   could give back.
 
@@ -543,8 +583,6 @@ The place stays visible beneath until the live page has drawn itself.
 3. Text and art of a place appear, move and disappear together.
 4. Every movement can be caught, reversed or replaced at any moment.
 5. An animation never adds a wait: nothing usable is held back until it ends.
-   The one exception is the first opening of a session (§5.3): the place in front
-   waits for its neighbours.
 6. Preparing has no effect that anyone, or any record, could notice.
 7. Nobody comes upon data or controls older than the state behind them, and what
    cannot be seen cannot be touched.
@@ -566,7 +604,7 @@ something there is unread. It measures:
 
 | Part | What it says |
 |---|---|
-| This start of the app | Time from the first line of code to her home, how much of that was the cover, how many rooms had a kept picture, which were missing |
+| This start of the app | Time from the first line of code to her home, how much of that was the cover, how many rooms had a kept picture, how many were still being made |
 | Her home opened anew, first without and then with kept pictures | The time behind the cover, and swiping from the first frame that can be. What is kept is not touched |
 | Pressing in every dock room, at rest and with JS blocked | Touch to change |
 | 16 quick switches | Tap to movement, and whether the camera ends in the right place |
@@ -601,8 +639,9 @@ that this is right.
 touches made. A press counts when a look for it was there to be drawn. What was
 done while rooms were prepared counts only if that work really went on for at
 least 80% of it and at least one room got done. For the longest stop the report
-names what the app was doing then. A room that failed or was too slow is named as
-missing, and then opening has not passed.
+names what the app was doing then. Rooms still being made when the cover went are
+counted in the report; opening passes or fails by the time to the place in front, and
+an empty room that came into view fails the swipe.
 
 ### 7.2 Failures
 
@@ -626,7 +665,7 @@ dock rooms. Each time is the 95th percentile.
 | Does a press disturb the world? | 0 products run |
 | Does a switch wait? | Tap to first movement in at most two frames; no empty room, no text without art |
 | Can movement be caught? | Quick switches; half a swipe back, then a tap on another place: no jump, no queue, the right place at the end |
-| Does opening wait? | Dock places uncovered within 3 s, none missing, and no empty room after that |
+| Does opening wait? | The place in front uncovered within 3 s, and no empty room in view after that |
 | Does preparing get in the way? | Swiping and pressing pass while other rooms are prepared; a tap waits at most 50 ms more in the queue |
 | Is anything outdated shown? | She changes a room, and a record changes, while the place is prepared: never the old content |
 | Does it fit, and does it last? | Within §5.8 at the highest moment; after ten minutes of use the times and the memory are as at the start |
@@ -675,16 +714,16 @@ builds, arrange mode. Each step passes §7.3 again.
 | What a change concerns (§5.1.1) | By the type of a record, not by the single record |
 | Where the work runs (§5.2) | On the JS thread, in steps of which several take longer than 4 ms: on the author's phone up to 117 ms for a pressed look, 90 ms for a picture. That thread does not have the finger, so they make a room ready later, not a swipe uneven |
 | A finger going down (§5.1) | Does not cancel preparing |
-| Opening (§5.3) | Waits for every dock room; whether four of them take too long is for the phone to say |
-| Memory (§5.8) | Measured for the process. Nothing is let go under pressure |
+| Memory (§5.8) | Measured for the process. Under pressure only the kept pages above her home go |
 | Haptics (§4.5) | None |
 | A place prepared for an hour of the sky | Its light moves on; what its template reads of `$sky` follows when the room is opened |
 
 **On the author's phone** (Samsung SM-S9260, release build), two simple rooms and a
 page standing in for Chat. The first numbers are from 2026-12-23, before images
 were filled in strips; the second from 2026-12-24, with strips and layers. Nothing
-newer has run on a phone: images drawn on the JS thread, opening in one piece, kept
-pictures, and the user's real rooms.
+newer has numbers here. The app has run on this phone since, with images drawn on the
+JS thread, kept pictures and the user's real rooms; it closed by itself at times; lack of
+memory is suspected, not shown. What §5.5 and §5.8 do about that has not run on a phone.
 
 | | Power saving off | On |
 |---|---|---|
@@ -703,7 +742,7 @@ strips, so it left the finger's thread.
 
 ## 8. Deferred and Open
 
-**Deferred:** subpages growing from what was tapped; sheets under the finger; a
+**Deferred:** subpages growing from what was tapped; a
 new task hopping from the sheet into the list; C++; iOS measurements.
 
 She may also stay behind in a place of her own accord (§5.6).

@@ -12,6 +12,7 @@ import type { Opening } from '../world/home';
 import { WORLD } from './config';
 import type { Entry } from './navigation';
 import { hrefFor, placeOf } from './routes';
+import { step } from './blackBox';
 import { tested } from './tested';
 
 /** Chat's field over the keyboard: how long that took, and how far above it stands; negative when it is covered. Null when no keyboard came. */
@@ -73,6 +74,7 @@ export const standardRunning = () => state !== null;
 
 export function startStandard() {
   if (state || speed.on()) return;
+  step('speed test began');
   cancelled = false;
   state = { round: 1, rounds: PARTS };
   changed();
@@ -205,6 +207,7 @@ export async function runStandard({ shell, router, uiFrames }: Driver) {
     // She is told of openings again only once no room of the walk is in front.
     await rest();
     state = null;
+    step('speed test ended');
     changed();
   }
 }

@@ -43,7 +43,7 @@ import { useShownMessages } from './debugMode';
 import { pageOf } from './navigation';
 import { tested } from './tested';
 import { useShell } from './ShellProvider';
-import { herOnPage, useTold } from './told';
+import { herOver, useTold } from './told';
 import { Attachments, SentPictures, usePictureDrafts } from './pictures';
 import { StickerView } from './StickerView';
 import { KeyboardImages } from './KeyboardImages';
@@ -67,12 +67,12 @@ export function besideWork(at: Focus, band: Band): BodyPlacement {
   return { x: band.rtl ? 1 - x : x, y };
 }
 
-/** Her figure on the pages above her home. In her home the engine draws her (world engine §5.6). */
+/** Her figure over a page that is a live one. Everywhere else the engine draws her (world engine §5.6). */
 export function CompanionBody() {
   const shell = useShell();
-  const drawn = useTold(herOnPage);
+  const over = useTold(herOver);
   const top = shell.top?.entry;
-  if (shell.onBase || top?.kind !== 'room' || top.sheet || ROOMS[top.room]?.kind === 'her' || shell.dialogOpen || shell.keyboardUp || drawn === shell.top?.key) return null;
+  if (shell.onBase || top?.kind !== 'room' || top.sheet || ROOMS[top.room]?.kind === 'her' || shell.dialogOpen || shell.keyboardUp || over !== shell.top?.key) return null;
   return <MovableBody key={shell.top?.key} room={top.room} />;
 }
 

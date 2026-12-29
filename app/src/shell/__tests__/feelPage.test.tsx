@@ -59,8 +59,8 @@ it.each([['English', en.shell], ['Chinese', zh.shell]])('says in words what the 
     });
   }) as unknown as Parameters<typeof reportLines>[0];
   const lines = reportLines(t, standard), marked = (mark: string) => lines.filter((l) => l.startsWith(mark + ' '));
-  // The start without a room, the cold opening twice, the stop while rooms were made, and the covered field.
-  expect(marked('✗')).toHaveLength(5);
+  // The cold opening twice, the stop while rooms were made, and the covered field.
+  expect(marked('✗')).toHaveLength(4);
   expect(marked('✓').length).toBeGreaterThanOrEqual(7);
   expect(lines.some((l) => l.includes('41 ms'))).toBe(true);
   expect(reportLines(t, { ...standard, moving: null, fresh: null, kept: null, keyboard: null, skippedChat: true, memory: null, start: null }).filter((l) => l.startsWith('✗'))).toHaveLength(3);

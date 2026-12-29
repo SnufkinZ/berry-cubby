@@ -1,7 +1,7 @@
 # General Agent (Her Brain in the Showcase Build)
 
 > **Scope:** The on-device agent that is her brain in the open-source showcase build. It covers: the `Mind` interface the app talks to; the turn loop; the provider-neutral model interface and its adapters (OpenAI, Anthropic, Gemini, OpenAI-compatible; the user's own key); the context she is given each turn; her tools and the consent flow; compaction; the session log; the pictures the user sends, her stickers and the user's own; her memory files and their two-phase consolidation; the demo mode; the turn trace; and the crisis floor.
-> **Version:** 0.13.1
+> **Version:** 0.14.0
 > **Status:** Current (the non-OpenAI adapters are fixture-tested only, §4.3.2)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [SPEC.md](SPEC.md) §5, §7, §8, §11; [design_building_system.md](design_building_system.md) §11, §12, §15; [design_patch_log.md](design_patch_log.md) §4.4, §4.6; [design_data_layer.md](design_data_layer.md) §4.1, §5.8; [design_navigation.md](ui/design_navigation.md) §4.7, §4.8; [PRINCIPLES.md](PRINCIPLES.md) §1, §2
 > **Location:** `docs/design_agent.md`
@@ -759,7 +759,29 @@ public source and protects nothing. While it is on:
   file she read and search she made (`memory` events; restored from the log).
   She never sees these lines;
 - settings open **her prompts**, so that a wording can be tried on the phone
-  without a new build.
+  without a new build;
+- settings open **crashes and code**, for finding out why the app closed and for
+  taking the rooms' code out of it.
+
+**Crashes and code** (`app/src/shell/blackBox.ts`, `report.ts`, `trace.ts`). Every run
+of the app keeps a record on the device, whether debug mode is on or not: the last 60
+steps (the page the user got to, going away and coming back, a room's problem by its
+code, low memory), the app's memory every 20 s, and errors nobody caught. It holds
+names of pages, never what stands on them. The last 5 runs before this one are kept,
+and they do not travel in an archive.
+- The page says how the last run ended: by an error, while it was in use, which was
+  probably a crash, or after the user had left. Below stands what Android itself has
+  on record, from version 11 on.
+- **The report** is one text file: these runs, Android's record, problems of rooms in
+  this run, the last speed test and the rooms' code. The user saves or shares it;
+  nothing is ever sent by the app.
+- **Of what Android wrote about a crash only the way to it goes in:** the signal, the
+  cause, the message of an abort, and thread, function and library names. Its own file also holds
+  pieces of the app's memory and of the phone's log, and those are never read out.
+- Chats, tasks, notes and keys are left out. Words she wrote into a room are in it, and
+  error messages as the system wrote them; the page says so.
+- **The rooms' code** can be saved alone: script, pages, art and the last 20 changes of
+  every room she built or that differs from how it came with the app.
 
 **Rewording her prompts.** Three parts can be edited: the character card, which
 is that character's own, and the shared rules and the constitution's basics,

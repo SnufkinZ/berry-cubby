@@ -1,6 +1,6 @@
 /** The web downloads the archive and asks for it back through a file field. */
-export async function saveArchive(name: string, text: string): Promise<boolean> {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+export async function saveArchive(name: string, text: string, kind = 'application/json'): Promise<boolean> {
+  const url = URL.createObjectURL(new Blob([text], { type: kind }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;

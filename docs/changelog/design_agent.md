@@ -2,6 +2,10 @@
 
 Source: [design_agent.md](../design_agent.md)
 
+## 0.14.0
+
+- §4.9: debug mode opens "Crashes and code": how earlier runs ended, a report for whoever repairs the app, and the code of the rooms. Every run keeps a small record on the device for it.
+
 ## 0.13.1
 
 - §5.2: a retry tells her which words of hers already arrived, so she does not start over.

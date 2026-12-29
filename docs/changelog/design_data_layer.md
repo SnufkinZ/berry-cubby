@@ -2,6 +2,10 @@
 
 Source: [design_data_layer.md](../design_data_layer.md)
 
+## 0.2.4
+
+- §5.12: the record of the app's runs does not travel in the archive.
+
 ## 0.2.3
 
 - §5.12: the archive carries the user's own stickers.

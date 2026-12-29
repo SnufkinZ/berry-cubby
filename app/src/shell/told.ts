@@ -20,5 +20,9 @@ export function told<T>(first: T): Told<T> {
 }
 export const useTold = <T,>(of: Told<T>): T => useSyncExternalStore(of.subscribe, of.get, of.get);
 
-/** The stack entry whose page has her on it: there is one of her, so her figure does not peek in there as well. */
-export const herOnPage = told<string | null>(null);
+/** The stack entry whose page is a live one, which cannot draw her: her figure stands over it (her.tsx). Any other page draws her itself. */
+export const herOver = told<string | null>(null);
+/** A page is being made that a tap has asked for. */
+export const pageComing = told(false);
+/** Lets the sheet on top go down before its page leaves the stack; null while there is none. */
+export const sheet: { close: (() => void) | null } = { close: null };

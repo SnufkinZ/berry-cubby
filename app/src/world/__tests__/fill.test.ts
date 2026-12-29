@@ -2,13 +2,13 @@
 import type { SkPicture } from '@shopify/react-native-skia';
 import type { SharedValue } from 'react-native-reanimated';
 import type { Cast } from '../cast';
-import { fillPlace, nothingFilled, type Apart, type Filled, type Looks, type Still, type Wanted } from '../fill';
+import { emptyPlace, fillPlace, nothingFilled, showStill, type Apart, type Filled, type Looks, type Still, type Wanted } from '../fill';
 import type { Rect } from '../painter';
 import { noPours } from '../pour';
 import { picturesDropped } from '../products';
 import type { Stage } from '../stage';
 
-const mockLog = { strips: 0, images: 0, took: () => undefined as void };
+const mockLog = { casts: 0, strips: 0, images: 0, took: () => undefined as void };
 jest.mock('../offscreen', () => ({ STRIPS: true, offscreen: () => ({
   surface: { flush: () => undefined, getCanvas: () => ({ drawImageOptions: (image: { gone?: true }) => { if (image.gone) throw new Error('used twice'); mockLog.strips++; mockLog.took(); } }) },
   image: () => ({ id: ++mockLog.images, width: () => 1, height: () => 1, dispose() { (this as { gone?: true }).gone = true; } }), done: () => undefined }) }));
@@ -18,7 +18,7 @@ jest.mock('react-native-worklets', () => ({ scheduleOnRN: (f: (...a: unknown[]) 
 
 const value = <T,>(v: T) => { const o = { value: v, get: () => o.value, set: (n: T) => { o.value = n; } }; return o as unknown as SharedValue<T>; };
 const picture = {} as SkPicture, B = 3, px = 8, w = 133, h = 290;
-const cast = (at: Rect, rows = 15): Cast => ({ at, px, strips: Array.from({ length: Math.ceil(at.h / rows) }, (_, i) => ({ y: i * rows, rows, image: { dispose() { (this as { gone?: true }).gone = true; } } as never })) });
+const cast = (at: Rect, rows = 15): Cast => ({ id: ++mockLog.casts, at, px, strips: Array.from({ length: Math.ceil(at.h / rows) }, (_, i) => ({ y: i * rows, rows, image: { dispose() { (this as { gone?: true }).gone = true; } } as never })) });
 /** As large as a phone's screen. */
 const whole = (key: number, version: number, more: Partial<Wanted> = {}): Wanted => ({ key, version, whole: false, picture, w, h, B, cast: cast({ x: 0, y: 0, w, h }), looks: [], depth: null, ...more });
 const look = (id: string) => ({ id, stamp: id, cast: cast({ x: 0, y: 0, w: 60, h: 20 }), area: { x: 0, y: 0, w: 60, h: 20 }, shade: null, shadeAt: null, offset: { x: 0, y: 1 } });
@@ -39,15 +39,13 @@ function setUp(moving: boolean, goal = 0) {
   /** Puts the text there at once, as the view does a moment later, and shows the picture with it. */
   const arrive = (key: number) => {
     arrived.push(key);
-    const f = filled.get();
-    f.shown = key;
-    still.set(f.still);
-    looks.set(f.looks);
+    showStill(filled, still, looks, apart, key);
   };
   return {
     want: (wanted: Wanted) => fillPlace(s, pours, 1, filled, still, looks, apart, ready, wanted, arrive, (v) => void finished.push(v)),
     /** Frames of a screen of 120 until `ms` since the start. */
     until(ms: number) { while (now - start < ms) { now += 1000 / 120; const due = frames; frames = []; due.forEach((f) => f(now)); } },
+    empty: () => emptyPlace(filled, still, looks, apart, value(1)),
     time: () => now - start, f: () => filled.get(), arrived, finished, apart, looks,
   };
 }
@@ -117,4 +115,33 @@ it('gives a control its shade together with the picture, and keeps it until its 
   t.until(1200);
   expect(t.arrived).toEqual([1, 2]);
   expect(t.looks.get().a).toMatchObject({ shade, image: null });
+});
+
+it('lets go of every image nobody shows any more, and of strips nobody will put together', () => {
+  const t = setUp(false), gone = (c: Cast | null) => c!.strips.every(({ image }) => (image as { gone?: true }).gone);
+  t.want(whole(1, 1, { looks: [look('a')] }));
+  t.until(400);
+  const old = t.looks.get().a.image as { gone?: true };
+  expect(old).toMatchObject({ id: expect.anything() });
+  expect(old.gone).toBeUndefined();
+  // The same control looks another way now: what it looked like before goes when the new look is there, not when somebody collects it.
+  t.want(whole(1, 2, { looks: [{ ...look('a'), stamp: 'a2' }] }));
+  t.until(800);
+  expect(t.looks.get().a.stamp).toBe('a2');
+  expect(old.gone).toBe(true);
+  // Two more pictures, of which the first is outdated before anyone began with it.
+  const first = whole(2, 3), second = whole(3, 4);
+  t.want(first);
+  t.want(second);
+  expect([gone(first.cast), gone(second.cast)]).toEqual([true, false]);
+  // Made once more although it is there already.
+  t.until(1300);
+  const again = whole(3, 5);
+  t.want(again);
+  expect(gone(again.cast)).toBe(true);
+  // Nobody shows the place any more.
+  const { image } = t.f().still as unknown as { image: { gone?: true } };
+  t.empty();
+  expect(image.gone).toBe(true);
+  expect([t.f().still, t.looks.get(), t.f().owed]).toEqual([null, {}, {}]);
 });

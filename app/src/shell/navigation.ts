@@ -10,7 +10,7 @@ import type { NavigateRequest, Params } from '../protocol/index.ts';
 export type Entry =
   | { kind: 'room'; room: string; page: string | null; params: Params; sheet?: true; visitStart?: true }
   | { kind: 'chat' }
-  | { kind: 'screen'; name: 'profile' | 'settings' | 'rooms' | 'memory' | 'prompts' | 'folder' | 'feel' | 'diary' | 'dev' };
+  | { kind: 'screen'; name: 'profile' | 'settings' | 'rooms' | 'memory' | 'prompts' | 'folder' | 'trouble' | 'feel' | 'diary' | 'dev' };
 
 export interface World {
   /** Every room that exists, with its page names (the first is the root page). */
@@ -25,6 +25,8 @@ export type Op =
   | { type: 'replaceBase'; entry: Entry }
   | { type: 'push'; entry: Entry }
   | { type: 'pop' }
+  /** Back to an entry that lies below; a base shows `entry` then. */
+  | { type: 'backTo'; index: number; entry: Entry }
   | { type: 'scrollTop' }
   | { type: 'exitApp' }
   | { type: 'none' };
@@ -126,6 +128,29 @@ export function systemBack(stack: Entry[], world: World): Decision {
   return ok({ type: 'exitApp' });
 }
 
+/** The page an entry shows is the one asked for, however it was come upon. */
+const shows = (world: World, e: Entry, want: Extract<Entry, { kind: 'room' }>) =>
+  e.kind === 'room' && !e.sheet && e.room === want.room && pageOf(world, e) === pageOf(world, want) && JSON.stringify(e.params) === JSON.stringify(want.params);
+
+/**
+ * Going to a page (§5.2): back to it when it lies below, and to its place in her home when it is the
+ * root page of a dock room, so there is never a second one of either above the first. Null: it is a new page.
+ */
+function wayTo(stack: Entry[], world: World, want: Extract<Entry, { kind: 'room' }>): Decision | null {
+  const last = stack.length - 1;
+  if (last >= 0 && shows(world, stack[last], want)) return ok({ type: 'scrollTop' });
+  for (let index = last - 1; index >= 0; index--) if (shows(world, stack[index], want)) return ok({ type: 'backTo', index, entry: stack[index] });
+  const base = stack[0], root = roomRoot(want.room);
+  if (!base || !isBase(world, base) || !world.dock.includes(want.room) || !shows(world, root, want)) return null;
+  return ok(last === 0 ? { type: 'replaceBase', entry: root } : { type: 'backTo', index: 0, entry: root });
+}
+/** A room from the list of rooms. */
+export function openRoom(stack: Entry[], world: World, room: string): Decision {
+  const want = roomRoot(room) as Extract<Entry, { kind: 'room' }>;
+  if (!world.rooms[room]) return refuse('unknown_room');
+  return wayTo(stack, world, want) ?? runningLink(stack, world, want);
+}
+
 /**
  * A script's request. `fromIsTop` says whether the requesting page instance
  * is the one on top; a room may navigate only from what the user sees.
@@ -138,22 +163,27 @@ export function scriptRequest(stack: Entry[], world: World, room: string, req: N
   if (req.action === 'back') return stack.length > 1 ? ok({ type: 'pop' }) : refuse('nothing_to_close');
   if (!validParams(params)) return refuse('bad_params');
   if (inSheet) return refuse('sheet');
-  if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
   if (req.action === 'go') {
     const target = req.room ?? '';
     const r = world.rooms[target];
     if (!r) return refuse('unknown_room');
     if (req.page !== undefined && !r.pages.includes(req.page)) return refuse('unknown_page');
-    const page = req.page === undefined || req.page === r.pages[0] ? null : req.page;
-    return ok({ type: 'push', entry: { kind: 'room', room: target, page, params, visitStart: true } });
+    const page = req.page === undefined || req.page === r.pages[0] ? null : req.page, entry = { kind: 'room', room: target, page, params } as const;
+    const there = wayTo(stack, world, entry);
+    if (there) return there;
+    if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
+    return ok({ type: 'push', entry: { ...entry, visitStart: true } });
   }
   const pages = world.rooms[room]?.pages ?? [];
   if (!req.page || !pages.includes(req.page)) return refuse('unknown_page');
+  const entry = { kind: 'room', room, page: req.page, params } as const, there = req.action === 'push' ? wayTo(stack, world, entry) : null;
+  if (there) return there;
+  if (stack.length + 1 > MAX_STACK) return refuse('stack_full');
   if (req.action === 'sheet') {
     return ok({ type: 'push', entry: { kind: 'room', room, page: req.page, params, sheet: true } });
   }
   if (visitDepth(stack) + 1 > MAX_VISIT_DEPTH) return refuse('depth');
-  return ok({ type: 'push', entry: { kind: 'room', room, page: req.page, params } });
+  return ok({ type: 'push', entry });
 }
 
 /** "Open Chat" in the dialog pushes Chat above the current page (§5.7). */

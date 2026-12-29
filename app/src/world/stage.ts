@@ -12,6 +12,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { dropUnder, landing, rubber } from './camera';
 import { hiddenBy, type Veil } from './doubt';
 import type { Control } from './place';
+import type { Glow } from './herLight';
 import { between, figure, poseOf, reachable, stepFigure, type Figure, type Pose, type Spots } from './figure';
 import { clamp, mix, spring, step, type Spring } from './springs';
 import { uncovered, type Origin } from './wave';
@@ -44,7 +45,7 @@ export const SHUT_MOST_MS = 8000;
 
 export interface Press { place: number; id: string; sunk: boolean; at: number; /** When it sank. */ since?: number }
 export interface Tap { place: number; id: string; x: number; y: number }
-interface Finger { id: number; x: number; y: number; mode: 'none' | 'camera' | 'her'; /** Held so long that lifting it is no tap. */ long?: boolean; /** She is on her way with it. */ carried?: boolean; from: number; place: number; control: string | null; trail: { x: number; at: number }[] }
+interface Finger { id: number; x: number; y: number; mode: 'none' | 'camera' | 'her'; /** Held so long that lifting it is no tap. */ long?: boolean; /** She is on her way with it. */ carried?: boolean; /** Where the camera was when it was taken, and where it was going. */ from: number; goal: number; place: number; control: string | null; trail: { x: number; at: number }[] }
 
 /** `at` is when it was asked for, `drawn` when the drawing of its answer was ready to go to the display; both on the display's clock. */
 export interface Answer { at: number; drawn: number }
@@ -81,6 +82,8 @@ export interface Stage {
   carried: SharedValue<{ place: number; id: string } | null>;
   /** Her figure. */
   her: SharedValue<Pose>;
+  /** JS: the light on her in each place. */
+  glows: SharedValue<(Glow | null)[]>;
   /** Where a finger holds her, in points of the screen: her corner. */
   grab: SharedValue<{ x: number; y: number } | null>;
   /** How far she has got out of the way of a page that scrolls, 0 to 1. */
@@ -113,7 +116,7 @@ export interface Stage {
    * The UI thread's own. It is changed in place and never set, so nothing that reads it is
    * drawn again for it.
    */
-  own: SharedValue<{ her: Figure; cam: Spring; head: Spring; tail: Spring; held: boolean; running: boolean; last: number; finger: Finger | null; release: number; settled: number; /** Only while speed is measured. */ answers: Answers | null; /** When the camera was sent somewhere, until it has moved. */ asked: number | null; shownPress: number; /** When each place was first shown. */ there: number[]; bar: Spring; /** While her home is covered: since when, the places it waits for, and since when they are all there. */ shut: { from: number; rooms: number; ready: number; /** Everything was shown before: it is uncovered without ado. */ known: boolean } | null; /** When it was uncovered, and how many places were missing then. */ litAt: number; lacking: number; /** Places that cannot be shown. Nobody waits for them, but they are not there. */ without: boolean[]; /** Asked for while it was covered. */ later: number | null; /** The page was left: nothing moves any more. */ gone: boolean }>;
+  own: SharedValue<{ her: Figure; cam: Spring; head: Spring; tail: Spring; held: boolean; running: boolean; last: number; finger: Finger | null; release: number; settled: number; /** Only while speed is measured. */ answers: Answers | null; /** When the camera was sent somewhere, until it has moved. */ asked: number | null; shownPress: number; /** When each place was first shown. */ there: number[]; bar: Spring; /** While her home is covered: since when, how many places have a picture of their own, and since when the one in front is there. */ shut: { from: number; rooms: number; ready: number; /** Everything was shown before: it is uncovered without ado. */ known: boolean } | null; /** When it was uncovered, and how many places were missing then. */ litAt: number; lacking: number; /** Places that cannot be shown. Nobody waits for them, but they are not there. */ without: boolean[]; /** Asked for while it was covered. */ later: number | null; /** The last tap, and whether the page it opens is still being made: until then the control stays down. */ tapped: { place: number; id: string; at: number } | null; keep: boolean; /** The page was left: nothing moves any more. */ gone: boolean }>;
   /** Points. Set once per layout. */
   size: SharedValue<{ w: number; h: number; B: number; count: number; rtl: boolean }>;
   /** `lit`: her home is uncovered, so many ms after it was opened. */
@@ -129,7 +132,7 @@ export interface Stage {
 /** The most places her home has: the bar's slots and Chat. */
 export const MOST_PLACES = 5;
 
-/** `rooms`: how many of the places have to be there before her home is uncovered. `known`: they were all shown before. `front`: the place it opens on. */
+/** `rooms`: how many of the places have a picture of their own. `known`: they were all shown before. `front`: the place it opens on. */
 export function useStage(count: number, told: Stage['told'], rooms: number, known: boolean, front: number, veils: readonly Veil[]): Stage {
   const a = useSharedValue(0), b = useSharedValue(0), c = useSharedValue(0), d = useSharedValue(0), e = useSharedValue(0);
   const values = {
@@ -138,6 +141,7 @@ export function useStage(count: number, told: Stage['told'], rooms: number, know
     tail: useSharedValue(front),
     grab: useSharedValue<{ x: number; y: number } | null>(null),
     duck: useSharedValue(0),
+    glows: useSharedValue<(Glow | null)[]>([]),
     hers: useSharedValue<{ there: boolean; loose: boolean[] }>({ there: true, loose: [] }),
     hosted: useSharedValue<boolean[]>([]),
     press: useSharedValue<Press | null>(null),
@@ -154,7 +158,7 @@ export function useStage(count: number, told: Stage['told'], rooms: number, know
     own: useSharedValue<ReturnType<Stage['own']['get']>>({
       her: figure(front), cam: spring(front, 0.42), head: spring(front, 0.3), tail: spring(front, 0.5, 0.12),
       held: false, running: false, last: 0, finger: null, release: 0, settled: front, answers: null, asked: null, shownPress: 0, there: [],
-      bar: spring(0, 0.5, 0.1), shut: { from: 0, rooms, ready: 0, known }, litAt: 0, lacking: 0, without: [], later: null, gone: false,
+      bar: spring(0, 0.5, 0.1), shut: { from: 0, rooms, ready: 0, known }, litAt: 0, lacking: 0, without: [], later: null, tapped: null, keep: false, gone: false,
     }),
     size: useSharedValue({ w: 1, h: 1, B: 3, count, rtl: false }),
   };
@@ -258,18 +262,16 @@ function roomFor(s: Stage, goal: number, side: number): number {
   return near;
 }
 
-/** While her home is covered: whether everything it waits for is there, and the light comes on. True as long as this wants frames. */
+/** While her home is covered: whether the place in front is there, and the light comes on. True as long as this wants frames. */
 function lightUp(s: Stage, now: number, dt: number): boolean {
   'worklet';
   const own = s.own.get(), { shut } = own, { reduced } = s.feel.get();
   if (shut) {
     if (!shut.from) shut.from = now;
-    let there = true, lacking = 0;
-    for (let i = 0; i < shut.rooms; i++) {
-      if (own.there[i]) continue;
-      lacking++;
-      there = there && !!own.without[i];
-    }
+    let lacking = 0;
+    for (let i = 0; i < shut.rooms; i++) if (!own.there[i]) lacking++;
+    // It lights up in the place in front; the others are made while the user looks at that one.
+    const front = s.goal.get(), there = front >= shut.rooms || !!own.there[front] || !!own.without[front];
     if (there && !shut.ready) shut.ready = now;
     if (!(shut.ready && now - shut.ready >= DRAWN_MS) && now - shut.from < SHUT_MOST_MS) return true;
     own.shut = null;
@@ -293,6 +295,13 @@ function lightUp(s: Stage, now: number, dt: number): boolean {
   const rising = step(own.bar, dt);
   if (s.bar.get() !== own.bar.x) s.bar.set(own.bar.x);
   return rising || s.light.get() < LIT;
+}
+
+/** The control whose page is being made stays down until that is there; any other goes up as ever. */
+function stays(s: Stage, p: { place: number; id: string }): boolean {
+  'worklet';
+  const { keep, tapped } = s.own.get();
+  return keep && !!tapped && tapped.place === p.place && tapped.id === p.id;
 }
 
 /** One frame. It asks for the next only while something moves. */
@@ -348,9 +357,14 @@ function run(s: Stage) {
     // A control that has sunk and is held asks for no more frames.
     busy = busy || !p.sunk || own.release > 0;
     if (!p.sunk && !own.release && now - p.at >= SINK_MS) s.press.set({ ...p, sunk: true, since: now });
-    if (own.release && now >= own.release) {
-      own.release = 0;
-      s.press.set(null);
+    if (own.release && now >= own.release && !stays(s, p)) {
+      // One that was pressed meanwhile is up again: the other is still down.
+      const { tapped } = own;
+      if (own.keep && tapped) s.press.set({ place: tapped.place, id: tapped.id, sunk: true, at: tapped.at, since: now });
+      else {
+        own.release = 0;
+        s.press.set(null);
+      }
     }
   }
   // What this frame changed, the text follows in the next.
@@ -410,11 +424,38 @@ export function come(s: Stage, spots: Spots) {
 /** The press is over without a tap: a scroll, a drag, or the system took the touch. */
 export function letGo(s: Stage) {
   'worklet';
-  const p = s.press.get();
-  if (!p || s.own.get().release) return;
+  const p = s.press.get(), own = s.own.get();
+  if (!p || own.release || stays(s, p)) return;
   const now = performance.now(), until = p.sunk ? (p.since ?? p.at) + SUNK_LEAST_MS : 0;
-  if (until > now) s.own.get().release = until;
+  if (until > now || (own.keep && own.tapped)) own.release = Math.max(until, now);
   else s.press.set(null);
+  wake(s);
+}
+
+/** A tap this long ago may still be the one that opened the page that is being made. */
+const TAPPED_MS = 600;
+/** The page the last tap opens is being made: its control stays down until that comes, so the finger has its answer. */
+export function keepPress(s: Stage, keep: boolean) {
+  'worklet';
+  const own = s.own.get(), now = performance.now(), { tapped } = own;
+  if (own.keep === keep) return;
+  own.keep = keep;
+  // Not the tap that asked for it: something else did.
+  if (keep && tapped && now - tapped.at >= TAPPED_MS) own.tapped = null;
+  // Whatever was to let go of it meanwhile did not.
+  if (!keep && s.press.get() && own.finger?.mode !== 'none') own.release = own.release || now;
+  if (keep && !s.press.get() && tapped && now - tapped.at < TAPPED_MS) {
+    s.press.set({ place: tapped.place, id: tapped.id, sunk: true, at: tapped.at, since: now });
+    own.release = now;
+  }
+  wake(s);
+}
+
+/** She has followed the user onto a page: one hop. */
+export function hopIn(s: Stage) {
+  'worklet';
+  if (s.feel.get().reduced) return;
+  s.own.get().her.hop = 0;
   wake(s);
 }
 
@@ -435,6 +476,18 @@ export function goTo(s: Stage, place: number) {
     own.cam.x = own.head.x = own.tail.x = place;
     own.cam.v = 0;
   }
+  wake(s);
+}
+
+/** The camera is there at once: nobody saw it go. */
+export function beAt(s: Stage, place: number) {
+  'worklet';
+  const own = s.own.get();
+  if (own.shut && !own.shut.known) return goTo(s, place);
+  own.held = false;
+  own.cam.x = own.cam.to = own.head.x = own.tail.x = own.her.way.x = place;
+  own.cam.v = own.head.v = own.tail.v = own.her.way.v = 0;
+  s.goal.set(place);
   wake(s);
 }
 
@@ -497,23 +550,23 @@ export function down(s: Stage, id: number, x: number, y: number): boolean {
   if (own.finger || own.shut) return false;
   const spot = under(s, x);
   if (moving(s)) {
-    own.finger = { id, x, y, mode: 'camera', from: own.cam.x, place: spot.place, control: null, trail: [{ x, at: now }] };
+    own.finger = { id, x, y, mode: 'camera', from: own.cam.x, goal: s.goal.get(), place: spot.place, control: null, trail: [{ x, at: now }] };
     own.held = true;
     own.cam.v = 0;
     wake(s);
     return true;
   }
   if (onHer(s, x, y)) {
-    own.finger = { id, x, y, mode: 'her', from: own.cam.x, place: spot.place, control: null, trail: [{ x, at: now }] };
+    own.finger = { id, x, y, mode: 'her', from: own.cam.x, goal: s.goal.get(), place: spot.place, control: null, trail: [{ x, at: now }] };
     return true;
   }
   const { B } = s.size.get();
   if (s.hosted.get()[spot.place]) {
-    own.finger = { id, x, y, mode: 'none', from: own.cam.x, place: spot.place, control: null, trail: [{ x, at: now }] };
+    own.finger = { id, x, y, mode: 'none', from: own.cam.x, goal: s.goal.get(), place: spot.place, control: null, trail: [{ x, at: now }] };
     return false;
   }
   const top = pick(s.controls.get()[spot.place], spot.x / B, (y + s.scrolls[spot.place].get()) / B), hit = top && toBeSeen(s, spot.place, top) ? top : null;
-  own.finger = { id, x, y, mode: 'none', from: own.cam.x, place: spot.place, control: hit?.id ?? null, trail: [{ x, at: now }] };
+  own.finger = { id, x, y, mode: 'none', from: own.cam.x, goal: s.goal.get(), place: spot.place, control: hit?.id ?? null, trail: [{ x, at: now }] };
   if (!hit) return false;
   own.release = 0;
   s.press.set({ place: spot.place, id: hit.id, sunk: false, at: now });
@@ -558,7 +611,7 @@ export function up(s: Stage, x: number, y: number, cancelled: boolean) {
     const still = cancelled || now - last.at > RESTED_MS || last.at - first.at < 1;
     const speed = still ? 0 : (((first.x - last.x) / w) * 1000 * (rtl ? -1 : 1)) / (last.at - first.at);
     own.held = false;
-    const to = landing(own.cam.x, speed, count - 1), most = ((2 * Math.PI) / s.feel.get().response) * Math.abs(to - own.cam.x);
+    const to = landing(own.cam.x, speed, count - 1, f.from, f.goal), most = ((2 * Math.PI) / s.feel.get().response) * Math.abs(to - own.cam.x);
     // Flung hard at the end of the row it would shoot past it and show what is outside. A spring this fast at most does not.
     own.cam.v = (to === 0 && speed < 0) || (to === count - 1 && speed > 0) ? clamp(speed, -most, most) : speed;
     goTo(s, to);
@@ -591,6 +644,7 @@ export function up(s: Stage, x: number, y: number, cancelled: boolean) {
   const { B } = s.size.get(), spot = under(s, x);
   const hit = s.controls.get()[f.place]?.find((c) => c.id === f.control);
   if (hit && !hiddenBy(s.veils[f.place])) {
+    if (!own.keep) own.tapped = { place: f.place, id: hit.id, at: now };
     scheduleOnRN(s.told.tap, {
       place: f.place, id: hit.id,
       x: Math.floor(spot.x / B) - hit.origin.x, y: Math.floor((y + s.scrolls[f.place].get()) / B) - hit.origin.y,

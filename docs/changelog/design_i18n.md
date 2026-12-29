@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.14
+
+- §3: `shell.trouble_*` for the page about crashes and the rooms' code.
+
 ## 0.2.13
 
 - §3: `shell.home_*` for the settings of her home and `shell.feel_*` for the speed test. `shell.world_*` and `shell.navigation_*` are gone; `rooms.world.*` serves the engine's tests.

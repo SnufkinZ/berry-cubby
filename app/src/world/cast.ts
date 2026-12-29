@@ -8,12 +8,13 @@ import { AlphaType, ClipOp, ColorType, FilterMode, MipmapMode, Skia, type SkCanv
 import { offscreen, STRIPS, type Offscreen } from './offscreen';
 import { breathe, type Rect } from './painter';
 import { lump } from './products';
+import { dropCast, newCast, type Cast } from './strips';
+
+export { dropCast, newCast, type Cast };
 
 /** Blocks a strip has at most: 16 rows of a phone's screen. */
 const STRIP = 2100;
 
-/** A part of a page as strips of pixels, from the top. */
-export interface Cast { at: Rect; px: number; strips: { y: number; rows: number; image: SkImage }[] }
 type Stopped = () => boolean;
 
 const rowsOf = (at: Rect) => (STRIPS ? Math.max(1, Math.min(at.h, Math.floor(STRIP / at.w))) : at.h);
@@ -29,11 +30,11 @@ function strip(target: Offscreen, picture: SkPicture, at: Rect, y: number, rows:
   canvas.restore();
   target.surface.flush();
 }
-const letGo = (cast: Cast) => cast.strips.forEach((s) => s.image.dispose());
+
 
 /** A part of a picture, with a pause after each strip. Null when there is no memory for it, or nobody wants it any more. */
 export async function castOf(picture: SkPicture, at: Rect, B: number, px: number, stopped: Stopped): Promise<Cast | null> {
-  const each = rowsOf(at), out: Cast = { at, px, strips: [] };
+  const each = rowsOf(at), out = newCast(at, px);
   const target = offscreen(at.w * px, each * px);
   if (!target) return null;
   try {
@@ -44,13 +45,13 @@ export async function castOf(picture: SkPicture, at: Rect, B: number, px: number
         return target.rows(0, rows * px);
       });
       if (!image) {
-        letGo(out);
+        dropCast(out);
         return null;
       }
       out.strips.push({ y, rows, image });
       await breathe();
       if (stopped()) {
-        letGo(out);
+        dropCast(out);
         return null;
       }
     }
@@ -89,11 +90,11 @@ export function drawn(at: Rect, px: number, draw: (canvas: SkCanvas) => boolean 
   return {
     image: target.image, done: target.done,
     cast: () => {
-      const each = rowsOf(at), out: Cast = { at, px, strips: [] };
+      const each = rowsOf(at), out = newCast(at, px);
       for (let y = 0; y < at.h; y += each) {
         const rows = Math.min(each, at.h - y), image = lump('cast', () => target.rows(y * px, rows * px));
         if (!image) {
-          letGo(out);
+          dropCast(out);
           return null;
         }
         out.strips.push({ y, rows, image });

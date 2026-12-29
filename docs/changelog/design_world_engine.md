@@ -2,6 +2,15 @@
 
 Source: [design_world_engine.md](../ui/design_world_engine.md)
 
+## 0.7.0
+
+- §5.3, §6: her home opens once the place in front is there; it waited for every dock place. A place still being made comes up softly. §7.1, §7.3: opening is judged by the place in front.
+- §5.5: pages above her home are drawn before they are opened and slide in with what is on them; a kept page is seen at once only while everything it was made of is the same. §4.5: the control that opens one stays down meanwhile.
+- §5.4: a wooden partition passes between two rooms and is out of sight at rest.
+- §5.6: she stands in the light of the place behind her, and is never too dark to be seen.
+- §5.8: images go at once when nothing shows them; when the phone is low on memory the kept pages go.
+- §4.4: flicks add up, and turning round leads back.
+
 ## 0.6.0
 
 - The engine draws the app: the dock rooms, and every subpage and sheet of a block room (§5.5). The prototype with its page, rooms, sounds and panel is gone; there is no switch back.

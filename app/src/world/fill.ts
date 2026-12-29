@@ -7,11 +7,11 @@ import { Skia, type SkImage, type SkPicture } from '@shopify/react-native-skia';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { Cast } from './cast';
 import type { Rect } from './painter';
 import { filling, putJob, type Filling, type Pours } from './pour';
 import { noteDrop } from './products';
 import type { Stage } from './stage';
+import { dropCast, type Cast } from './strips';
 
 export interface Still { key: number; image: SkImage | null; picture: SkPicture; w: number; h: number; B: number }
 export interface Look { stamp: string; image: SkImage | null; area: Rect; shade: SkImage | null; shadeAt: Rect | null; offset: { x: number; y: number } }
@@ -26,6 +26,8 @@ export interface Apart {
 export interface Wanted {
   /** Of the place, when this was wanted. */
   version: number;
+  /** Nobody sees it yet, but the user waits for it: a page on its way in. */
+  soon?: boolean;
   key: number; whole: boolean; picture: SkPicture; w: number; h: number; B: number;
   /** The still picture, drawn; without memory for that it is drawn directly (§7.2). */
   cast: Cast | null;
@@ -38,10 +40,14 @@ interface Parts { stamp: string; made: Record<string, SkImage>; failed?: true }
 export interface Filled {
   still: Still | null; looks: Looks; apart: Apart | null; parts: Parts | null;
   /** The image being put together, by what it is of. It goes on for as long as that is wanted, whatever else changes. */
-  now: { of: string; fill: Filling } | null;
+  now: { of: string; id: number; fill: Filling } | null;
   shown: number; told: number;
+  /** What was handed over to be put together and is not yet, by what it is of. */
+  owed: Record<string, Cast>;
+  /** Which call it is being put together for: only the last one goes on. */
+  turn: number;
 }
-export const nothingFilled = (): Filled => ({ still: null, looks: {}, apart: null, parts: null, now: null, shown: 0, told: 0 });
+export const nothingFilled = (): Filled => ({ still: null, looks: {}, apart: null, parts: null, now: null, shown: 0, told: 0, owed: {}, turn: 0 });
 
 export const PLAIN = Skia.Paint();
 const STILL = { x: 0, y: 0 };
@@ -54,11 +60,60 @@ export function letGoOf(old: Apart | null) {
   for (const image of [old?.near?.bare, old?.near?.things, old?.far?.panes, ...(old?.far?.views ?? []).map((v) => v.image)]) image?.dispose();
 }
 
+/** The images of `old` that none of `kept` shows go at once: the garbage collector does not know how large they are. */
+export function letLooksGo(old: Looks, ...kept: Looks[]) {
+  'worklet';
+  const stay = kept.flatMap((looks) => Object.values(looks).map((l) => l.image));
+  for (const { image } of Object.values(old)) if (image && !stay.includes(image)) image.dispose();
+}
+/** Nobody shows the place any more: everything of it on the graphics side goes. */
+export function emptyPlace(filled: SharedValue<Filled>, still: SharedValue<Still | null>, looks: SharedValue<Looks>, apart: SharedValue<Apart | null>, whole: SharedValue<number>) {
+  'worklet';
+  const f = filled.get(), on = still.get(), layers = apart.get(), seen = looks.get();
+  whole.set(0);
+  still.set(null);
+  looks.set({});
+  apart.set(null);
+  f.now?.fill.drop();
+  for (const cast of Object.values(f.owed)) dropCast(cast);
+  letLooksGo(f.looks, seen);
+  letLooksGo(seen);
+  if (f.parts && f.parts.stamp !== layers?.stamp && f.parts.stamp !== f.apart?.stamp) for (const image of Object.values(f.parts.made)) image.dispose();
+  if (f.apart !== layers) letGoOf(f.apart);
+  letGoOf(layers);
+  if (f.still !== on) f.still?.image?.dispose();
+  on?.image?.dispose();
+  f.still = f.apart = f.parts = f.now = null;
+  f.looks = {};
+  f.owed = {};
+  f.shown = f.told = 0;
+  f.turn++;
+}
+
+/** Shows the still picture that was put together, with its looks and layers. Whether it was the one of `key`. */
+export function showStill(filled: SharedValue<Filled>, still: SharedValue<Still | null>, looks: SharedValue<Looks>, apart: SharedValue<Apart | null>, key: number): boolean {
+  'worklet';
+  const f = filled.get();
+  if (f.still?.key !== key) return false;
+  const old = still.get(), seen = looks.get(), layers = apart.get();
+  f.shown = key;
+  still.set(f.still);
+  looks.set(f.looks);
+  letLooksGo(seen, f.looks);
+  if (layers !== f.apart) {
+    apart.set(f.apart);
+    letGoOf(layers);
+  }
+  // What was drawn with it holds on to it for as long as it needs.
+  if (old && old !== f.still) old.image?.dispose();
+  return true;
+}
+
 /** Puts together what is wanted and not there yet, a strip at a time, and shows it as it gets ready. */
 export function fillPlace(stage: Stage, pours: SharedValue<Pours>, index: number, filled: SharedValue<Filled>, still: SharedValue<Still | null>, looks: SharedValue<Looks>,
   apart: SharedValue<Apart | null>, ready: SharedValue<number>, wanted: Wanted, arrived: (key: number) => void, finished: (version: number) => void) {
   'worklet';
-  const f = filled.get(), { key, w, h, B } = wanted, d = wanted.depth;
+  const f = filled.get(), { key, w, h, B } = wanted, d = wanted.depth, mine = ++f.turn;
   let over = false;
   // What is on show may still be right although something else was begun meanwhile.
   if (still.get()?.key === key && f.still !== still.get()) {
@@ -82,14 +137,18 @@ export function fillPlace(stage: Stage, pours: SharedValue<Pours>, index: number
       const { stamp } = look, there = f.looks[id]?.stamp === stamp ? f.looks[id] : on[id]?.stamp === stamp ? on[id] : null;
       right[id] = there ?? { ...look, stamp: cast ? '' : stamp, image: null, offset: STILL };
     }
+    const was = f.looks;
     f.looks = right;
+    letLooksGo(was, right, on);
     const layers = apart.get(), stamp = d?.stamp;
     if (f.apart?.stamp !== stamp) f.apart = layers && layers.stamp === stamp ? layers : null;
   };
   const show = () => {
     if (f.shown !== key) return;
     sort();
+    const seen = looks.get();
     looks.set(f.looks);
+    letLooksGo(seen, f.looks);
     const before = apart.get();
     if (before === f.apart) return;
     apart.set(f.apart);
@@ -123,7 +182,9 @@ export function fillPlace(stage: Stage, pours: SharedValue<Pours>, index: number
     for (const { id, cast, ...look } of wanted.looks) {
       if (f.looks[id]?.stamp === look.stamp) continue;
       const keep = (image: SkImage | null) => {
-        f.looks = { ...f.looks, [id]: { ...look, image } };
+        const was = f.looks;
+        f.looks = { ...was, [id]: { ...look, image } };
+        letLooksGo(was, f.looks, looks.get());
         show();
       };
       if (cast) return { of: `look ${id} ${look.stamp}`, cast, keep };
@@ -159,13 +220,26 @@ export function fillPlace(stage: Stage, pours: SharedValue<Pours>, index: number
     f.now = null;
     if (wasStill) scheduleOnRN(noteDrop);
   }
+  // Strips nobody puts together any more go at once: a screen of them is ten megabytes.
+  const owed: Record<string, Cast> = {};
+  const owe = (of: string, cast: Cast | null, there: boolean) => {
+    if (!cast) return;
+    if (there) dropCast(cast);
+    else owed[of] = cast;
+  };
+  owe(`still ${key}`, wanted.cast, f.still?.key === key);
+  for (const { id, stamp, cast } of wanted.looks) owe(`look ${id} ${stamp}`, cast, f.looks[id]?.stamp === stamp);
+  for (const { name, cast } of pieces) owe(`${name} ${d!.stamp}`, cast, f.apart?.stamp === d!.stamp || !!f.parts?.made[name]);
+  for (const [of, cast] of Object.entries(f.owed)) if (owed[of]?.id !== cast.id && f.now?.id !== cast.id) dropCast(cast);
+  f.owed = owed;
   putJob(stage, pours, index, {
     haste: () => {
-      if (!f.shown) return Math.abs(stage.at.get() - index) < 1 ? 'now' : 'later';
+      if (!f.shown || wanted.soon) return wanted.soon || Math.abs(stage.at.get() - index) < 1 ? 'now' : 'later';
       return f.still?.key !== key && stage.goal.get() === index && !wanted.whole ? 'soon' : 'later';
     },
-    done: () => over,
+    done: () => over || f.turn !== mine,
     step: () => {
+      if (f.turn !== mine) return false;
       const job = next();
       if (!job) {
         const joined = join();
@@ -177,12 +251,15 @@ export function fillPlace(stage: Stage, pours: SharedValue<Pours>, index: number
       }
       if (f.now?.of !== job.of) {
         f.now?.fill.drop();
-        f.now = { of: job.of, fill: filling(job.cast) };
+        f.now = { of: job.of, id: job.cast.id, fill: filling(job.cast) };
       }
-      const { fill } = f.now;
+      const { fill, id: done } = f.now;
       fill.next();
       if (fill.done) {
         f.now = null;
+        // Made anew meanwhile, and not needed after all.
+        if (f.owed[job.of] && f.owed[job.of].id !== done) dropCast(f.owed[job.of]);
+        delete f.owed[job.of];
         job.keep(fill.image);
       }
       return true;

@@ -91,7 +91,15 @@ export const homeOf = (ids: readonly string[], around: Omit<Surroundings, 'hour'
 export function forgetHome() {
   ours?.close();
   ours = null;
-  places.clear();
+  forgetPlaces([]);
+}
+/** The places of rooms that are no longer in the row go, with all that was drawn of them. */
+export function forgetPlaces(rooms: readonly string[]) {
+  for (const [id, place] of places) {
+    if (rooms.includes(id)) continue;
+    places.delete(id);
+    place.retire();
+  }
 }
 
 export class Home {
@@ -105,6 +113,9 @@ export class Home {
   private closed = false;
   private stop: (() => void)[] = [];
   private begun = false;
+  /** Every place has had its turn for a first picture; and the light is on. */
+  private all = false;
+  private light = false;
   /** Somebody looks at it. The light does not move on while nobody does. */
   private seen = true;
   /** Places that cannot be shown as a picture: nobody has to wait for them. */
@@ -139,7 +150,7 @@ export class Home {
     })));
   }
 
-  /** The place in front first; then the others, one at a time. */
+  /** The place in front first; then the others, one at a time, while the user is at home already. */
   async start(front: number): Promise<void> {
     if (this.begun) return;
     this.begun = true;
@@ -155,22 +166,30 @@ export class Home {
     deviceStore.listeners.add(records);
     this.stop.push(() => void deviceStore.listeners.delete(records));
     await this.visit(front);
-    for (const [i, k] of this.kept.entries()) if (!k.living && !this.closed) await this.prepare(i);
-    // On a page the first pictures are uncovered before anything else is made.
-    if (!this.places.some((p) => p.watched)) this.free();
+    // The nearest first: that is where the user gets to first.
+    const order = this.kept.map((_, i) => i).sort((a, b) => Math.abs(a - front) - Math.abs(b - front));
+    for (const i of order) if (!this.kept[i].living && !this.closed) await this.prepare(i);
+    this.all = true;
+    // On a page the light comes on before anything else is made.
+    if (this.light || !this.places.some((p) => p.watched)) this.free();
   }
   /** Made ready without anyone coming: a page the user may open next (§5.1). */
   ahead(): Promise<void> {
     return this.prepare(0);
+  }
+  /** The types of the records it was prepared from; null while nobody can say. */
+  readsOf(i: number): ReadonlySet<TypeName> | null {
+    return this.kept[i].reads;
   }
   /** The places have been uncovered, `ms` after the page was opened. */
   uncovered(ms: number) {
     this.opened = ms;
     first ??= { sinceStart: performance.now() - STARTED, wait: ms, lacking: this.places.filter((p) => !p.shown).length, places: [...this.readiness] };
   }
-  /** Now their pressed looks and layers can be made. */
+  /** The light is on. Their pressed looks and layers are made as soon as every place has its first picture. */
   goOn() {
-    this.free();
+    this.light = true;
+    if (this.all) this.free();
   }
   /** A page shows it, and wants to hear of what goes wrong and of what may be outdated. Returns how to end that. */
   look(report: (room: string, p: Problem) => void, onFailure: (i: number) => void, onDoubt: (i: number, doubt: boolean, turn: number) => void = () => undefined): () => void {

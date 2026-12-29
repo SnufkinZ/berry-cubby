@@ -5,7 +5,7 @@
  * and holds the dialog, the conversation and the problem log.
  */
 import { useRootNavigationState, useRouter } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, BackHandler, Keyboard, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { blockPt } from '../blocks/grid';
@@ -24,13 +24,17 @@ import { getState as getI18nState } from '../i18n/store';
 import { createMindConversation, type Conversation } from './conversation';
 import { createDialogHistory } from './dialogHistory';
 import { loadRegistry, subscribeRegistry, useRegistry } from './registry';
-import { coldStart, dockTap, isBase, openChat, pageGone, pageOf, roomRoot, runningLink, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
+import { link } from './homeSource';
+import { coldStart, dockTap, isBase, openChat, openRoom as wayToRoom, pageGone, pageOf, roomRoot, scriptRequest, systemBack, type Decision, type Entry, type Op } from './navigation';
 import { RoomHost, type HostedEntry } from './RoomHost';
+import { sameTop, stackAhead } from './onItsWay';
 import { dockKey, entryFromRoute, homeAt, hrefFor, placeOf, ROUTE } from './routes';
+import { step, watchRun } from './blackBox';
 import { useUnread } from './unread';
 import { speed } from '../render/speed';
 import { standardRunning } from './speedRun';
 import { finishPageTransition, transitionPage } from './pageTransition';
+import { pageComing, sheet } from './told';
 
 import { isHerScript, onCatalogChange, prepareRoomCatalog, roomHistory, roomUsesBlocks } from './roomHistory';
 import { backups, deviceStore } from '../data/sqlite';
@@ -70,6 +74,8 @@ interface ShellValue {
   sessionFor(room: string): RoomSession | null;
   instanceFor(routeKey: string): string | null;
   dockTap(target: string): void;
+  /** The camera of her home came to rest there (`'chat'` or a room id). False while a page lies above. */
+  cameTo(target: string): boolean;
   back(): void;
   openProfile(): void;
   /** The rooms list (navigation §4.2). */
@@ -129,6 +135,8 @@ function readStack(state: NavState | undefined): StackItem[] {
   return out;
 }
 
+/** A page is waited for no longer than this; then it comes in and is filled as soon as it can be. */
+const COME_MOST_MS = 700;
 const FAULT = /^(engine_|data_(denied|rejected|limit)$)/;
 /** Tells her that her code failed, once per version (design_isolated_engine §5.4). */
 function tellHer(room: string, detail: string, told: Set<string>) {
@@ -149,11 +157,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const navState = useRootNavigationState() as unknown as NavState | undefined;
   const stack = useMemo(() => readStack(navState), [navState]);
   const stackRef = useRef(stack);
+  const [way] = useState(() => stackAhead());
   const topKey = stack[stack.length - 1]?.key;
   const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
   const { scale } = useWindowDimensions();
   const getInitialChrome = useCallback((entry: Entry) => {
-    if (entry.kind !== 'room' || (entry.sheet && Platform.OS !== 'web')) return;
+    if (entry.kind !== 'room' || entry.sheet) return;
     if (!roomUsesBlocks(entry.room)) return;
     return coveredBlocks(safeTop, safeBottom, stack.length === 1 && isBase(WORLD, entry), 0, blockPt(scale));
   }, [safeTop, safeBottom, scale, stack.length]);
@@ -260,6 +269,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     const place = topEntry?.kind === 'chat' ? 'the chat' : topEntry?.kind === 'screen' ? `the ${topEntry.name} screen` : undefined;
     setPresence({ body, place, ...(topEntry?.kind === 'room' && page && { here: { room: topEntry.room, page, params: topEntry.params ?? {} } }) });
   }, [topEntry, body]);
+  useEffect(() => watchRun(), []);
+  const where = topEntry ? placeOf(topEntry) + (topEntry.kind === 'room' && topEntry.sheet ? ' (sheet)' : '') : null;
+  useEffect(() => { if (where) step(where); }, [where]);
   const openRoom = topEntry?.kind === 'room' ? topEntry.room : null;
   useEffect(() => {
     // The speed test walks through the rooms by itself; the user opened none of them.
@@ -290,28 +302,71 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const log = useCallback((room: string, problem: Problem) => {
     if (problem.code === 'state_set_aside') setAfresh(true);
     else if (FAULT.test(problem.code)) tellHer(room, problem.detail, told);
+    step(`problem in ${room}: ${problem.code}`);
     if (__DEV__) console.warn(`[room ${room}] ${problem.code}: ${problem.detail}`);
     setProblems((p) => [...p.slice(-49), { room, problem }]);
   }, [told]);
 
   // ── carrying out decisions ───────────────────────────────────────────────
+  /** A page comes in with what is on it: it is made first, if it is not there yet. Nobody waits long for that. */
+  const comeIn = useCallback(async (entry: Extract<Entry, { kind: 'room' }>, go: () => void) => {
+    const page = pageOf(WORLD, entry), { pages } = link;
+    if (!pages || !page || !roomUsesBlocks(entry.room)) return go();
+    // A second tap asks for the page that is on its way.
+    if (pageComing.get()) return;
+    const from = way.ahead();
+    pageComing.set(true);
+    try {
+      await Promise.race([pages.ready({ room: entry.room, page, params: entry.params, sheet: !!entry.sheet }), new Promise((go) => setTimeout(go, COME_MOST_MS))]);
+    } catch { /* It is opened as it is. */ }
+    // The user has gone somewhere else meanwhile.
+    if (sameTop(way.ahead(), from)) go();
+    pageComing.set(false);
+  }, [way]);
   const execute = useCallback(
     (op: Op) => {
       setDialogFor(null);
       // On the web the dialog's extra history entry goes first, so the router navigates from the page's own entry.
       dialogHistory.closed(() => {
         switch (op.type) {
-          case 'push':
-            if (op.entry.kind !== 'screen') speed.leaving(op.entry.kind === 'room' && op.entry.sheet ? 'sheet' : 'page', placeOf(op.entry));
-            transitionPage(() => router.push(hrefFor(op.entry) as never), 'push');
+          case 'push': {
+            const { entry } = op, open = () => router.push(hrefFor(entry) as never);
+            const push = () => {
+              way.push(entry);
+              if (entry.kind === 'room' && entry.sheet) open();
+              else transitionPage(open, 'push');
+            };
+            if (entry.kind !== 'screen') speed.leaving(entry.kind === 'room' && entry.sheet ? 'sheet' : 'page', placeOf(entry));
+            // A sheet moves by itself; the page below stays.
+            if (entry.kind === 'room') void comeIn(entry, push);
+            else push();
             return;
+          }
           case 'pop':
+            if (sheet.close) return sheet.close();
+            way.cut(way.ahead().length - 1);
             transitionPage(() => router.back(), 'pop');
             return;
+          case 'backTo': {
+            const { index, entry } = op, count = way.ahead().length - 1 - index;
+            if (count < 1) return;
+            way.cut(index + 1);
+            transitionPage(() => {
+              if (index === 0 && stackRef.current[0]?.key.startsWith('dock:')) router.dismissTo(hrefFor(entry, true) as never);
+              else router.dismiss(count);
+            }, 'pop');
+            return;
+          }
           case 'replaceBase': {
             // Her home stays; only the place in front is another one. The camera goes there.
-            if (stackRef.current[0]?.key.startsWith('dock:')) router.setParams({ at: homeAt(op.entry) } as never);
-            else {
+            if (stackRef.current[0]?.key.startsWith('dock:')) {
+              // Params go to the page on top, and that may be one that is just leaving.
+              if (stackRef.current.length === 1) router.setParams({ at: homeAt(op.entry) } as never);
+              else {
+                way.cut(1);
+                router.dismissTo(hrefFor(op.entry, true) as never);
+              }
+            } else {
               finishPageTransition();
               router.replace(hrefFor(op.entry, true) as never);
             }
@@ -328,7 +383,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         }
       });
     },
-    [dialogHistory, router],
+    [dialogHistory, router, comeIn, way],
   );
   // Leaving the demo for the user's own key opens the settings (design_agent §4.10).
   useEffect(() => {
@@ -376,8 +431,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     leaveGone();
   }), [host, hosted, getInitialChrome, leaveGone]);
 
-  useEffect(() => {
+  // Before the effects of any page: her home asks at once whether it is in front again.
+  useLayoutEffect(() => {
     stackRef.current = stack;
+    way.arrive(stack);
+  }, [stack, way]);
+  useEffect(() => {
     openedRef.current = opened;
     speed.open(stack.map((x) => placeOf(x.entry)));
     if (catalogReady) {
@@ -400,7 +459,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       apply(
         room,
         scriptRequest(
-          st.map((x) => x.entry),
+          // Its code may ask for the next thing before the last one is done.
+          way.ahead().map((x) => x.entry),
           WORLD,
           room,
           r,
@@ -409,7 +469,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         r.action,
       );
     });
-  }, [apply, host]);
+  }, [apply, host, way]);
 
   // ── launch (§5.1): external targets open above Today ────────────────────
   const launched = useRef(false);
@@ -479,6 +539,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       sessionFor: (room) => (hostVersion >= 0 ? host.session(room) : null),
       instanceFor: (key) => host.instance(key),
       dockTap: (target) => apply(target, dockTap(entries, WORLD, target), 'dock'),
+      cameTo: (target) => {
+        // With a page on its way this would become that page's.
+        if (stackRef.current.length !== 1 || way.moving() || (target !== 'chat' && !WORLD.rooms[target])) return false;
+        execute({ type: 'replaceBase', entry: target === 'chat' ? { kind: 'chat' } : roomRoot(target) });
+        return true;
+      },
       back: () => {
         if (entries.length > 1) execute({ type: 'pop' });
         else apply('', systemBack(entries, WORLD), 'back');
@@ -486,7 +552,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       openProfile: () => execute({ type: 'push', entry: { kind: 'screen', name: 'profile' } }),
       openRooms: () => execute({ type: 'push', entry: { kind: 'screen', name: 'rooms' } }),
       openDiary: () => execute({ type: 'push', entry: { kind: 'screen', name: 'diary' } }),
-      openRoom: (room) => apply(room, runningLink(entries, WORLD, roomRoot(room)), 'rooms'),
+      openRoom: (room) => apply(room, wayToRoom(entries, WORLD, room), 'rooms'),
       openSettings: () => {
         setDialogFor(null);
         execute({ type: 'push', entry: { kind: 'screen', name: 'settings' } });
@@ -515,7 +581,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       rememberedScroll: (room) => scrollMemory.get(room) ?? 0,
       problems,
     };
-  }, [stack, body, headerHeight, host, hostVersion, apply, execute, dialogOpen, unread, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry, catalogReady, openDock, log]);
+  }, [stack, body, headerHeight, host, hostVersion, apply, execute, dialogOpen, unread, dialogHistory, topKey, conversation, herName, t, scrollingFor, keyboardUp, scrollTopToken, scrollMemory, problems, registry, catalogReady, openDock, log, way]);
 
   return <ShellContext.Provider value={value}>
     {children}

@@ -1,7 +1,7 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.2.13
+> **Version:** 0.2.14
 > **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
@@ -66,6 +66,7 @@ translation keys, her content does not.
 | The demo's bar, hints and notices (design_agent §4.10) | `demo.*`, interpolating her name and a room's title; the script's lines are the recording's, not keys |
 | How her home moves, in settings (world engine §5.7) | `shell.home_*` |
 | The speed test and its report, in debug mode (world engine §7.1) | `shell.feel_*` |
+| Crashes and code, in debug mode (design_agent §4.9); the report itself is English | `shell.trouble_*` |
 | Fixed text in development sample rooms (`app/src/dev/rooms/`) and in the world engine's test rooms (`rooms.world.*`) | Translation keys under the `rooms.` namespace, like system text |
 | Typography per script, text layout, font scaling | The visual system ([design_visual_system.md](design_visual_system.md)), reading the current script from this module |
 | Layout direction (LTR/RTL) | This module decides it; components use start/end, never left/right |

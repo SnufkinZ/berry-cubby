@@ -1,7 +1,7 @@
 # On-Device Data Layer (Records, Room State and the `db` Socket)
 
 > **Scope:** The device's durable store for the user's data: the built-in record types and their schemas, persisted room state (`useState` that survives closing and restarts), the `db` socket rooms use to read and write records, permission manifests, the per-turn transaction that commits a room's state and writes together, the change log, schema migrations, the storage engine and backup, and the archive that carries everything the app keeps.
-> **Version:** 0.2.3
+> **Version:** 0.2.4
 > **Status:** Partially built
 > **Prerequisite:** [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [design_building_system.md](design_building_system.md) §7, §10, §11; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.2–§5.4, §5.8, §5.9; [PRINCIPLES.md](PRINCIPLES.md) §2.2
 > **Location:** `docs/design_data_layer.md`
@@ -605,8 +605,8 @@ the app's package name or signing key.
   (base64), every character's files (chats with their pictures, stickers, memory, diary), the user's own stickers, and the settings.
   Not in it: API keys; the words and pictures of deleted messages (design_agent §4.7); what
   belongs to this device or run (its notification ledger, the demo, the
-  addresses it trusts, debug mode's switch and reworded prompts, design_agent
-  §4.9); `backups.db`. It is not encrypted, and settings say who
+  addresses it trusts, debug mode's switch, reworded prompts and the record of
+  its runs, design_agent §4.9); `backups.db`. It is not encrypted, and settings say who
   can read it. SPEC §5 exports only the diary and chat; the showcase keeps all
   of it on the device (ADR-0007), so there all of it can leave with the user.
 - **Saving** goes to a folder the user picks, and the file is read back before

@@ -19,9 +19,10 @@ import { labelBlocks, pageLabel, type Label } from '../render/blocks/pageText';
 import type { SceneMotion } from '../render/blocks/motion';
 import { makeImage } from '../render/blocks/CanvasTiles';
 import type { LabelContext, LabelProbe, Measurer } from '../view/measure';
-import { castOf, drawn as drawnOn, mainColour, snap, type Cast } from './cast';
+import { castOf, drawn as drawnOn, dropCast, mainColour, snap, type Cast } from './cast';
+import { glowOf, type Glow } from './herLight';
 import { around as reach, FAR, maskOf, NEAR, split } from './layers';
-import { flying, lit, movesBetween, type Moves } from './moves';
+import { flying, lit, movesBetween, overWith, type Moves } from './moves';
 import { breathe, changedArea, makePainter, readCells, type Drawn, type Live, type Page, type Painter, type Rect } from './painter';
 import { kept, lump, note, sameJson } from './products';
 import * as shelf from './shelf';
@@ -166,6 +167,8 @@ export class Place {
   her: { x: number; y: number; /** The width of the page. */ of: number } | null = null;
   /** What moves by itself, once it is made. */
   live: Live | null = null;
+  /** The light that falls on her here, wherever she is; none in power saving, or not yet. */
+  glow: Glow | null = null;
   private liveStamp = '';
   /** The user looks at it: changes are played, effects fly. */
   private front = false;
@@ -239,6 +242,7 @@ export class Place {
       this.filledUp(Infinity);
       this.onView = null;
       this.noticed();
+      this.farewell();
     };
   }
   /** Every image of the place as it was at `version` is there, ready to be shown. */
@@ -281,7 +285,45 @@ export class Place {
     this.listeners.add(l);
     return () => void this.listeners.delete(l);
   };
+  /** Drawn, and not on the way to the screen yet: what replaces it lets go of it. */
+  private unsent = new Set<Cast>();
+  private known = new WeakSet<Cast>();
+  /** All that is drawn of it is on its way to the screen, which lets go of it from now on. */
+  sent() {
+    this.unsent.clear();
+  }
+  private tidy() {
+    const now = new Set([this.shown?.cast, ...[...this.looks.values()].map((l) => l.cast), ...castsOf(this.depth)].filter((c) => !!c));
+    for (const cast of this.unsent) if (!now.has(cast)) {
+      dropCast(cast);
+      this.unsent.delete(cast);
+    }
+    for (const cast of now) if (!this.known.has(cast)) {
+      this.known.add(cast);
+      this.unsent.add(cast);
+    }
+  }
+  /** Nobody will show it again. */
+  private gone = false;
+  /** Lets go of what is drawn of it, once nobody shows it any more. */
+  onGone: () => void = () => undefined;
+  retire() {
+    this.gone = true;
+    this.run++;
+    this.farewell();
+  }
+  private farewell() {
+    if (!this.gone || this.watchers) return;
+    this.shown = this.depth = this.live = null;
+    this.looks.clear();
+    this.tidy();
+    this.painter?.keep([]);
+    this.painter = this.drawn = this.laid = this.side = null;
+    this.onGone();
+  }
+
   private tell() {
+    this.tidy();
     this.version++;
     this.listeners.forEach((l) => l());
   }
@@ -361,6 +403,8 @@ export class Place {
   /** Makes everything of the tree on show once more, as if nothing were kept: preparing, for the engine's test. */
   async again(): Promise<void> {
     if (!this.source || !this.around) return;
+    // The picture on show holds on to what it is drawn with.
+    this.painter?.keep([]);
     this.painter = this.drawn = this.laid = this.depth = this.live = null;
     this.liveStamp = '';
     this.looks.clear();
@@ -508,9 +552,11 @@ export class Place {
         w, h, B, px, pack: this.pack, lamp: { scene: drawn.scene, shader: this.shader, sky: painter.sky(hour) }, seed: this.seed++, stopped,
         raster: (p) => painter.raster(p, saving), without: (ids) => lump('pressed', () => painter.also({ ...page, pieces: page.pieces.filter((p) => !ids.has(p.id)) })).picture,
       });
-    if (stopped()) return false;
-    const cast = same ? same.cast : this.casts ? await castOf(drawn.picture, { x: 0, y: 0, w, h }, B, px, stopped) : null;
-    if (stopped()) return false;
+    const cast = same ? same.cast : this.casts && !stopped() ? await castOf(drawn.picture, { x: 0, y: 0, w, h }, B, px, stopped) : null;
+    if (stopped()) {
+      overWith(moves);
+      return false;
+    }
     const colour = cast && cast !== this.shown?.cast ? lump('words', () => mainColour(cast)) : null;
 
     const sky = painter.sky(hour);
@@ -530,6 +576,14 @@ export class Place {
       this.live = live;
       this.liveStamp = stamp;
       if (other) this.tell();
+    };
+    const shines = () => (drawn.scene ? glowOf(drawn.scene, this.shader, sky, stopped) : Promise.resolve(null));
+    const shine = async () => {
+      const glow = await shines();
+      if (stopped()) return;
+      this.glow = glow;
+      // No picture of it changes.
+      this.listeners.forEach((l) => l());
     };
     // Kept for the next start of the app once nothing has changed for a while: packing it takes this thread some time.
     const store = async () => {
@@ -563,9 +617,17 @@ export class Place {
     };
     if (relight) {
       const fresh = new Map<string, KeptLook>();
-      if (this.pressedAhead && !(await looks(fresh, (id, look) => fresh.set(id, look)))) return false;
+      // Something newer is wanted: nobody will see these.
+      const giveUp = (apart: Depth | null) => {
+        for (const c of [same ? null : cast, ...[...fresh.values()].map((l) => l.cast), ...castsOf(apart)]) if (c) dropCast(c);
+        apart?.far?.casts?.holes.dispose();
+        return false;
+      };
+      if (this.pressedAhead && !(await looks(fresh, (id, look) => fresh.set(id, look)))) return giveUp(null);
       const apart = depth ? await layers() : null;
-      if (stopped()) return false;
+      const glow = stopped() ? null : await shines();
+      if (stopped()) return giveUp(apart);
+      this.glow = glow;
       this.part(apart);
       this.looks.clear();
       fresh.forEach((look, id) => this.looks.set(id, look));
@@ -582,6 +644,7 @@ export class Place {
     if (this.depth && (!depth || this.depth.stamp !== depthStamp(drawn, this.depth))) this.depth = null;
     publish();
     this.behind = this.finish([
+      shine,
       living,
       async () => {
         if (this.pressedAhead) await looks(this.looks, (id, look) => {
@@ -689,13 +752,15 @@ export class Place {
   }
 }
 
-/** Draws the layers: what lies under the near things, the things, the panes and the views. */
+/** Draws the layers: what lies under the near things, the things, the panes and the views. All of them, or none is left. */
 async function castLayers(picture: SkPicture, near: Depth['near'], far: Depth['far'], B: number, px: number, stopped: () => boolean): Promise<boolean> {
+  const made: Cast[] = [], mine = <T extends Cast | null>(cast: T): T => { if (cast) made.push(cast); return cast; };
+  let holes: SkImage | null = null, whole = false;
   const used: (SkImage | null)[] = [], keep = <T extends SkImage | null>(image: T): T => (used.push(image), image);
   const draw = (at: Rect, how: Parameters<typeof drawnOn>[2]): Cast | null => {
     const on = drawnOn(at, px, how), out = on?.cast() ?? null;
     on?.done();
-    return out;
+    return mine(out);
   };
   try {
     let wall: SkImage | null = null;
@@ -703,33 +768,37 @@ async function castLayers(picture: SkPicture, near: Depth['near'], far: Depth['f
       const { at } = near, full = keep(await snap(picture, at, B, px, stopped)), under = (wall = keep(await snap(near.bare, at, B, px, stopped)));
       const mask = keep(makeImage(near.mask));
       if (!full || !under || !mask) return false;
-      const bare = await castOf(near.bare, at, B, px, stopped);
+      const bare = mine(await castOf(near.bare, at, B, px, stopped));
       const things = draw(at, (c) => drawVeil(c, at, px, { image: full, at }, { image: under, at }, { image: mask, at }, false));
       if (!bare || !things || stopped()) return false;
       near.casts = { bare, things };
     }
     if (far) {
       const { at } = far, full = keep(await snap(picture, at, B, px, stopped)), seen = keep(await snap(far.view, at, B, px, stopped));
-      const holes = makeImage(far.mask);
-      if (!full || !seen || !holes) return false;
+      const through = (holes = makeImage(far.mask));
+      if (!full || !seen || !through) return false;
       await breathe();
       // The glass as it is without the things in front: what they throw on it, a lamp's light, goes with them.
       const lay = (c: Parameters<Parameters<typeof drawnOn>[2]>[0], image: SkImage, on: Rect) => c.drawImageOptions(image, (on.x - at.x) * px, (on.y - at.y) * px, FilterMode.Nearest, MipmapMode.None);
       const on = drawnOn(at, px, (c) => { lay(c, full, at); if (near && wall) lay(c, wall, near.at); }), glass = keep(on?.image() ?? null);
       on?.done();
-      const panes = glass && draw(at, (c) => drawVeil(c, at, px, { image: glass, at }, { image: seen, at }, { image: holes, at }, true));
+      const panes = glass && draw(at, (c) => drawVeil(c, at, px, { image: glass, at }, { image: seen, at }, { image: through, at }, true));
       if (!panes) return false;
       const views: Cast[] = [];
       for (const v of far.views) {
-        const cast = await castOf(far.view, v, B, px, stopped);
+        const cast = mine(await castOf(far.view, v, B, px, stopped));
         if (!cast) return false;
         views.push(cast);
       }
-      far.casts = { holes, panes, views };
+      far.casts = { holes: through, panes, views };
     }
-    return !stopped();
+    return (whole = !stopped());
   } finally {
     used.forEach((image) => image?.dispose());
+    if (!whole) {
+      made.forEach(dropCast);
+      holes?.dispose();
+    }
   }
 }
 
@@ -739,6 +808,7 @@ function sameJsonMap(a: Source['nodes'], b: Source['nodes']) {
 const withoutHer = (pieces: CanvasPiece[]) => pieces.filter((p) => p.kind !== 'me');
 const stampOf = (drawn: Drawn, area: Rect, control: Control) => JSON.stringify([control.x, control.y, control.w, control.h, drawn.stamp(area)]);
 
+const castsOf = (depth: Depth | null) => [depth?.near?.casts?.bare, depth?.near?.casts?.things, depth?.far?.casts?.panes, ...(depth?.far?.casts?.views ?? [])];
 const depthStamp = (drawn: Drawn, { near, far }: Pick<Depth, 'near' | 'far'>) =>
   JSON.stringify([near && [near.at, drawn.stamp(near.at)], far && [far.at, drawn.stamp(far.at)]]);
 

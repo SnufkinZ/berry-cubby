@@ -2,6 +2,13 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.11.0
+
+- §5.2: no page twice. `push`, `go` and the rooms list go back to a page that lies below, and `go` to the root of a dock room leads to its place in her home; `go` was always a push. A page or sheet comes in with what is on it, after 0.7 s at most. Requests are decided from where the last one leads.
+- §5.5: sheets are moved by the shell: as high as what is on them, under the finger, on the keyboard. They answer to back only on top. §5.1: a link opened above a sheet leaves it there.
+- §4.1: `/trouble`, in debug mode. The row of `/world`, gone since 0.10.0, is removed.
+- §5.6: on a page above her home the engine draws her too; she arrives after the page.
+
 ## 0.10.0
 
 - §4.1, §5.1, §5.2: one base, her home at `/?at=…`, with the dock rooms and Chat side by side. A dock tap or a sideways swipe moves the camera; nothing cross-fades or mounts. `/room/…` and `/chat` are always pushed. `/world` is gone.

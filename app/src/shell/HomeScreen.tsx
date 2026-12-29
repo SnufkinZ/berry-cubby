@@ -6,7 +6,7 @@
 import { BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
-import { AccessibilityInfo, Keyboard, Modal, PixelRatio, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Keyboard, PixelRatio, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, GestureStateManager, useLongPressGesture, usePanGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
@@ -14,10 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { blockPt } from '../blocks/grid';
 import { WARM_CABIN_SHADER } from '../blocks/packs/warmCabinShader';
-import { Text } from '../design/components';
-import { Icon } from '../design/icons';
-import { useTheme } from '../design/theme';
-import { radius, shadow, space } from '../design/tokens';
+import { space } from '../design/tokens';
 import { useDirection, useT } from '../i18n';
 import { useWallPages } from '../music/wallPlayback';
 import type { Segment } from '../protocol';
@@ -32,32 +29,37 @@ import { doorColour, doorSpot, loadDoors, rememberDoor } from '../world/door';
 import { DockView, type BarItem } from '../world/DockView';
 import type { Spot } from '../world/figure';
 import { HerView } from '../world/HerView';
-import { firstOpening, forgetHome, homeOf, type Home } from '../world/home';
+import { firstOpening, forgetHome, forgetPlaces, homeOf, type Home } from '../world/home';
 import { DEPTHS, loadHomeLook, useHomeLook } from '../world/look';
 import type { Place } from '../world/place';
+import { Partition } from '../world/Partition';
 import { onScreen, PlaceView, screenOf, type PlaceHandle } from '../world/PlaceView';
 import { noPours, type Pours } from '../world/pour';
 import { usePowerSaving } from '../world/power';
 import { worldClock } from '../world/sky';
-import { carry, come, down, drag, giveUp, goTo, HER_WIDE, leave, letGo, LIGHT_S, rest, SLOP_PT, up, useStage, type Stage, type Tap } from '../world/stage';
+import { carry, come, down, drag, giveUp, beAt, goTo, HER_WIDE, keepPress, leave, letGo, LIGHT_S, rest, SLOP_PT, up, useStage, type Stage, type Tap } from '../world/stage';
 import { BlockTopBand } from './BlockTopBand';
-import { atPointer, bodyBox, PEEK_WIDTH, stepBody, type Band, type BodyAction, type BodyPlacement, type BodyState } from './body';
-import { BodyGestureArea } from './BodyGestureArea';
+import { atPointer, type Band, type BodyState } from './body';
 import { finishBuilds, pageBuild, useBuildFocus, useBuildMarks } from './builds';
 import { HEADER_ROW, useBottomInset } from './chrome';
 import { CHROME_BUTTON, coveredBlocks, DOCK_GAP } from './chromeGeometry';
 import { MAX_DOCK_SLOTS, ROOMS, WORLD } from './config';
 import { besideWork } from './her';
+import { Companion, PinMark, PinMenu, spotOf } from './herHere';
 import { link, rootOf, sourceFor, wallTapFor } from './homeSource';
-import { forgetPages, preparePage } from './PlacePage';
 import { roomRoot } from './navigation';
+// Loaded with her home, so that the first page opened does not wait for its code.
+import './PlacePage';
+import { forgetPages, onOutdated, pagesOf, readyPage, tallOf, type PageAt } from './pagesAhead';
 import { dockSlots, useRegistry } from './registry';
 import { roomHistory, roomUsesBlocks } from './roomHistory';
 import { dockKey } from './routes';
 import { ChatPage, RoomPage } from './screens';
 import { useShell } from './ShellProvider';
 import { tested } from './tested';
-import { told, useTold } from './told';
+import { pageComing, told, useTold } from './told';
+import { onLow } from './blackBox';
+import { toldPlaces } from './onItsWay';
 
 /** The light has the phone to itself this long; then the rest is made. */
 const REST_AFTER_MS = 1000 * LIGHT_S + 100;
@@ -66,7 +68,7 @@ const BUILD_WAIT_MS = 2500;
 /** Seconds the camera takes most of its way in. */
 const RESPONSE = 0.42;
 /** So many pages of the room in front are drawn ahead, this long after the user came. */
-const AHEAD = 3, AHEAD_AFTER_MS = 1500;
+const AHEAD = 5, AHEAD_AFTER_MS = 1200;
 /** Let go of this near to where the page has her, she stands there again. */
 const PUT_BACK_PT = 48;
 
@@ -123,6 +125,9 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
   const front = base?.kind === 'chat' ? rooms.length : Math.max(0, rooms.indexOf(base?.kind === 'room' ? base.room : ''));
   const here = shell.onBase;
   const now = useRef({ shell, front });
+  /** What the camera has told the shell; and a place it could not tell of, since a page lies above. */
+  const [talk] = useState(toldPlaces);
+  const wasHere = useRef(true), untold = useRef<{ place: number; front: number } | null>(null);
   useLayoutEffect(() => { now.current = { shell, front }; });
 
   const chrome = useMemo(() => coveredBlocks(safe.top, safe.bottom, true, 0, B), [safe.top, safe.bottom, B]);
@@ -192,9 +197,11 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
     },
     settled: (place: number) => {
       const { shell: s, front: was } = now.current;
-      if (place !== was) {
+      untold.current = null;
+      if (place !== (talk.last() ?? was)) {
         Keyboard.dismiss();
-        s.dockTap(rooms[place] ?? 'chat');
+        if (s.cameTo(rooms[place] ?? 'chat')) talk.say(place);
+        else untold.current = { place, front: was };
       }
       void home.visit(place);
     },
@@ -283,11 +290,30 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
     stage.size.set({ w: width, h: height, B, count, rtl });
     stage.feel.set({ response: RESPONSE, reduced, depth: reduced ? 0 : DEPTHS[depth] });
   }, [stage, width, height, B, count, rtl, depth, reduced]);
-  // The place in front changed some other way than by the camera: back, or a room that left the bar.
-  useEffect(() => scheduleOnUI((s, to) => {
-    'worklet';
-    if (s.goal.get() !== to && !s.own.get().finger) goTo(s, to);
-  }, stage, front), [stage, front]);
+  // Both with the new picture itself: a moment later the camera may have said more.
+  useLayoutEffect(() => {
+    // The shell has heard where the camera came to rest. By now that may be on its way somewhere else, and is left alone.
+    if (talk.hears(front)) return;
+    // Changed some other way: back, or a room that left the bar.
+    scheduleOnUI((s, to, seen) => {
+      'worklet';
+      if (s.goal.get() === to || s.own.get().finger) return;
+      // Behind a page that is still in front nobody sees the way there.
+      if (seen) goTo(s, to);
+      else beAt(s, to);
+    }, stage, front, wasHere.current);
+  }, [stage, front, talk]);
+  useLayoutEffect(() => talk.seen(front), [talk, front, shell.stack]);
+  useEffect(() => { wasHere.current = here; }, [here]);
+  useEffect(() => {
+    const { current: left } = untold;
+    if (!here || !left) return;
+    untold.current = null;
+    if (left.front !== front) return;
+    if (now.current.shell.cameTo(rooms[left.place] ?? 'chat')) talk.say(left.place);
+    else untold.current = left;
+  }, [here, front, rooms, talk]);
+  useEffect(() => forgetPlaces(rooms), [rooms]);
   useEffect(() => home.places.forEach((p, i) => p.attend(here && begun && i === front)), [home, here, begun, front]);
   const lastTop = useRef(shell.scrollTopToken);
   useEffect(() => {
@@ -314,6 +340,15 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
     liveKey.split(',').forEach((l, i) => { if (l === 'always') scheduleOnUI(giveUp, stage, i); });
   }, [stage, liveKey]);
 
+  /** What a page above her home is drawn with. */
+  const sheetBottom = Math.ceil(useBottomInset(false) / B);
+  const pageWith = useCallback((page: PageAt) => ({
+    pack, shader, stage, pours,
+    around: page.sheet ? { ...around, depth: false, rows: 0, chromeTop: 0, chromeBottom: sheetBottom }
+      : { ...around, depth: false, chromeBottom: coveredBlocks(safe.top, safe.bottom, false, 0, B).bottom },
+  }), [pack, shader, stage, pours, around, sheetBottom, safe.top, safe.bottom, B]);
+  const [outdated, setOutdated] = useState(0);
+  useEffect(() => onOutdated(() => setOutdated((n) => n + 1)), []);
   // The pages the user may open from here are drawn before anyone asks, one after the other, when all else is done.
   useEffect(() => {
     if (!here || covered || front >= rooms.length) return;
@@ -321,16 +356,26 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
     const timer = setTimeout(async () => {
       const room = rooms[front];
       await home.places[front]?.settled();
-      for (const page of (WORLD.rooms[room]?.pages ?? []).slice(1, 1 + AHEAD)) {
-        if (gone || !roomUsesBlocks(room)) return;
-        await preparePage(room, page, { ...around, depth: false, chromeBottom: coveredBlocks(safe.top, safe.bottom, false, 0, B).bottom }, pack, shader, Platform.OS !== 'web').catch(() => undefined);
+      if (!roomUsesBlocks(room)) return;
+      for (const page of pagesOf(room).slice(0, AHEAD)) {
+        if (gone) return;
+        await readyPage(page, pageWith(page), false).catch(() => undefined);
       }
     }, AHEAD_AFTER_MS);
     return () => {
       gone = true;
       clearTimeout(timer);
     };
-  }, [here, covered, front, rooms, home, around, safe.top, safe.bottom, B, pack, shader]);
+    // Another language, text size or width makes every one of them anew.
+  }, [here, covered, front, rooms, home, pageWith, outdated, wording, fontScale, width]);
+  useEffect(() => {
+    const mine = { ready: (page: PageAt) => readyPage(page, pageWith(page), true), tall: tallOf };
+    link.pages = mine;
+    return () => { if (link.pages === mine) link.pages = null; };
+  }, [pageWith]);
+  useEffect(() => onLow(forgetPages), []);
+  const coming = useTold(pageComing);
+  useEffect(() => { if (here) scheduleOnUI(keepPress, stage, coming); }, [here, coming, stage]);
 
   useEffect(() => {
     const mine = { home, stage, view: { top: chrome.top * B, bottom }, saving, start: firstOpening };
@@ -345,6 +390,7 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
     const seen = home.places.map(onScreen);
     stage.controls.set(seen.map((on) => on?.controls ?? []));
     stage.insets.set(seen.map((on) => (on ? (width - on.w * B) / 2 : 0)));
+    stage.glows.set(home.places.map((p) => p.glow));
     const spots = home.places.map((p, i): Spot | null => {
       const own = drawnAt(i);
       // A page that is not known yet may have her on it: she waits where she stood the last time.
@@ -456,8 +502,9 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
             <Beside stage={stage} index={rooms.length} front={here && front === rooms.length}>
               {begun ? <ChatPage home itemKey={dockKey({ kind: 'chat' })} /> : null}
             </Beside>
+            <Partition stage={stage} B={B} height={height} hour={hour} saving={saving} pack={pack} shader={shader} />
             {covered ? <Cover stage={stage} place={coverOf.place} colour={coverOf.colour} B={B} width={width} height={height} /> : null}
-            <HerView stage={stage} B={B} hour={hour} saving={saving} pack={pack} shader={shader} hidden={shell.dialogOpen || shell.keyboardUp} pins={pins} pin={<PinMark />} />
+            <HerView stage={stage} B={B} hour={hour} saving={saving} pack={pack} shader={shader} hidden={shell.dialogOpen || (here && shell.keyboardUp)} pins={pins} pin={<PinMark />} />
           </BlurTargetView>
           {front < rooms.length && here && !shell.dialogOpen && !shell.keyboardUp ? (
             <Companion room={rooms[front]} state={states[front]} band={band} wide={HER_WIDE * B} spot={spotHere} onMenu={() => setMenu(true)} />
@@ -471,7 +518,8 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
         </Beside>
       ) : null)}
       {here && front === rooms.length ? <StatusBar style="dark" /> : null}
-      <View pointerEvents="box-none" aria-hidden={!here} style={{ position: 'absolute', alignSelf: 'center', bottom: safe.bottom + DOCK_GAP }}>
+      {/* Always a view of its own: one that comes and goes with `aria-hidden` takes the bar's drawing off the screen for a moment. */}
+      <View collapsable={false} pointerEvents="box-none" aria-hidden={!here} style={{ position: 'absolute', alignSelf: 'center', bottom: safe.bottom + DOCK_GAP }}>
         <DockView stage={stage} items={items} selected={front} pack={pack} width={barWidth} blur={laid && clear} raised={raised} behind={Platform.OS === 'android' ? behind : undefined}
           onAgain={() => shell.dockTap(rooms[front] ?? 'chat')} />
       </View>
@@ -479,14 +527,6 @@ function World({ rooms: given, saving, shelved }: { rooms: string[]; saving: boo
       {menu && front < rooms.length ? <PinMenu pinned={states[front].pinned} onClose={() => setMenu(false)} onPin={() => body.pin(rooms[front], !states[front].pinned)} /> : null}
     </GestureHandlerRootView>
   );
-}
-
-/** Where a placement of hers is, for a figure as wide as she is here: at an edge a part of her peeks in. */
-function spotOf(placement: BodyPlacement, band: Band, wide: number): Spot {
-  const box = bodyBox(placement, band), y = box.top + box.height - wide;
-  if (!('edge' in placement)) return { x: box.left + (box.width - wide) / 2, y, fixed: true };
-  const left = (placement.edge === 'start') !== band.rtl;
-  return { x: left ? PEEK_WIDTH - wide : band.width - PEEK_WIDTH, y: box.top + (box.height - wide) / 2, fixed: true };
 }
 
 /** Something that stands at a place of the row and goes with it. */
@@ -563,72 +603,6 @@ const Bands = memo(function Bands({ room, place, stage, index, front, width, chr
 });
 /** Seen by nobody, but Android lets touches through a view without a colour. */
 const TOUCHABLE = 'rgba(255,255,255,0.01)';
-
-/** She as a button, for screen readers and keyboards. A finger is answered on the UI thread and never reaches it. */
-function Companion({ room, state, band, wide, spot, onMenu }: {
-  room: string; state: BodyState; band: Band; wide: number; spot: Spot | null; onMenu: () => void;
-}) {
-  const shell = useShell();
-  const t = useT();
-  const talk = t('shell.talk_to_her', { name: shell.herName });
-  const { body } = shell, web = Platform.OS === 'web';
-  const act = (name: string) => {
-    if (name === 'activate') shell.showDialog();
-    if (name === 'pin' || name === 'unpin') body.pin(room, name === 'pin');
-    if (name === 'start' || name === 'end' || name === 'up' || name === 'down') body.drag(room, stepBody(state.placement, name));
-  };
-  if (!spot) return ROOMS[room]?.kind === 'her' ? (
-    <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 1 }}>
-      <Pressable role="button" aria-label={talk} onPress={shell.showDialog} style={{ flex: 1 }} />
-    </View>
-  ) : null;
-  const actions: BodyAction[] = state.pinned ? ['unpin'] : ['start', 'end', 'up', 'down', 'pin'];
-  const left = Math.max(0, spot.x), width = Math.min(band.width, spot.x + wide) - left;
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', left, top: spot.y, width, height: wide }}>
-      <BodyGestureArea />
-      <Pressable testID="companion-body" role="button" aria-label={state.pinned ? t('shell.body_pinned_label', { name: shell.herName }) : talk}
-        accessibilityHint={t(web ? 'shell.body_keys' : 'shell.body_hint')}
-        accessibilityActions={actions.map((name) => ({ name, label: t(`shell.body_${name}`) }))}
-        onAccessibilityAction={(e) => act(e.nativeEvent.actionName)} onPress={shell.showDialog} style={{ flex: 1 }}
-        {...(web && {
-          'aria-description': t('shell.body_keys'),
-          onKeyDown: (e: { nativeEvent: { key: string; shiftKey?: boolean }; preventDefault: () => void }) => {
-            const { key, shiftKey } = e.nativeEvent;
-            const arrows: Record<string, BodyAction> = { ArrowLeft: band.rtl ? 'end' : 'start', ArrowRight: band.rtl ? 'start' : 'end', ArrowUp: 'up', ArrowDown: 'down' };
-            if (key === 'ContextMenu' || (key === 'F10' && shiftKey)) onMenu();
-            else if (arrows[key]) act(arrows[key]);
-            else return;
-            e.preventDefault();
-          },
-        })} />
-    </View>
-  );
-}
-
-function PinMark() {
-  const colors = useTheme().semantic;
-  return (
-    <View style={{ backgroundColor: colors['surface-raised'], borderRadius: radius.full, padding: space.xs }}>
-      <Icon name="pin" color={colors.ink} size={16} />
-    </View>
-  );
-}
-
-function PinMenu({ pinned, onPin, onClose }: { pinned: boolean; onPin: () => void; onClose: () => void }) {
-  const t = useT();
-  const colors = useTheme().semantic;
-  return (
-    <Modal transparent visible onRequestClose={onClose} animationType="none">
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <Pressable role="button" aria-label={t('shell.dialog_close')} onPress={onClose} style={{ position: 'absolute', inset: 0 }} />
-        <Pressable role="button" onPress={() => { onPin(); onClose(); }} style={{ backgroundColor: colors['surface-raised'], borderRadius: radius.m, padding: space.m, boxShadow: shadow.m }}>
-          <Text role="label">{t(`shell.body_${pinned ? 'unpin' : 'pin'}`)}</Text>
-        </Pressable>
-      </View>
-    </Modal>
-  );
-}
 
 /** A wall of music turns its page while it plays (design_music §4.4). */
 function Walls({ room, home }: { room: string; home: Home }) {

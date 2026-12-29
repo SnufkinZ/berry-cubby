@@ -10,10 +10,15 @@ import type { Rooms } from '../world/home';
 import { pageBuild } from './builds';
 import { ROOM_PACKAGES, WORLD } from './config';
 import { logic } from './engine';
+import type { PageAt } from './pagesAhead';
 import { herBlueprint, roomHistory, roomSource } from './roomHistory';
 
 /** What stands in for the art of a wall while its music plays, by room; and who opens a room: her home says so. */
-export const link: { open: (room: string) => void; walls: Map<string, (hash: string) => Art | undefined> } = { open: () => undefined, walls: new Map() };
+export const link: {
+  open: (room: string) => void; walls: Map<string, (hash: string) => Art | undefined>;
+  /** Her home, which is always there, draws a page before it is opened, and knows how high one is. */
+  pages: { ready: (at: PageAt) => Promise<void>; tall: (at: PageAt) => number | null } | null;
+} = { open: () => undefined, walls: new Map(), pages: null };
 export const rootOf = (room: string) => WORLD.rooms[room]?.pages[0] ?? 'main';
 
 const arts = new Map<string, Art>();

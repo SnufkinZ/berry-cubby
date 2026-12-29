@@ -21,6 +21,7 @@ export const ROUTE = {
   memory: 'memory',
   prompts: 'prompts',
   folder: 'folder',
+  trouble: 'trouble',
   feel: 'feel',
   diary: 'diary',
   dev: 'dev',
@@ -82,6 +83,7 @@ export function entryFromRoute(name: string, raw: RawParams): Entry | null {
     case ROUTE.memory:
     case ROUTE.prompts:
     case ROUTE.folder:
+    case ROUTE.trouble:
     case ROUTE.feel:
     case ROUTE.diary:
     case ROUTE.dev:

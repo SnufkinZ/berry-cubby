@@ -22,6 +22,11 @@ export function beginDoubt(doubt: SharedValue<Doubt>, inView: boolean, turn: num
   const { hide } = doubt.get();
   doubt.set({ hide: inView ? (hide || 1) : 2, turn });
 }
+/** Nobody sees it, and it is known to be right: it can be come upon at once. */
+export function trust(doubt: SharedValue<Doubt>) {
+  'worklet';
+  doubt.set({ hide: 0, turn: doubt.get().turn });
+}
 /** That doubt is over. The picture of a canvas is on the screen a frame after it was drawn, so it is uncovered a little later. */
 export function endDoubt(doubt: SharedValue<Doubt>, turn: number) {
   'worklet';
