@@ -2,6 +2,10 @@
 
 Source: [design_isolated_engine.md](../design_isolated_engine.md)
 
+## 0.1.12
+
+- §5.4: where her scripts are off, the script of a new shape the app gave a room runs like the first one.
+
 ## 0.1.11
 
 - §4.3: a trial expansion says which types of records it read (`reads`). A preparation is stopped only by changes its room may read. `idle` and `concerns` tell when open rooms are through with a change and whether one concerns them.

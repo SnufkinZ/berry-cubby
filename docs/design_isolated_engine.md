@@ -1,7 +1,7 @@
 # Isolated Engine (the Logic Layer That Runs Room Scripts)
 
 > **Scope:** The logic layer that runs every room's script and template evaluation outside the app's JavaScript engine: room packages and where they may come from, one QuickJS runtime per open room on a shared engine thread, the guest runtime inside it, turns and their all-or-nothing outcome, checkpoints and rebuild after a failure, resource limits, the platform builds (Android, iOS, web, server) and what they must share.
-> **Version:** 0.1.11
+> **Version:** 0.1.12
 > **Status:** Partially built
 > **Prerequisite:** [design_building_system.md](design_building_system.md) §7, §9, §12, §18; [ADR-0001](decisions/ADR-0001-store-compliance.md); [ADR-0002](decisions/ADR-0002-isolated-engine-quickjs.md); [design_renderer.md](ui/design_renderer.md) §4, §5.5; [design_navigation.md](ui/design_navigation.md) §4.3, §4.4, §5.2, §5.3; validation trial records in `experiments/quickjs-room/`
 > **Location:** `docs/design_isolated_engine.md`
@@ -459,8 +459,9 @@ scripts leads back to the blueprint's.
 as the passive perception `room-fault`, with the line, once per version.
 
 **Where her scripts are off** (ADR-0001), a room whose head holds one does not
-run: it opens as the placeholder with `room_unavailable`, and trial expansion
-refuses it.
+run. The scripts the app itself gave a room, at first and with every new shape
+(patch_log §5.9), are not hers and run. A room with hers opens as
+the placeholder with `room_unavailable`, and trial expansion refuses it.
 
 **Loss of the shared core.** If the host adapter and its memory survive a
 Worker exit or a recoverable native core failure, invalidate outstanding

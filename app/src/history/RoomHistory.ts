@@ -8,7 +8,7 @@ import { applyStructure, revertStructures } from '../data/structures';
 import { historyLimits } from '../protocol/persistence';
 import { compare, ids } from './compare';
 import { EMPTY_ROOM, ROOM_ID } from './emptyRoom';
-import { canonical, formatOne, hashObject, readDocument, readObject, saveDocument } from './objects';
+import { canonical, formatOne, hashObject, readDocument, readObject, readScript, saveDocument } from './objects';
 import type {
   Actor,
   Attribution,
@@ -20,7 +20,9 @@ import type {
   Init,
   Kind,
   Layout,
+  Origin,
   Provenance,
+  Renew,
   Restore,
   Result,
   RoomDocument,
@@ -48,7 +50,10 @@ type RecordRow = {
 type Command =
   | ({ kind: 'change' } & Change)
   | ({ kind: 'undo' | 'redo' } & Step)
-  | ({ kind: 'restore' } & Restore);
+  | ({ kind: 'restore' } & Restore)
+  | ({ kind: 'renew' } & Renew);
+/** What a new shape keeps of its blueprint: which one it was, and all of it. */
+type BlueprintMark = { id: string; hash: string; manifest: string };
 const empty = { pages: [], arts: {} };
 /** Her blueprint mark in `rooms`: a room she built has none. */
 const HERS = '';
@@ -419,6 +424,36 @@ export class RoomHistory {
   restore(r: Restore) {
     return this.submit({ ...r, kind: 'restore' });
   }
+  renew(r: Renew) {
+    return this.submit({ ...r, kind: 'renew' });
+  }
+  /** Which blueprint the head goes back to; null for a room she built. */
+  origin(room: string): Origin | null {
+    return this.store.read((db) => {
+      let row = version(db, room, state(db, room).head);
+      while (row) {
+        if (row.kind === 'create') {
+          if (row.actor !== 'system') return null;
+          return { version: row.n, hash: (JSON.parse(String(row.source)) as { hash: string }).hash, document: this.document(db, row) };
+        }
+        if (row.kind === 'renew') {
+          const { hash, manifest } = JSON.parse(String(row.source)) as BlueprintMark;
+          return { version: row.n, hash, document: readDocument(db, manifest, this.adapters) };
+        }
+        // An undo, a redo or a restore is another version again, unless only the code came from there.
+        const again: RecordRow | null = row.kind === 'change' ? null : version(db, room, Number(row.source));
+        row = again?.manifest === row.manifest ? again : version(db, room, row.n - 1);
+      }
+      return null;
+    });
+  }
+  /** The scripts the app itself gave this room, at first and with every new shape. */
+  officialScripts(room: string): string[] {
+    return this.store.read((db) => db
+      .getAllSync<RecordRow>("SELECT kind,actor,manifest,source FROM versions WHERE room=? AND (n=1 OR kind='renew') ORDER BY n", room)
+      .filter((row) => row.actor === 'system' || row.kind === 'renew')
+      .map((row) => readScript(db, row.kind === 'renew' ? (JSON.parse(String(row.source)) as BlueprintMark).manifest : row.manifest)));
+  }
   private submit(c: Command): Result {
     let event: HistoryEntry | undefined;
     let changedTypes = new Set<string>();
@@ -460,6 +495,12 @@ export class RoomHistory {
         const applied = results[0];
         if (!applied.ok) return { ok: false, reason: 'apply', op: applied.op, failure: applied.reason };
         after = tree;
+      } else if (c.kind === 'renew') {
+        // Only an official room has a new shape.
+        if (version(db, room, 1)?.actor !== 'system') return { ok: false, reason: 'not-allowed' };
+        const mark: BlueprintMark = { id: c.blueprint.id, hash: c.blueprint.hash, manifest: saveDocument(db, c.blueprint.document) };
+        source = canonical(mark);
+        after = c.document;
       } else {
         let target: number | undefined;
         if (c.kind === 'restore') {
@@ -482,8 +523,8 @@ export class RoomHistory {
         }
       }
       const { differences, touches } = compare(before, after);
-      const actor = c.kind === 'restore' ? 'user' : c.actor;
-      if (c.kind !== 'restore' && actor === 'her') {
+      const actor = c.kind === 'restore' || c.kind === 'renew' ? 'user' : c.actor;
+      if (actor === 'her' && c.kind !== 'restore' && c.kind !== 'renew') {
         const nodes = db
           .getAllSync<{ node: string }>('SELECT node FROM pins WHERE room=? ORDER BY node', room)
           .map((p) => p.node)
@@ -514,7 +555,7 @@ export class RoomHistory {
         c.kind === 'change' ? canonical(c.patch) : null,
         source,
         c.kind === 'change' ? (c.reason ?? null) : null,
-        c.kind === 'restore' ? null : c.size,
+        c.kind === 'restore' || c.kind === 'renew' ? null : c.size,
         c.kind === 'change' ? (c.importance ?? null) : null,
         canonical(differences),
         +affectsHers,

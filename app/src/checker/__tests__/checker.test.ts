@@ -240,6 +240,19 @@ it('finds nothing wrong with the bundled rooms', async () => {
   }
 });
 
+it('finds nothing wrong with Today when goals hang on the wall and the list is long', async () => {
+  const db = testDatabase(), store = new DataStore(() => db.connection), history = new RoomHistory(store);
+  openBlueprint(history, rooms.today, true);
+  const add = (type: 'task' | 'goal', title: string) => expect(store.act({ key: type + title, write: { op: 'create', type, owner: 'user', fields: { title, done: false } } }).ok).toBe(true);
+  for (let i = 0; i < 25; i++) add('task', 'Tidy up the notes from the weekly meeting before Friday ' + i);
+  for (const title of ['Learn to play the guitar', 'Run three times a week', 'Read three books']) add('goal', title);
+  const engine = createEngine(wasm.core, {}, undefined, store), m = fakeMeasurer();
+  const trial = createTrialRender({ expand: r => engine.expand(r), measurer: async () => m });
+  const seen = await trial.render({ room: 'today', document: history.head('today').document, instance: { page: 'main', params: {}, chrome: coveredBlocks(TALLEST_SAFE.top, TALLEST_SAFE.bottom, true, 0, 3) }, variant: variantFor('current', m.context()) });
+  expect([...seen.labels.values()].map(l => l.text)).toEqual(expect.arrayContaining(['Read three books', 'rooms.today.more']));
+  expect(checkLayout(seen, 'current', 'main').map(findingLine)).toEqual([]);
+});
+
 it('lists errors first, and counts what does not fit in 20 lines', () => {
   const f = (severity: Finding['severity'], node: string): Finding => ({ layer: 3, code: 'contrast', severity, node, message: 'm.' });
   const lines = findingLines([f('error', 'e')], Array.from({ length: 24 }, (_, i) => f('warning', 'w' + i)));

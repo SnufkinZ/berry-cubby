@@ -8,7 +8,7 @@ export interface RoomDocument extends RoomUi {
   data?: DataManifest;
 }
 export type Actor = 'user' | 'her';
-export type Kind = 'create' | 'change' | 'undo' | 'redo' | 'restore';
+export type Kind = 'create' | 'change' | 'undo' | 'redo' | 'restore' | 'renew';
 export type Size = 'small' | 'major';
 export interface Init {
   room: string;
@@ -55,6 +55,21 @@ export interface Restore {
   request: string;
   room: string;
   to: { version: number } | { layout: string } | { code: number };
+}
+/** The user puts an official room into the shape of the app's blueprint, with what was added to it. */
+export interface Renew {
+  request: string;
+  room: string;
+  base: number;
+  blueprint: Init['blueprint'];
+  /** The room as it will be (`renewed`). */
+  document: RoomDocument;
+}
+/** The blueprint a room's head goes back to; `version` is the one that brought it. */
+export interface Origin {
+  version: number;
+  hash: string;
+  document: RoomDocument;
 }
 export type Result =
   | { ok: true; version: number }

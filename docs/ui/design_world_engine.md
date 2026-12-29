@@ -1,7 +1,7 @@
 # World Engine (Places That Stay, Change Tracking, the Camera and Touch)
 
 > **Scope:** The layer between the shell and the block renderer that keeps her home standing: which places are kept and prepared, what a change is allowed to recompute, the camera that moves between places, and the answer to a finger that waits for nothing else.
-> **Version:** 0.7.0
+> **Version:** 0.7.1
 > **Status:** Partially built (it draws her home and every block page above it; what is missing is in §7.6, and this version has not been measured on a phone)
 > **Prerequisite:** [design_block_world.md](design_block_world.md) §4–§5; [design_navigation.md](design_navigation.md) §4.4, §5.2–§5.6; [design_renderer.md](design_renderer.md) §4–§5; [design_isolated_engine.md](../design_isolated_engine.md) §4, §5; [ADR-0005](../decisions/ADR-0005-skia-block-canvas.md); [plan_feel.md](../in_process/plan_feel.md)
 > **Location:** `docs/ui/design_world_engine.md`
@@ -464,6 +464,8 @@ text, and the live room follows.
 - What the user does on a page is not what the next opening begins with, so a page
   that was opened is made again.
 - A light up to half an hour old will do.
+- What shows around a page, the strip under a sheet's grabber among it, has the page's own
+  colour once that is known, and the room's until then.
 - The user waits for one page at a time; whatever is only made ahead stands back.
 
 A sheet follows the finger (navigation §5.5). Growing a subpage out of the thing that

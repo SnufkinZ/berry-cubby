@@ -2,6 +2,10 @@
 
 Source: [design_her_view.md](../design_her_view.md)
 
+## 0.3.2
+
+- §4.3: the bundled rooms no longer fit into one view with all parts; each part by itself is whole.
+
 ## 0.3.1
 
 - §7: on a phone a check has 60 s.

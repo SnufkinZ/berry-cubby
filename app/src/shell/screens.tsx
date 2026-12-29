@@ -49,6 +49,7 @@ import { entryFromRoute, placeOf } from './routes';
 import { CharacterSettingsCard } from './characterSettings';
 import { DataSettingsCard } from './dataSettings';
 import { HomeSettingsCard } from './homeSettings';
+import { NewShapesCard } from './newShapes';
 import { NotificationSettingsCard } from './notificationSettings';
 import { MusicSettingsCard } from './ScoreSheet';
 import { DiaryPage } from './diaryPage';
@@ -489,6 +490,7 @@ export function SettingsScreen() {
     <ScreenFrame title={t('shell.settings_title')}>
       <CharacterSettingsCard />
       <HomeSettingsCard />
+      <NewShapesCard />
       <NotificationSettingsCard />
       <MusicSettingsCard />
       <ModelSettingsCard />

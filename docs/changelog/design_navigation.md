@@ -2,6 +2,10 @@
 
 Source: [design_navigation.md](../ui/design_navigation.md)
 
+## 0.11.1
+
+- §4.1: the settings offer the app's new shape of its own rooms, and the way back (design_patch_log §5.9).
+
 ## 0.11.0
 
 - §5.2: no page twice. `push`, `go` and the rooms list go back to a page that lies below, and `go` to the root of a dock room leads to its place in her home; `go` was always a push. A page or sheet comes in with what is on it, after 0.7 s at most. Requests are decided from where the last one leads.

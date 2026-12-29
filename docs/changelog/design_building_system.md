@@ -2,6 +2,10 @@
 
 Source: [design_building_system.md](../design_building_system.md)
 
+## 0.13.4
+
+- §11: the user may take the app's new shape of an official room (design_patch_log §5.9).
+
 ## 0.13.3
 
 - The checker runs on the phone before any change is committed, matching block world §7.1, and also on the server where she writes code there. The showcase build runs every check on the phone (ADR-0007).

@@ -22,10 +22,9 @@ export function packageFromDocument(id: string, stored: RoomDocument): RoomPacka
   return { ...content, hash: hashObject(content) };
 }
 
-export function openBlueprint(history: RoomHistory, blueprint: RoomBlueprint, pinnable: boolean) {
-  const { id, pages, script, data, hash } = blueprint;
-  const existing = history.existingHead(id);
-  if (existing) return packageFromDocument(id, existing.document);
+/** The room a blueprint holds, with its art checked. */
+export function blueprintDocument(blueprint: RoomBlueprint): RoomDocument {
+  const { pages, script, data } = blueprint;
   const arts = Object.fromEntries(
     Object.entries(blueprint.arts ?? {}).map(([name, ref]) => {
       const art = blueprint.artObjects?.[ref];
@@ -34,10 +33,13 @@ export function openBlueprint(history: RoomHistory, blueprint: RoomBlueprint, pi
       return [name, art];
     }),
   );
-  history.create({
-    room: id,
-    pinnable,
-    blueprint: { id, hash, document: { pages, script, arts, ...(blueprint.blocks && { blocks: blueprint.blocks }), ...(data && { data }) } },
-  });
+  return { pages, script, arts, ...(blueprint.blocks && { blocks: blueprint.blocks }), ...(data && { data }) };
+}
+
+export function openBlueprint(history: RoomHistory, blueprint: RoomBlueprint, pinnable: boolean) {
+  const { id, hash } = blueprint;
+  const existing = history.existingHead(id);
+  if (existing) return packageFromDocument(id, existing.document);
+  history.create({ room: id, pinnable, blueprint: { id, hash, document: blueprintDocument(blueprint) } });
   return packageFromDocument(id, history.head(id).document);
 }

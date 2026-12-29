@@ -265,8 +265,17 @@ it('preserves the checkbox tick and moving switch knob when focused and disabled
     const r = resolveArt(cabin.skins[kind], cabin, { states }, { w: 70, h: 22 });
     return r.cells[y * r.w + x]?.ref;
   };
-  expect(cell('checkbox', false, 4, 5)).toBe('paint:cream');
-  expect(cell('checkbox', true, 4, 5)).toBe('paint:ink');
-  expect([3, 7].map(x => cell('switch', false, x, 4))).toEqual(['paint:cream', 'paint:ink']);
-  expect([3, 7].map(x => cell('switch', true, x, 4))).toEqual(['paint:ink', 'paint:cream']);
+  expect(cell('checkbox', false, 4, 8)).toBe('paint:cream');
+  expect(cell('checkbox', true, 4, 8)).toBe('paint:ink');
+  expect([3, 7].map(x => cell('switch', false, x, 7))).toEqual(['paint:cream', 'paint:ink']);
+  expect([3, 7].map(x => cell('switch', true, x, 7))).toEqual(['paint:ink', 'paint:cream']);
+});
+
+it('draws one box beside the first line of a checkbox, however many lines its words take', () => {
+  const box = (h: number) => {
+    const r = resolveArt(cabin.skins.checkbox, cabin, { states: new Set<State>() }, { w: 70, h });
+    return Array.from({ length: h }, (_, y) => y).filter((y) => y > 0 && y < h - 1 && r.cells[y * r.w + 2]?.ref === 'planks:ash');
+  };
+  expect(box(16)).toEqual([5, 6, 7, 8, 9, 10]);
+  expect(box(60)).toEqual(box(16));
 });

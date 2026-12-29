@@ -23,7 +23,6 @@ function skin(face: BlockRef, edge: BlockRef): Art {
   };
 }
 
-// The indicator lives entirely inside the fixed corner of the nine-slice.
 const indicators = {
   checkbox: {
     off: ['rrrrrr', 'r....r', 'r....r', 'r....r', 'r....r', 'rrrrrr'],
@@ -40,18 +39,21 @@ const indicatorBlocks: Record<string, BlockRef | undefined> = {
   c: 'paint:cream',
 };
 
+/** Higher than a line of a list gets: its middle part is cut to size and never repeats, so there is one indicator, beside the first line of the words. */
+const TALLEST = 96;
+
 function toggle(kind: 'checkbox' | 'switch', face: BlockRef, edge: BlockRef): Art {
   const checkbox = kind === 'checkbox';
   const left = checkbox ? 9 : 12;
   const width = left + 4;
   const mark = (checked: boolean, borderOnly = false, border = edge): Sheet => {
     const glyph = indicators[kind][checked ? 'on' : 'off'];
-    const s = sheet(width, 10, (x, y) => {
-      if (x === 0 || y === 0 || x === width - 1 || y === 9) return border;
+    const s = sheet(width, TALLEST, (x, y) => {
+      if (x === 0 || y === 0 || x === width - 1 || y === TALLEST - 1) return border;
       if (borderOnly) return null;
-      return indicatorBlocks[glyph[y - 2]?.[x - 2]] ?? face;
+      return indicatorBlocks[glyph[y - 5]?.[x - 2]] ?? face;
     });
-    return { ...s, stretch: { kind: 'nine', left, right: 2, top: 8, bottom: 1 } };
+    return { ...s, stretch: { kind: 'nine', left, right: 2, top: 1, bottom: 1 } };
   };
   return {
     grain: 'block',

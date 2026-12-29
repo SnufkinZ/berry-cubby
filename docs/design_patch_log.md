@@ -1,7 +1,7 @@
 # Room History (Versions, Undo, Restore and Saved Layouts)
 
 > **Scope:** The device's history of every room the user has. It covers: creating a room by copying a blueprint; the room's document; the linear timeline of content-addressed versions; changes by structural patch; undo, redo and restore; saved layouts; pins; editing rights; the package a room opens with; and the history and provenance read by her view, notices and chat.
-> **Version:** 0.3.2
+> **Version:** 0.4.0
 > **Status:** Partially built (storage, opening and reloading rooms, development page; arrange mode, notices and her pipeline pending)
 > **Prerequisite:** [ADR-0006](decisions/ADR-0006-room-history-snapshots.md); [plan_patch_log.md](in_process/plan_patch_log.md); [design_block_world.md](ui/design_block_world.md) §4.10; [design_data_layer.md](design_data_layer.md) §5.1–§5.4, §5.7; [design_building_system.md](design_building_system.md) §11, §14, §15; [design_isolated_engine.md](design_isolated_engine.md) §4.1, §5.4; [ADR-0003](decisions/ADR-0003-storage-follows-ownership.md); [PRINCIPLES.md](PRINCIPLES.md) §2.2, §2.5
 > **Location:** `docs/design_patch_log.md`
@@ -40,7 +40,8 @@ back with it (building system §11).
 
 - **A room's document** is its UI (page trees and art) and, when her scripts
   are on, its script and data manifest. Creating a room copies its blueprint
-  into version 1. App updates never change an existing room.
+  into version 1. An app update never changes an existing room; the user may
+  put the app's new shape on it (§5.9).
 - **Every change makes a new version**: a complete snapshot whose parts are
   stored once by content hash. The timeline is linear and append-only; undo,
   redo and restore also make new versions.
@@ -68,7 +69,7 @@ back with it (building system §11).
 - Undoing one older change while keeping later ones (a revert).
 - Data-schema patches (building system §11).
 - Sync, backup, and a server copy of the history (ADR-0003).
-- Offering official updates as blueprints.
+- Offering official updates to her; the user takes them (§5.9).
 - Restore and saved layouts used by her.
 - Pending proposals awaiting the user's consent; the caller holds them.
 - Page checks; the checker runs them (block world §4.10, §7.1).
@@ -162,11 +163,12 @@ layouts(id PK, room, name, time, version)
 owners(room, part, id, creator, last, PRIMARY KEY(room, part, id))
 ```
 
-- `kind` is `create`, `change`, `undo`, `redo` or `restore`. `actor` is
+- `kind` is `create`, `change`, `undo`, `redo`, `restore` or `renew`. `actor` is
   `user`, `her`, or `system` for `create`.
 - `request` is the request id; for a `change`, it is the patch id. `patch`
   is the change's patch; `source` is the version an undo, redo or restore
-  copied, or the blueprint for `create`.
+  copied, or the blueprint for `create`. For a `renew` it is the blueprint's
+  id, its hash and a manifest of all of it.
 - `changes` lists what differs from the parent: node ids added, removed and
   changed, and art names added, removed and changed (§5.2). When a move
   could be attributed to either of two nodes, it also lists the other in
@@ -210,6 +212,12 @@ interface RoomHistory {
   restore(r: { request: string; room: string
                to: { version: number } | { layout: string }
                  | { code: number } }): Result     // that version's script and manifest, the head's picture
+  renew(r: { request: string; room: string; base: number
+             blueprint: { id: string; hash: string; document: RoomDocument }
+             document: RoomDocument }): Result     // the room as it will be (§5.9)
+  origin(room: string): { version: number; hash: string; document: RoomDocument } | null
+                                                   // the blueprint the head goes back to
+  officialScripts(room: string): string[]          // what the app itself gave this room to run
   saveLayout(r: { room: string; name: string }): { id: string }
   deleteLayout(id: string): void
   pin(r: { room: string; node: string; pinned: boolean }):
@@ -311,7 +319,7 @@ interface RoomHistory {
 interface HistoryEntry {
   version: number; time: string
   actor: Actor | 'system'
-  kind: 'create' | 'change' | 'undo' | 'redo' | 'restore'
+  kind: 'create' | 'change' | 'undo' | 'redo' | 'restore' | 'renew'
   reason?: string
   source?: number | string                   // the copied version, layout or blueprint
   changes: { added: string[]; removed: string[]; changed: string[] }
@@ -370,7 +378,7 @@ blueprint's art comes from its `artObjects` (engine §4.1): each art name's
 hash is read there and checked, and a missing or mismatched art fails the
 install with `history_format`. Its `blocks` mark is kept. Later app
 versions may ship a different official room; existing rooms keep their own
-document.
+document until the user takes the new one (§5.9).
 
 **A room she builds** (design_agent §4.5) has no blueprint. Her first change
 is applied to an empty room (one page `main`, an empty script, `blocks`),
@@ -426,7 +434,7 @@ The history never merges. A change made against an older head returns
 
 The undo stack holds the versions that undo can reverse; the redo stack
 holds versions that undo reversed.
-- A `change` or `restore` pushes its version on the undo stack and clears
+- A `change`, `restore` or `renew` pushes its version on the undo stack and clears
   the redo stack. This is the author's rule 4: once something new is
   changed, an undone step cannot be redone.
 - **Undo** of version `U` (the top of the undo stack) makes a new version
@@ -527,6 +535,47 @@ so a retry is evaluated again; this lets `needs-consent` continue with
 | Saved layouts per room | 50; names up to 80 code points | `saveLayout` throws `history_limit` |
 | History size | No cap | Lifetime retention (plan_patch_log Part I). About 1 MiB per year is a metric to watch, measured with real art changes |
 
+### 5.9 The app's new shape of an official room
+
+When the blueprint a room goes back to is not the one the app ships now, the
+settings offer the new shape. Only the user takes it, room by room, and it is a
+version like any other (`kind: 'renew'`, `actor: 'user'`).
+
+**What the room becomes** (`history/renew.ts`) is worked out from three
+documents: the blueprint it began with, the room, and the new blueprint.
+- **What the room came with** is taken from the new blueprint: pages, art,
+  script and data manifest. Changes made to those nodes and drawings are not
+  carried over.
+- **What was added** comes along. A node counts as added when the first
+  blueprint does not have its id. An added page comes whole. An added piece
+  goes, with everything added inside it, into the node `kept`, which a
+  blueprint keeps for this, with a skin and a light of its own, and leaves out
+  with `v-if="false"` until it holds something. Pieces that stood on a canvas
+  go there on one canvas, as they stood to each other. A page of the new
+  blueprint without that node takes them at its end.
+- **Drawings** come with the pieces that wear them. If the new blueprint has
+  another drawing under the same name, the old one gets a name of its own.
+- **What needs a name the new script does not have** stays behind. The user is
+  told how many such things there are before taking the shape.
+- Her figure is not carried: the new room has its own place for it. Scores and
+  type bindings stay.
+
+The user's records are untouched, and the room's `useState` goes through the
+upgrade load (engine §5.4), so a value kept under the same name stays.
+
+**Which blueprint a room goes back to** is found from the head: a change leads
+to its parent, an undo, redo or restore to the version it copied, until a
+`create` or a `renew`. A `renew` keeps its whole blueprint, so the next shape is
+worked out from that one.
+
+**Back.** While the new shape is on, the settings offer the way back: an undo
+while it is the latest step, and otherwise a restore of the version before it,
+after a warning that later changes go with it.
+
+**A room that runs her code** is told that there is a new shape and does not get
+it: the app's script would replace hers. A script is hers when it is none of
+`officialScripts`.
+
 ## 6. Invariants
 
 1. A room's timeline is linear and append-only; no version or object is
@@ -544,7 +593,8 @@ so a retry is evaluated again; this lets `needs-consent` continue with
    merges.
 8. A retried request has the effect of one request; refusals are never
    remembered.
-9. App updates never change an existing room.
+9. An app update never changes an existing room. The app's new shape is put on
+   by the user only, and can be taken off again.
 10. The user's records are never part of a version.
 11. Pins exist only in pinnable rooms; her room has none.
 12. A room package's hash covers the whole package, art table included.
@@ -623,7 +673,10 @@ block world `applyOverlay`):
    `not-allowed`.
 6. **App update.** A new app version ships a different official Today. An
    existing Today is unchanged and keeps its history; a fresh install
-   starts from the new one.
+   starts from the new one. The user takes the new shape in the settings: a
+   sheet of buttons and a page she had added are there and work, tasks are
+   unchanged, and it opens with her scripts off. Going back gives the very
+   document of before.
 7. **Change while typing.** On Today's add-task page the user types a
    title; a skin-only change of hers is committed and the room reloads; the
    user then submits. The user is still on the add-task page, the typed text
@@ -647,7 +700,7 @@ block world `applyOverlay`):
 
 - Revert: applying the inverse of one older change as a new change.
 - Restore and saved layouts used by her.
-- Offering official updates as blueprints the user or she may adopt.
+- Offering official updates to her, or blueprints other than the app's own rooms.
 - Sync, encrypted backup and a server copy (ADR-0003, ADR-0006).
 - Pending proposals awaiting consent, and their UI.
 - Exporting or sharing layouts; blueprints cover sharing.

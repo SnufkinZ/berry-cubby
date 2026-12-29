@@ -1,7 +1,7 @@
 # Navigation Shell (Dock, Pages, Her Body and the Floating Dialog)
 
 > **Scope:** The app's load-bearing navigation frame: routes and the global page stack, the floating dock, page chrome (header row, back button, insets), sub-pages opened by a room (`push`, `sheet`) and cross-room jumps (`go`), her body (the figure she and the user move at any time, and its pin) and the floating dialog, the Chat room's place in the shell, launch and deep links, and the navigation extension to render protocol v0.
-> **Version:** 0.11.0
+> **Version:** 0.11.1
 > **Status:** Current
 > **Prerequisite:** [design_building_system.md](../design_building_system.md) §3, §9, §14; [SPEC.md](../SPEC.md) §3, §6, §12; [design_renderer.md](design_renderer.md); [design_visual_system.md](design_visual_system.md); [design_i18n.md](design_i18n.md); [design_world_engine.md](design_world_engine.md)
 > **Location:** `docs/ui/design_navigation.md`
@@ -103,6 +103,7 @@ What is on screen, back to front:
 | Routes, root providers | `app/src/app/` (Expo Router; `_layout.tsx` files define navigators) |
 | Her home, the one base page: dock rooms and Chat side by side, their gestures, her figure there and the way to the live page | `app/src/shell/HomeScreen.tsx`; what it is made of from the rooms, `app/src/shell/homeSource.ts`; drawing and movement, [design_world_engine.md](design_world_engine.md) |
 | Pages of block rooms above her home | `app/src/shell/PlacePage.tsx`, inside `app/src/shell/screens.tsx`; drawn before they are opened, `app/src/shell/pagesAhead.ts` |
+| The app's new shape of its own rooms, in the settings (design_patch_log §5.9) | `app/src/shell/newShapes.tsx` |
 | Sheets: height, movement, closing (§5.5) | `app/src/shell/SheetFrame.tsx` |
 | Page stack rules: base replacement, push, sheet, go, back, limits | `app/src/shell/navigation.ts`; what was asked for and has not arrived yet (§5.2), `app/src/shell/onItsWay.ts` |
 | Dock: layout, material, drop, items, active state | `app/src/world/DockView.tsx` |
@@ -151,7 +152,7 @@ A base entry whose page is gone shows the room's first page.
 | `/room/[roomId]/[page]` | A sub-page; `?…` carries its params | Pushed |
 | `/room/[roomId]/sheet/[page]` | A sheet; `?…` carries its params | Sheet: a transparent page over the one below, moved by the shell (§5.5) |
 | `/chat` | Chat above another page: from the dialog or a notification | Pushed |
-| `/profile`, `/settings` | Platform screens. Settings also hold how her home moves (world engine §5.7), her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
+| `/profile`, `/settings` | Platform screens. Settings also hold how her home moves (world engine §5.7), the new shape of the app's own rooms (design_patch_log §5.9), her model settings (design_agent §5.7), the archive (data layer §5.12) and debug mode (design_agent §4.9) | Pushed |
 | `/diary` | Her diary (design_agent §4.8), opened from the book in her room (§5.10) | Pushed |
 | `/memory`, `/prompts` | What she remembers, and her prompts to reword; in debug mode only (design_agent §4.9) | Pushed |
 | `/folder` | A check of the shared-folder module on a phone, in debug mode and on Android only; it goes once she can use a folder ([plan_obsidian.md](../in_process/plan_obsidian.md) §9) | Pushed |

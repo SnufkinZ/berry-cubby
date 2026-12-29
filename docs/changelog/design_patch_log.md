@@ -2,6 +2,11 @@
 
 Source: [design_patch_log.md](../design_patch_log.md)
 
+## 0.4.0
+
+- §5.9: the app's new shape of an official room, which the user puts on and takes off. What was added comes along; the rest is the new blueprint's. §4.4: `renew`, `origin`, `officialScripts`; kind `renew`. The database is unchanged.
+- §6: invariant 9 says who may do it.
+
 ## 0.3.2
 
 - §4.6: a canvas cell's place includes its `from`; overlap between a node

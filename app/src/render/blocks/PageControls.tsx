@@ -11,6 +11,9 @@ type Focus = (id?: string) => void;
 const at = (b: Box, B: number) => ({ left: b.x * B, top: b.y * B, width: b.w * B, height: b.h * B });
 
 /** A native field over the picture. */
+/** A field of the web writes from its top edge down, whatever `textAlignVertical` says. So it is as high as its text, and stands in the middle. */
+const AS_TALL_AS_ITS_TEXT = { fieldSizing: 'content', maxHeight: '100%', marginVertical: 'auto' } as object;
+
 export function Entry({
   node,
   inputs,
@@ -47,14 +50,13 @@ export function Entry({
       blurOnSubmit={Platform.OS === 'web' ? true : undefined}
       textAlignVertical="center"
       underlineColorAndroid="transparent"
-      style={{
-        flex: 1,
+      style={[Platform.OS === 'web' ? AS_TALL_AS_ITS_TEXT : { flex: 1 }, {
         padding: 0,
         fontFamily: label?.family,
         fontSize: label?.size,
         textAlign: label?.align,
         color: colour,
-      }}
+      }]}
       value={view?.pending ? view.local : formatProp(current.props.value, format)}
       onFocus={() => focus(node.id)}
       onBlur={() => focus()}

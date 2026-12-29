@@ -1,7 +1,7 @@
 # Internationalization
 
 > **Scope:** How the app supports any language: the locale registry, translation keys for system and official-blueprint text, the message format and plural rules, language selection, persistence and switching, the formatting context (region, time zone, hour cycle, currency), script-aware typography and layout direction, and how her content relates to language.
-> **Version:** 0.2.14
+> **Version:** 0.2.15
 > **Status:** Current
 > **Prerequisite:** [SPEC.md](../SPEC.md); [design_building_system.md](../design_building_system.md) §17
 > **Location:** `docs/ui/design_i18n.md`
@@ -59,12 +59,13 @@ translation keys, her content does not.
 | Formatting functions | `app/src/i18n/format.ts` |
 | Translation text | `app/src/i18n/locales/<tag>.json`; `en.json` is the source of the logical key set |
 | Fixed text in official blueprints | Translation keys in the same files, under the `blueprint.` namespace; switches immediately with the UI language |
-| Bundled Today and her room | `rooms.today.*` and `rooms.me.*` in the locale files; room titles use the shell configuration |
+| Bundled Today and her room | `rooms.today.*` and `rooms.me.*` in the locale files; room titles use the shell configuration. A key stays as long as a room made from an older blueprint may name it |
 | Navigation chrome and accessibility labels, including the profile menu's `shell.arrange_page` and `shell.arrange_done` | `shell.*`; interpolate her display name where required. Until the meeting flow supplies a name, use `companion.placeholder_name` |
 | The chat (navigation §4.7): how far a message got and why it failed, what she is doing, pictures and stickers | `shell.message_*`, `shell.working`, `shell.reconnecting`, `shell.picture_*`, `shell.sticker*`, `shell.library*`, `shell.dock_unread`, interpolating her name. What she says she is busy with is hers, not a key |
 | Body movement and pinning | `shell.body_*` supplies movement actions, the pin menu, the pinned announcement with her name, and input hints for touch and keyboard users |
 | The demo's bar, hints and notices (design_agent §4.10) | `demo.*`, interpolating her name and a room's title; the script's lines are the recording's, not keys |
 | How her home moves, in settings (world engine §5.7) | `shell.home_*` |
+| The new shape of the app's own rooms, in settings (design_patch_log §5.9) | `shell.shape_*` |
 | The speed test and its report, in debug mode (world engine §7.1) | `shell.feel_*` |
 | Crashes and code, in debug mode (design_agent §4.9); the report itself is English | `shell.trouble_*` |
 | Fixed text in development sample rooms (`app/src/dev/rooms/`) and in the world engine's test rooms (`rooms.world.*`) | Translation keys under the `rooms.` namespace, like system text |

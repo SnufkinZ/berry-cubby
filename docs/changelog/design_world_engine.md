@@ -2,6 +2,10 @@
 
 Source: [design_world_engine.md](../ui/design_world_engine.md)
 
+## 0.7.1
+
+- §5.5: what shows around a page has the page's own colour, not the room's.
+
 ## 0.7.0
 
 - §5.3, §6: her home opens once the place in front is there; it waited for every dock place. A place still being made comes up softly. §7.1, §7.3: opening is judged by the place in front.

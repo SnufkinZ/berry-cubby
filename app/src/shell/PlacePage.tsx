@@ -70,7 +70,9 @@ export function PlacePage({ room, page, params, session, instance, top, first, c
   const saving = usePowerSaving();
   const [size, setSize] = useState(first);
   const hour = useSyncExternalStore(worldClock.subscribe, worldClock.read, worldClock.read);
-  const wall = doorColour(room, !!saving, hour);
+  // A page has a colour of its own, which need not be the room's: its own is used as soon as it is known.
+  const [own, setOwn] = useState<string | null>(null);
+  const wall = own ?? doorColour(room, !!saving, hour);
   return (
     <View testID="place-page" style={{ flex: 1, paddingTop: top, backgroundColor: wall }}>
       <View testID="place-frame" style={{ flex: 1 }} onLayout={(e) => {
@@ -78,14 +80,14 @@ export function PlacePage({ room, page, params, session, instance, top, first, c
         if (width && height) setSize((old) => (old?.width === width && old.height === height ? old : { width, height }));
       }}>
         {saving !== undefined
-          ? <Single {...{ room, page, params, session, instance, chrome, sheet, active, walls, onFailed, onLightness, onTall, saving, hour, wall }} width={size.width} height={size.height} /> : null}
+          ? <Single {...{ room, page, params, session, instance, chrome, sheet, active, walls, onFailed, onLightness, onTall, saving, hour, wall, onWall: setOwn }} width={size.width} height={size.height} /> : null}
       </View>
     </View>
   );
 }
 
-function Single({ room, page, params, session, instance, chrome, sheet, active, walls, onFailed, onLightness, onTall, saving, hour, wall, width, height }: Omit<Parameters<typeof PlacePage>[0], 'top' | 'first'> & {
-  saving: boolean; hour: number; wall: string; width: number; height: number;
+function Single({ room, page, params, session, instance, chrome, sheet, active, walls, onFailed, onLightness, onTall, saving, hour, wall, onWall, width, height }: Omit<Parameters<typeof PlacePage>[0], 'top' | 'first'> & {
+  saving: boolean; hour: number; wall: string; onWall: (colour: string | null) => void; width: number; height: number;
 }) {
   const shell = useShell();
   const t = useT();
@@ -101,6 +103,8 @@ function Single({ room, page, params, session, instance, chrome, sheet, active, 
     return { known, home: homeFor(at, around, pack, shader) };
   });
   const place = home.places[0];
+  const mine = useSyncExternalStore(place.subscribe, () => place.wall, () => place.wall);
+  useLayoutEffect(() => onWall(mine), [mine, onWall]);
   const handle = useRef<PlaceHandle>(null);
   const [there, setThere] = useState(false);
   const now = useRef({

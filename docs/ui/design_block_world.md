@@ -12,7 +12,7 @@
 > - how her changes are built on screen, step by step;
 > - the bundled starter layout;
 > - the variants of the navigation band's buttons.
-> **Version:** 0.7.5
+> **Version:** 0.8.0
 > **Status:** Approved for implementation
 > **Prerequisite:** [ADR-0004](../decisions/ADR-0004-pixel-block-art-direction.md); [ADR-0006](../decisions/ADR-0006-room-history-snapshots.md); [design_patch_log.md](../design_patch_log.md) §4.1, §4.2, §5.2, §5.6; [ADR-0001](../decisions/ADR-0001-store-compliance.md); [plan_block_world.md](../in_process/plan_block_world.md); [design_building_system.md](../design_building_system.md) §4, §5, §6, §11, §13, §16; [design_data_layer.md](../design_data_layer.md); [design_renderer.md](design_renderer.md) §4, §5; [design_navigation.md](design_navigation.md) §4.5, §4.8, §5.4–§5.7; [design_i18n.md](design_i18n.md); [design_isolated_engine.md](../design_isolated_engine.md); [PRINCIPLES.md](../PRINCIPLES.md) §2.2
 > **Location:** `docs/ui/design_block_world.md`
@@ -31,8 +31,7 @@ the increased-contrast reveal (§5.5), window light (§5.9), moving together
 and `$sky` bindings (§5.9, §5.10), and the shell's bands with `$chrome`,
 `y-from` and `clear` (§5.8; navigation §5.10), and light sources she shapes (§5.9.5). Not yet implemented: functional blocks
 beyond the default controls, script art delivery and the page checker
-(§7.1). The starter layout (§5.7) exists in a first version whose art is
-not final.
+(§7.1). The starter layout (§5.7) is built.
 
 This doc and ADR-0004 decide wherever this doc conflicts with the current
 text of:
@@ -547,6 +546,10 @@ a block (navigation §4.2): still her blocks, at the platform bands' size.
   node's content sits inside the skin's centre region, so the frame of a
   sign or a button never covers its text. Other skins have no padding of
   their own; the container's `padding` applies.
+- **One sign however high the control is.** The middle of a `nine` repeats once a
+  control is higher than the sheet. A skin that draws a sign there, like the box of a
+  checkbox, is therefore drawn higher than any line of a list gets, and is cut to size:
+  the sign stands beside the first line of the words, once.
 - **Default skins.** A control (`button`, `checkbox`, `switch`, `input`,
   `portal`) without `skin` or `art` takes the pack's default skin
   (`StylePack.skins`): official art made of blocks, with a `nine` stretch
@@ -758,7 +761,7 @@ the room history (design_patch_log), not to the patch. Pins are user marks
 kept by the room history, not tree content.
 
 **A room is the user's own copy.** A room is created by copying its
-blueprint, and app updates never change it (ADR-0006). Patches therefore
+blueprint, and app updates never change it by themselves (ADR-0006; design_patch_log §5.9). Patches therefore
 address one stable document. They never need to survive a new official
 version of the room.
 
@@ -1125,15 +1128,31 @@ she brought when she moved in, and they work with her scripts switched off.
 From the first launch they are hers: every change goes through the
 room history and can be undone (design_patch_log).
 
-The first version proves the platform; its art is not final, and the
-shell chrome around block rooms still has to be redesigned (§5.8):
-- **Today:** a desk scene under a window, with a glass jar on the desk
-  whose art steps (0, ¼, ½, ¾, full) with the share of tasks done; a
-  notebook with the count left and the tasks as checkboxes, checked and
-  unchecked in place; an add-task sheet; her figure with a line.
-- **Her room:** a window, a shelf, a rug and a lamp, her figure (tapping
-  her opens the floating dialog), and a potted plant whose art steps with
-  the times it was watered (0, 1, 3, 6, 10).
+**What they are.**
+- **Today** is her desk, seen close up: a window with the land outside by day
+  and by night, a desk lamp, her figure on a pile of books, and the tasks on a
+  planner that lies open below. Up to three goals not yet reached hang on the
+  wall as notes; with none, a picture and a plant hang there. In a glass jar
+  one more group of fireflies gathers with every quarter of the tasks done. A
+  task is written on a sheet of the same paper.
+- **Her room** has a large window with curtains, a bookcase, a floor lamp, a
+  garland, a rug, a cushion with her figure (tapping her opens the floating
+  dialog), and a potted plant whose art steps with the times it was watered
+  (0, 1, 3, 6, 10).
+
+**What holds for both.**
+- They stand on the same wooden floor, so the way from one to the other is one
+  space.
+- **Lamps come on by themselves** below a daylight of 0.6, from dusk until the
+  morning. Text stands on paper with a string of small lights down both edges:
+  one area light over the whole sheet, so it reads at night however long the
+  list is. No more than four pieces give light.
+- They fit the narrowest column. The page ends with 40 empty rows, so its last
+  things come up above the bar.
+- What was added to an older shape of the room goes on a second sheet of that
+  paper (design_patch_log §5.9).
+- Their words are translation keys. A key an older shape used stays in the
+  locale files, because rooms made from it still name it.
 
 ### 5.8 Platform bands and the navigation bar
 

@@ -1,7 +1,7 @@
 # Building System
 
 > **Scope:** The system that lets her build UI and mini-apps: rooms and navigation, the Vue-like template language and component tree, layout, official blocks and functional blocks, scripts and capability APIs, runtime, data layer, patches, quality assurance, decorating rules, user collaboration, her manual and view, blueprints and languages.
-> **Version:** 0.13.3
+> **Version:** 0.13.4
 > **Status:** Approved for implementation
 > **Prerequisite:** [SPEC.md](SPEC.md); [ADR-0001](decisions/ADR-0001-store-compliance.md) (store compliance and release strategy); [ADR-0004](decisions/ADR-0004-pixel-block-art-direction.md) (pixel blocks as the visual system)
 > **Location:** `docs/design_building_system.md`
@@ -629,7 +629,7 @@ Every schema change has a version number and can be rolled back. This correspond
 | **Structural patch** | Operates on the component tree directly: add, delete, move, resize, change props; add, replace or remove art; set a skin; bind a value | The user in arrange mode; her small adjustments | Moving things, redrawing art, adding a sticky note |
 | **Source patch** | She rewrites part of the template or some functions in the script; the checker re-parses | Her larger changes | New features, logic changes, new rooms |
 
-Structural patches never contain script code, so they work with her scripts switched off. A room is the user's document from the moment it exists: an official room is copied from its blueprint, and app updates never change it. Each structural patch is applied to the room's current version (design_block_world §4.10) and committed as a new version of the room's history, which keeps every version for undo, redo, restore and saved layouts ([design_patch_log.md](design_patch_log.md)).
+Structural patches never contain script code, so they work with her scripts switched off. A room is the user's document from the moment it exists: an official room is copied from its blueprint, and an app update never changes it; the user may take the app's new shape of it, with what was added (design_patch_log §5.9). Each structural patch is applied to the room's current version (design_block_world §4.10) and committed as a new version of the room's history, which keeps every version for undo, redo, restore and saved layouts ([design_patch_log.md](design_patch_log.md)).
 
 Both kinds go through the checker. When a source patch takes effect, the system compares the old and new component trees and derives "what moved, what was added, what was deleted", used for animation and the room history. Adding or removing other items never counts as moving an item (design_patch_log §4.5.1).
 

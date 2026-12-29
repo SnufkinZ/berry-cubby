@@ -55,11 +55,14 @@ describe('her view of the bundled rooms', () => {
   afterAll(() => w.wasm.close());
 
   it.each(['today', 'me'])('%s: units, map, relations and blocks', async room => {
-    const text = await w.view.view({ room, parts: ['units', 'map', 'relations'] });
-    expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(VIEW_CAP);
-    expect(text).toMatch(new RegExp(`^room:${room} page:main (pages:main,add )?version:1 her:today, by the window`));
-    expect(text).not.toContain('cut at');
-    expect(text).toMatchSnapshot();
+    // A furnished room does not fit in one answer; each part she asks for by itself is whole.
+    for (const part of ['units', 'map', 'relations'] as const) {
+      const text = await w.view.view({ room, parts: [part] });
+      expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(VIEW_CAP);
+      expect(text).toMatch(new RegExp(`^room:${room} page:main (pages:main,add )?version:1 her:today, by the window`));
+      expect(text).not.toContain('cut at');
+      expect(text).toMatchSnapshot();
+    }
     const region = await w.view.view({ room, parts: ['blocks'], region: { x: 0, y: 0, w: 40, h: 30 } });
     expect(region).toMatchSnapshot();
   });
@@ -68,8 +71,8 @@ describe('her view of the bundled rooms', () => {
     const page = await w.view.view({ room: 'today', page: 'add', parts: ['units'] });
     expect(page).toContain('page:add');
     expect(page).toMatch(/draft {2}input/);
-    const art = await w.view.view({ room: 'today', parts: ['blocks'], node: 'task-flow' });
-    expect(art).toContain('task-flow has no art of its own');
+    const art = await w.view.view({ room: 'today', parts: ['blocks'], node: 'add-row' });
+    expect(art).toContain('add-row has no art of its own');
     const doc = w.history.head('today').document;
     const [name, sheet] = Object.entries(doc.arts).map(([n, a]) => [n, a.base[0]] as const)[0];
     const withArt = (function find(n: { id: string; props?: Record<string, unknown>; children?: unknown[] }): string | undefined {
@@ -136,7 +139,7 @@ it('lays the narrow variant out at column 320 and text scale 2', async () => {
     const [current, narrow]: Render[] = [await at('current'), await at('narrow')];
     expect(narrow.variant).toMatchObject({ column: 320, textScale: 2 });
     expect(narrow.boxes[0].w).toBeLessThan(current.boxes[0].w);
-    const title = [...current.labels].find(([, l]) => l.size && l.text === 'rooms.today.focus_title')![0];
+    const title = [...current.labels].find(([, l]) => l.size && l.text === 'rooms.today.nothing_yet')![0];
     const box = (r: Render) => r.boxes.find(b => b.id === title)!;
     expect(box(narrow).h).toBeGreaterThanOrEqual(box(current).h);
     expect(current.problems).toEqual([]);

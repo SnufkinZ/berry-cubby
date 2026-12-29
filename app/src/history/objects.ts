@@ -88,3 +88,5 @@ export function readDocument(
   if (!adapt) throw new DataError('history_format', 'Unsupported room document format ' + manifest.format);
   return adapt(manifest, read);
 }
+/** Only the script of a stored document. */
+export const readScript = (db: SqlConnection, manifest: string) => readObject<string>(db, readObject<Manifest>(db, manifest).script);

@@ -2,6 +2,11 @@
 
 Source: [design_block_world.md](../ui/design_block_world.md)
 
+## 0.8.0
+
+- §5.7: Today and her room are drawn anew: her desk with the planner, goals as notes on the wall, fireflies for what is done, and lights that make the text readable at night. Today reads `goal`.
+- §4.6: a skin with a sign in its middle is drawn higher than any line gets; the default checkbox and switch stand beside the first line of their words.
+
 ## 0.7.5
 
 - §5.8: the navigation bar is one glass for the whole app; the pack's `chrome.navBar` is the look of the buttons beside it.

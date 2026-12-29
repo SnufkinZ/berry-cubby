@@ -231,7 +231,7 @@ it('opens Today with 501 tasks and reaches the oldest task by paging its live qu
     await until(()=>view.log.some(m=>m.type==='snapshot'));
     const first=view.log.find(m=>m.type==='snapshot')!;
     expect(first.nodes.flatMap(n=>n.text ?? [])).toContainEqual({
-      kind:'t', key:'rooms.today.focus_body', vars:{count:{kind:'number',value:501}},
+      kind:'t', key:'rooms.today.left', vars:{count:{kind:'number',value:501}},
     });
     const next=first.nodes.find(n=>n.text?.some(v=>typeof v==='object' && v.kind==='t' && v.key==='rooms.today.more'))!;
     for(let page=1; page<=25; page++) {

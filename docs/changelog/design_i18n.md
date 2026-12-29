@@ -2,6 +2,10 @@
 
 Source: [design_i18n.md](../ui/design_i18n.md)
 
+## 0.2.15
+
+- §3: `shell.shape_*` for the new shape of the app's own rooms; new `rooms.today.*` keys, with those of the older shape kept.
+
 ## 0.2.14
 
 - §3: `shell.trouble_*` for the page about crashes and the rooms' code.

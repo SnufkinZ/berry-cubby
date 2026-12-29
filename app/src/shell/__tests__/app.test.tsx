@@ -266,12 +266,12 @@ describe('navigation shell (design_navigation §5)', () => {
     const r = await launch();
     expect(at(r)).toBe('today');
     expect(screen.getByRole('tab', { name: 'Today', selected: true })).toBeOnTheScreen();
-    await see('1 thing left. One at a time.');
+    await see('1 thing to do');
     await activate(screen.getByRole('checkbox', { name: 'Morning walk' }));
-    await see('0 things left. One at a time.');
+    await see('All done!');
     expect(screen.getByRole('checkbox', { name: 'Morning walk' })).toBeChecked();
 
-    await activate(screen.getByRole('button', { name: 'Add a task' }));
+    await activate(screen.getByRole('button', { name: '+ Write one down' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
     await see('Save');
     expect(dockShown()).toBe(false);
@@ -284,7 +284,7 @@ describe('navigation shell (design_navigation §5)', () => {
     await activate(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
     await see('Call home');
-    await see('1 thing left. One at a time.');
+    await see('1 thing to do');
     await waitFor(() => expect(dockShown()).toBe(true));
   });
 
@@ -507,11 +507,11 @@ it('draws no title over an official room and keeps the band still while the page
 
 it('puts her home into another language while it stays where it is', async () => {
   await launch();
-  await see('Add a task');
+  await see('+ Write one down');
   try {
     await act(() => setLanguagePreference('zh-Hans'));
-    await see('添加任务');
-    expect(screen.queryByText('Add a task')).toBeNull();
+    await see('＋ 写下一件事');
+    expect(screen.queryByText('+ Write one down')).toBeNull();
     // The room beside it too, though nobody has been there.
     await settle(() => !!screen.queryByText('给植物浇水', { includeHiddenElements: true }));
     expect(screen.getByText('给植物浇水', { includeHiddenElements: true })).toBeTruthy();
@@ -648,7 +648,7 @@ it('leaves a sheet standing under a page that came above it, and closes nothing 
   };
   try {
     const r = await launch();
-    await activate(screen.getByRole('button', { name: 'Add a task' }));
+    await activate(screen.getByRole('button', { name: '+ Write one down' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
     await see('Save');
     // As a tapped notification does.
@@ -661,7 +661,7 @@ it('leaves a sheet standing under a page that came above it, and closes nothing 
     await waitFor(() => expect(at(r)).toBe('today'), { timeout: 15000 });
 
     // On its way down when the chat comes: the sheet goes and the chat stays.
-    await activate(screen.getByRole('button', { name: 'Add a task' }));
+    await activate(screen.getByRole('button', { name: '+ Write one down' }));
     await waitFor(() => expect(r.getPathname()).toBe('/room/today/sheet/add'), { timeout: 15000 });
     await act(async () => {
       expect([...handlers].reverse().some((h) => h({} as never))).toBe(true);

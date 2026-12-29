@@ -1,7 +1,7 @@
 # Her View, the Checker and the Size Classifier
 
 > **Scope:** The on-device machinery between her and a room. It covers: the trial render that lays a room out without showing it; her view of a room, as text; the checker that every structural patch (hers, and the user's from arrange mode) passes before it is committed, in three layers (structure, vocabulary and art, rendered layout); the findings she reads back; and the size classifier that decides whether her change is small or major.
-> **Version:** 0.3.1
+> **Version:** 0.3.2
 > **Status:** Built, but the optional visual review (§4.7)
 > **Prerequisite:** [ADR-0007](decisions/ADR-0007-showcase-general-agent.md); [design_building_system.md](design_building_system.md) §11–§15; [design_block_world.md](ui/design_block_world.md) §4.10, §7.1, §7.2; [design_renderer.md](ui/design_renderer.md) §4.1, §4.4, §5.3; [design_patch_log.md](design_patch_log.md) §4.4, §4.6, §5.2; [design_data_layer.md](design_data_layer.md) §4.1, §4.4; [design_isolated_engine.md](design_isolated_engine.md) §4.3, §5.3; [design_agent.md](design_agent.md) §4.5, §4.6; [PRINCIPLES.md](PRINCIPLES.md) §2, §2.5
 > **Location:** `docs/design_her_view.md`
@@ -189,7 +189,9 @@ interface HerView {
 
 Every view starts with a header: the room, the page, the version, and her
 body's place. Parts follow, in the order asked. If the text would pass the
-cap, later parts are cut, and the view says which parts were cut.
+cap, later parts are cut, and the view says which parts were cut. A furnished
+room passes the cap when she asks for all of it; each of `units`, `map` and
+`relations` by itself is whole for the bundled rooms.
 
 **`units`**: the page tree as an outline, one node per line. Each line has
 the id, type, key props, text (cut at 40 characters), the cell on a canvas,

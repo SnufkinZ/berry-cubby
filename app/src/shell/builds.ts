@@ -66,7 +66,7 @@ function changed() {
 }
 
 roomHistory.onChange((room, entry) => {
-  if (entry.kind === 'undo' || entry.kind === 'redo' || entry.kind === 'restore') {
+  if (entry.kind === 'undo' || entry.kind === 'redo' || entry.kind === 'restore' || entry.kind === 'renew') {
     if (pending.delete(room)) changed();
     return;
   }
